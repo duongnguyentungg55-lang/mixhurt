@@ -1,0 +1,1856 @@
+import "./styles.css";
+
+interface Product {
+  id: string;
+  sku: string;
+  category: string;
+  name: string;
+  packSize: number;
+  packPrice: number;
+  variant: string;
+  badge: string;
+  stock: string;
+  imageUrl: string;
+  desc: string;
+  sortOrder?: number;
+  createdAt?: number;
+}
+
+interface StoreSettings {
+  storeName: string;
+  whatsapp: string;
+  messengerId: string;
+  customLogoUrl: string;
+  announcementText: string;
+  promoCodes: Record<string, number>;
+}
+
+interface CartItem {
+  productId: string;
+  cartons: number;
+}
+
+interface OrderRecord {
+  id: string;
+  orderCode: string;
+  channel: string;
+  status: string;
+  customerName: string;
+  customerPhone: string;
+  customerCity: string;
+  deliveryMethod: string;
+  notes: string;
+  promoCode: string | null;
+  totalCartons: number;
+  totalPieces: number;
+  subtotalPln: number;
+  volumeDiscountPln: number;
+  promoDiscountPln: number;
+  totalPln: number;
+  items: Array<{
+    productId: string;
+    sku: string;
+    name: string;
+    packSize: number;
+    packPrice: number;
+    cartons: number;
+    pieces: number;
+    lineTotal: number;
+  }>;
+  createdAt: number;
+}
+
+const OFFICIAL_LOGO_SVG = `
+  <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full">
+    <path d="M40 43 V27 C40 16 55 16 55 27 V36" stroke="#0A1D37" stroke-width="5.2" stroke-linecap="round"/>
+    <path d="M58 23 C63 23 66 26 66 32" stroke="#E89A2C" stroke-width="4.5" stroke-linecap="round"/>
+    <polygon points="18,45 60,25 102,45 60,65" fill="#FFFFFF" stroke="#0A1D37" stroke-width="5" stroke-linejoin="round"/>
+    <polygon points="34,37.4 45,32.1 76,47.2 65,52.5" fill="#E89A2C"/>
+    <polygon points="18,45 60,65 60,104 18,84" fill="#0A1D37" stroke="#0A1D37" stroke-width="5" stroke-linejoin="round"/>
+    <polygon points="33,52.2 44,57.5 44,71.5 33,66.2" fill="#E89A2C"/>
+    <line x1="25" y1="74" x2="38" y2="80.2" stroke="#E89A2C" stroke-width="3.6" stroke-linecap="round"/>
+    <line x1="25" y1="81" x2="34" y2="85.3" stroke="#E89A2C" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M56 49 V31 C56 18 75 18 75 31 V46" stroke="#0A1D37" stroke-width="5.2" stroke-linecap="round"/>
+    <circle cx="75" cy="46.5" r="3" fill="#0A1D37"/>
+    <path d="M58 66 L82 50 L106 66 V104 H58 V66 Z" fill="#FFFFFF" stroke="#0A1D37" stroke-width="5" stroke-linejoin="round"/>
+    <rect x="66" y="74" width="32" height="30" rx="2" fill="#0A1D37"/>
+    <rect x="70" y="78" width="24" height="5" rx="1" fill="#E89A2C"/>
+    <rect x="70" y="92" width="10" height="10" rx="1" fill="#E89A2C"/>
+    <rect x="83" y="86" width="11" height="16" rx="1" fill="#E89A2C"/>
+  </svg>
+`;
+
+const CATEGORY_LIST = [
+  { id: "Wszystkie", label: "Wszystkie" },
+  { id: "Odzież", label: "🧥 Odzież" },
+  { id: "AGD", label: "🏠 AGD" },
+  { id: "Zabawki", label: "🧸 Zabawki" },
+  { id: "Prezenty", label: "🎁 Prezenty" },
+  { id: "Kolekcja Świąteczna", label: "🎄 Kolekcja Świąteczna" },
+  { id: "Palety i Kartony", label: "📦 Palety i Kartony" },
+];
+
+const state: {
+  products: Product[];
+  settings: StoreSettings;
+  cart: CartItem[];
+  promoCode: string | null;
+  category: string;
+  search: string;
+  sort: string;
+  viewMode: "grid" | "table";
+  cardQty: Record<string, number>;
+  isAdmin: boolean;
+  orders: OrderRecord[];
+  pendingImageUrl: string;
+  qvQty: number;
+  qvProductId: string | null;
+} = {
+  products: [],
+  settings: {
+    storeName: "Mix Hurt Wolka",
+    whatsapp: "48500123456",
+    messengerId: "61597170003642",
+    customLogoUrl: "",
+    announcementText:
+      "Wysyłka 24h PL & UE • DPD / InPost / COD • Wólka Kosowska • Kartony i Palety",
+    promoCodes: { HURT5: 5, SWIETA: 10 },
+  },
+  cart: [],
+  promoCode: null,
+  category: "Wszystkie",
+  search: "",
+  sort: "featured",
+  viewMode: "grid",
+  cardQty: {},
+  isAdmin: false,
+  orders: [],
+  pendingImageUrl: "",
+  qvQty: 1,
+  qvProductId: null,
+};
+
+function escapeHtml(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeImageSrc(url: string): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/api/media/") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    return trimmed;
+  }
+  return "";
+}
+
+function formatPLN(val: number): string {
+  return (
+    Number(val || 0)
+      .toFixed(2)
+      .replace(".", ",")
+      .replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " zł"
+  );
+}
+
+function getUnitPrice(p: Product): number {
+  return p.packSize > 0 ? p.packPrice / p.packSize : p.packPrice;
+}
+
+function getBadgeStyle(badge: string): string {
+  if (badge === "NOWOŚĆ") return "bg-amberbrand-500 text-navy-900";
+  if (badge === "BESTSELLER") return "bg-navy-900 text-white";
+  if (badge === "HIT SEZONU") return "bg-rose-600 text-white";
+  return "bg-navy-900 text-white";
+}
+
+function applyImageFallback(imgEl: HTMLImageElement, label: string) {
+  const wrapper = document.createElement("div");
+  wrapper.className =
+    "w-full h-full bg-gradient-to-br from-navy-900 to-navy-800 flex flex-col items-center justify-center p-4 text-center";
+  wrapper.innerHTML = `
+    <div class="w-12 h-12 bg-white rounded-xl p-1.5 mb-2 shadow-sm">${OFFICIAL_LOGO_SVG}</div>
+    <span class="text-[11px] font-bold tracking-wide text-white/90 line-clamp-1">${escapeHtml(label)}</span>
+  `;
+  imgEl.replaceWith(wrapper);
+}
+
+function showToast(msg: string, type: "success" | "error" = "success") {
+  const c = document.getElementById("toastContainer");
+  if (!c) return;
+  const el = document.createElement("div");
+  el.className = `pointer-events-auto bg-navy-900 text-white px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-medium flex items-center justify-between gap-3 border ${
+    type === "error" ? "border-rose-500/60" : "border-amberbrand-500/40"
+  } animate-toast`;
+
+  const left = document.createElement("div");
+  left.className = "flex items-center gap-2.5";
+  const icon = document.createElement("span");
+  icon.className = `${type === "error" ? "text-rose-400" : "text-amberbrand-500"} font-bold`;
+  icon.textContent = type === "error" ? "✕" : "✓";
+  const text = document.createElement("span");
+  text.textContent = msg;
+  left.append(icon, text);
+  el.appendChild(left);
+  c.appendChild(el);
+
+  setTimeout(() => {
+    if (!el.parentNode) return;
+    el.style.opacity = "0";
+    el.style.transition = "opacity 0.25s";
+    setTimeout(() => el.remove(), 250);
+  }, 3400);
+}
+
+async function copyText(text: string, successMsg?: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      if (successMsg) showToast(successMsg);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+    if (successMsg) showToast(successMsg);
+    return true;
+  } catch {
+    showToast("Nie udało się skopiować tekstu", "error");
+    return false;
+  } finally {
+    document.body.removeChild(ta);
+  }
+}
+
+function loadCartStorage() {
+  try {
+    const c = localStorage.getItem("mhw_cart_v3");
+    const pr = localStorage.getItem("mhw_promo_v3");
+    if (c) state.cart = JSON.parse(c) as CartItem[];
+    if (pr) state.promoCode = JSON.parse(pr) as string | null;
+  } catch {
+    state.cart = [];
+    state.promoCode = null;
+  }
+}
+
+function saveCartStorage() {
+  try {
+    localStorage.setItem("mhw_cart_v3", JSON.stringify(state.cart));
+    localStorage.setItem("mhw_promo_v3", JSON.stringify(state.promoCode));
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+function syncCardQty() {
+  for (const p of state.products) {
+    if (!state.cardQty[p.id]) state.cardQty[p.id] = 1;
+  }
+  // Remove cart items no longer present in catalog
+  const validIds = new Set(state.products.map((p) => p.id));
+  state.cart = state.cart.filter((item) => validIds.has(item.productId) && item.cartons > 0);
+}
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Błąd serwera (${res.status})`);
+  }
+  return data;
+}
+
+function renderBrandLogos() {
+  const logoSrc = safeImageSrc(state.settings.customLogoUrl);
+  document.querySelectorAll<HTMLElement>(".brand-logo-slot").forEach((slot) => {
+    if (logoSrc) {
+      slot.innerHTML = `<img src="${escapeHtml(logoSrc)}" alt="Mix Hurt Wolka Logo" class="w-full h-full object-contain rounded-lg">`;
+    } else {
+      slot.innerHTML = OFFICIAL_LOGO_SVG;
+    }
+  });
+
+  const fav = document.getElementById("dynamicFavicon") as HTMLLinkElement | null;
+  if (fav) {
+    fav.href = logoSrc || "/favicon.svg";
+  }
+}
+
+function updateContactLinks() {
+  const wa = (state.settings.whatsapp || "48500123456").replace(/\D/g, "");
+  const msg = (state.settings.messengerId || "61597170003642").trim();
+  const fWa = document.getElementById("footerWaLink") as HTMLAnchorElement | null;
+  const fMsg = document.getElementById("footerMsgLink") as HTMLAnchorElement | null;
+  if (fWa) fWa.href = `https://wa.me/${wa}`;
+  if (fMsg) fMsg.href = `https://m.me/${encodeURIComponent(msg)}`;
+
+  const ann = document.getElementById("announcementText");
+  if (ann && state.settings.announcementText) {
+    ann.textContent = state.settings.announcementText;
+  }
+}
+
+function updateAdminUI() {
+  const pill = document.getElementById("adminStatusPill");
+  if (!pill) return;
+  pill.classList.toggle("hidden", !state.isAdmin);
+  pill.classList.toggle("inline-flex", state.isAdmin);
+}
+
+function getFilteredProducts(): Product[] {
+  let list = [...state.products];
+  if (state.category !== "Wszystkie") {
+    list = list.filter((p) => p.category === state.category);
+  }
+  if (state.search.trim()) {
+    const q = state.search.toLowerCase().trim();
+    list = list.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.variant || "").toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q),
+    );
+  }
+  if (state.sort === "price-asc") list.sort((a, b) => a.packPrice - b.packPrice);
+  if (state.sort === "price-desc") list.sort((a, b) => b.packPrice - a.packPrice);
+  if (state.sort === "newest") list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  return list;
+}
+
+function renderCategoryPills() {
+  const container = document.getElementById("categoryPills");
+  if (!container) return;
+  container.innerHTML = CATEGORY_LIST.map((cat) => {
+    const count =
+      cat.id === "Wszystkie"
+        ? state.products.length
+        : state.products.filter((p) => p.category === cat.id).length;
+    const active = state.category === cat.id;
+    return `
+      <button type="button" data-category="${escapeHtml(cat.id)}" class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer ${
+        active
+          ? "bg-navy-900 text-white shadow-xs"
+          : "bg-white text-navy-900/80 border border-line hover:border-navy-900 hover:text-navy-900"
+      }">
+        <span>${escapeHtml(cat.label)}</span>
+        <span class="text-[11px] px-1.5 py-0.5 rounded-full ${
+          active ? "bg-amberbrand-500 text-navy-900 font-extrabold" : "bg-surface text-slate-500"
+        }">${count}</span>
+      </button>
+    `;
+  }).join("");
+}
+
+function renderCatalog() {
+  const list = getFilteredProducts();
+  const grid = document.getElementById("productGrid");
+  const tableWrap = document.getElementById("productTableWrap");
+  const tableBody = document.getElementById("productTableBody");
+  const empty = document.getElementById("emptyState");
+  const countText = document.getElementById("catalogCountText");
+  if (!grid || !tableWrap || !tableBody || !empty || !countText) return;
+
+  countText.textContent = `Wyświetlono ${list.length} produktów • Ceny hurtowe w zł`;
+
+  if (list.length === 0) {
+    grid.classList.add("hidden");
+    tableWrap.classList.add("hidden");
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+
+  if (state.viewMode === "grid") {
+    grid.classList.remove("hidden");
+    tableWrap.classList.add("hidden");
+
+    grid.innerHTML = list
+      .map((p) => {
+        const unitPrice = getUnitPrice(p);
+        const qty = state.cardQty[p.id] || 1;
+        const isSoldOut = p.stock === "Wyprzedany";
+        const imgSrc = safeImageSrc(p.imageUrl);
+        const packLabel =
+          p.category === "Palety i Kartony"
+            ? p.name.toLowerCase().includes("paleta")
+              ? "paleta"
+              : "karton"
+            : p.category === "Odzież"
+              ? "paczka"
+              : "karton";
+
+        return `
+          <article class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group ${
+            isSoldOut ? "opacity-70" : ""
+          }">
+            <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-[4/3] bg-surface overflow-hidden cursor-pointer">
+              <img
+                src="${escapeHtml(imgSrc)}"
+                alt="${escapeHtml(p.name)}"
+                loading="lazy"
+                data-fallback-label="${escapeHtml(p.name)}"
+                class="js-prod-img w-full h-full object-cover group-hover:scale-105 transition duration-500"
+              >
+              <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                ${
+                  p.badge
+                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
+                        p.badge,
+                      )}">${escapeHtml(p.badge)}</span>`
+                    : ""
+                }
+                ${
+                  p.stock !== "Dostępny"
+                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-white/95 text-navy-900 shadow-xs">${escapeHtml(
+                        p.stock,
+                      )}</span>`
+                    : ""
+                }
+              </div>
+              <div class="absolute bottom-3 right-3 opacity-0 group-hover:opacity-100 transition">
+                <span class="px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[11px] font-bold shadow-sm">Szybki podgląd</span>
+              </div>
+            </div>
+
+            <div class="p-4 sm:p-5 flex-1 flex flex-col">
+              <div class="flex items-center justify-between gap-2 text-[11px] mb-1.5">
+                <span class="font-mono font-semibold text-slate-400">${escapeHtml(p.sku)}</span>
+                <span class="px-2 py-0.5 rounded-lg bg-amberbrand-50 text-amberbrand-600 font-bold text-[10px]">${escapeHtml(
+                  p.category,
+                )}</span>
+              </div>
+
+              <h3 data-quick-view="${escapeHtml(
+                p.id,
+              )}" class="font-display font-bold text-navy-900 text-sm sm:text-[15px] leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2">
+                ${escapeHtml(p.name)}
+              </h3>
+
+              <p class="text-xs text-slate-500 mb-3 line-clamp-1">${escapeHtml(
+                p.variant || `Pakiet ${p.packSize} szt.`,
+              )}</p>
+
+              <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-4">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(
+                    p.packPrice,
+                  )}</span>
+                  <span class="text-[11px] font-semibold text-slate-500">/ ${packLabel}</span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">
+                  ${
+                    p.packSize > 1
+                      ? `<strong class="text-amberbrand-600 font-bold">${formatPLN(
+                          unitPrice,
+                        )}</strong> / szt. (${p.packSize} szt.)`
+                      : "Zestaw hurtowy"
+                  }
+                </div>
+              </div>
+
+              <div class="mt-auto flex items-center gap-2">
+                <div class="flex items-center border border-line rounded-2xl bg-white">
+                  <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
+                    isSoldOut ? "disabled" : ""
+                  } class="w-8 h-10 font-bold text-slate-500 hover:text-navy-900 cursor-pointer">−</button>
+                  <span id="qty-${escapeHtml(
+                    p.id,
+                  )}" class="w-7 text-center text-xs font-bold text-navy-900">${qty}</span>
+                  <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
+                    isSoldOut ? "disabled" : ""
+                  } class="w-8 h-10 font-bold text-slate-500 hover:text-navy-900 cursor-pointer">+</button>
+                </div>
+                <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
+                  isSoldOut ? "disabled" : ""
+                } class="flex-1 h-10 ${
+                  isSoldOut
+                    ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                    : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
+                } text-xs font-bold rounded-2xl transition shadow-xs">
+                  ${isSoldOut ? "Wyprzedany" : "Dodaj do koszyka"}
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  } else {
+    grid.classList.add("hidden");
+    tableWrap.classList.remove("hidden");
+
+    tableBody.innerHTML = list
+      .map((p) => {
+        const unitPrice = getUnitPrice(p);
+        const qty = state.cardQty[p.id] || 1;
+        const isSoldOut = p.stock === "Wyprzedany";
+        const imgSrc = safeImageSrc(p.imageUrl);
+        return `
+          <tr class="hover:bg-surface/70 transition">
+            <td class="py-3.5 px-5">
+              <div class="flex items-center gap-3.5">
+                <div data-quick-view="${escapeHtml(
+                  p.id,
+                )}" class="w-16 h-12 rounded-xl overflow-hidden shrink-0 cursor-pointer bg-surface border border-line">
+                  <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
+                    p.sku,
+                  )}" class="js-prod-img w-full h-full object-cover">
+                </div>
+                <div class="min-w-0">
+                  <p data-quick-view="${escapeHtml(
+                    p.id,
+                  )}" class="font-bold text-navy-900 hover:text-amberbrand-600 cursor-pointer truncate max-w-xs">${escapeHtml(
+                    p.name,
+                  )}</p>
+                  <p class="text-[11px] font-mono text-slate-400">${escapeHtml(p.sku)} • ${escapeHtml(
+                    p.category,
+                  )}</p>
+                </div>
+              </div>
+            </td>
+            <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
+            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${p.packSize} szt.</td>
+            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${formatPLN(
+              unitPrice,
+            )}</td>
+            <td class="py-3.5 px-3 text-right font-display font-extrabold text-navy-900">${formatPLN(
+              p.packPrice,
+            )}</td>
+            <td class="py-3.5 px-5">
+              <div class="flex items-center justify-end gap-2">
+                <div class="flex items-center border border-line rounded-xl bg-white">
+                  <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
+                    isSoldOut ? "disabled" : ""
+                  } class="w-7 h-8 font-bold text-slate-500 cursor-pointer">−</button>
+                  <span id="tqty-${escapeHtml(p.id)}" class="w-6 text-center text-xs font-bold">${qty}</span>
+                  <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
+                    isSoldOut ? "disabled" : ""
+                  } class="w-7 h-8 font-bold text-slate-500 cursor-pointer">+</button>
+                </div>
+                <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
+                  isSoldOut ? "disabled" : ""
+                } class="px-3.5 py-2 ${
+                  isSoldOut
+                    ? "bg-slate-200 text-slate-400"
+                    : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
+                } text-xs font-bold rounded-xl transition">
+                  ${isSoldOut ? "Brak" : "+ Dodaj"}
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  document.querySelectorAll<HTMLImageElement>("img.js-prod-img").forEach((img) => {
+    const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
+    if (!img.getAttribute("src")) {
+      applyImageFallback(img, label);
+    } else {
+      img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
+    }
+  });
+}
+
+function openQuickView(id: string) {
+  const p = state.products.find((x) => x.id === id);
+  if (!p) return;
+  state.qvProductId = id;
+  state.qvQty = 1;
+  const unitPrice = getUnitPrice(p);
+  const isSoldOut = p.stock === "Wyprzedany";
+  const imgSrc = safeImageSrc(p.imageUrl);
+  const content = document.getElementById("quickViewContent");
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="grid grid-cols-1 md:grid-cols-12">
+      <div class="md:col-span-6 bg-surface min-h-[260px] md:min-h-[420px] relative">
+        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
+          p.name,
+        )}" class="js-qv-img w-full h-full object-cover">
+        ${
+          p.badge
+            ? `<span class="absolute top-4 left-4 px-3 py-1 rounded-full text-xs font-extrabold ${getBadgeStyle(
+                p.badge,
+              )}">${escapeHtml(p.badge)}</span>`
+            : ""
+        }
+      </div>
+      <div class="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-5">
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="px-2.5 py-1 rounded-full font-bold bg-amberbrand-50 text-amberbrand-600">${escapeHtml(
+              p.category,
+            )}</span>
+            <span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span>
+            <span class="px-2.5 py-1 rounded-full font-semibold ${
+              isSoldOut ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"
+            }">${escapeHtml(p.stock)}</span>
+          </div>
+          <h3 class="font-display text-xl sm:text-2xl font-extrabold text-navy-900 leading-tight">${escapeHtml(
+            p.name,
+          )}</h3>
+          <p class="text-xs font-semibold text-slate-500">${escapeHtml(
+            p.variant || `Pakiet ${p.packSize} szt.`,
+          )}</p>
+          <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(
+            p.desc || "Produkt hurtowy dostępny od ręki w magazynie Wólka Kosowska.",
+          )}</p>
+
+          <div class="bg-surface rounded-2xl p-3.5 border border-line space-y-2">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Progi rabatowe w koszyku</p>
+            <div class="grid grid-cols-3 gap-2 text-center text-xs">
+              <div class="bg-white p-2 rounded-xl border border-line">
+                <span class="text-[10px] text-slate-500 block">1–2 kartony</span>
+                <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice)}</strong>
+              </div>
+              <div class="bg-white p-2 rounded-xl border border-amberbrand-500/40">
+                <span class="text-[10px] text-amberbrand-600 font-bold block">3–9 (-5%)</span>
+                <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice * 0.95)}</strong>
+              </div>
+              <div class="bg-white p-2 rounded-xl border border-emerald-400/60">
+                <span class="text-[10px] text-emerald-700 font-bold block">10+ (-10%)</span>
+                <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice * 0.9)}</strong>
+              </div>
+            </div>
+            <p class="text-[11px] text-slate-500 text-center">Cena przeliczeniowa: <strong class="text-amberbrand-600">${formatPLN(
+              unitPrice,
+            )} / szt.</strong></p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3 pt-2">
+          <div class="flex items-center border border-line rounded-2xl bg-surface">
+            <button type="button" data-qv-delta="-1" class="w-10 h-12 font-bold text-slate-600 hover:text-navy-900 cursor-pointer">−</button>
+            <span id="qvQtyVal" class="w-8 text-center text-sm font-extrabold text-navy-900">1</span>
+            <button type="button" data-qv-delta="1" class="w-10 h-12 font-bold text-slate-600 hover:text-navy-900 cursor-pointer">+</button>
+          </div>
+          <button type="button" data-action="qv-add-cart" ${
+            isSoldOut ? "disabled" : ""
+          } class="flex-1 h-12 ${
+            isSoldOut
+              ? "bg-slate-200 text-slate-400"
+              : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
+          } font-bold text-sm rounded-2xl transition shadow-sm">
+            ${isSoldOut ? "Produkt wyprzedany" : "Dodaj do koszyka"}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const qvImg = content.querySelector<HTMLImageElement>("img.js-qv-img");
+  if (qvImg) {
+    if (!imgSrc) {
+      applyImageFallback(qvImg, p.name);
+    } else {
+      qvImg.addEventListener("error", () => applyImageFallback(qvImg, p.name), { once: true });
+    }
+  }
+
+  document.getElementById("quickViewModal")?.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closeQuickView() {
+  document.getElementById("quickViewModal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+function calcCart() {
+  let totalCartons = 0;
+  let totalPieces = 0;
+  let baseSum = 0;
+  for (const item of state.cart) {
+    const p = state.products.find((x) => x.id === item.productId);
+    if (!p) continue;
+    totalCartons += item.cartons;
+    totalPieces += item.cartons * p.packSize;
+    baseSum += p.packPrice * item.cartons;
+  }
+  const volRate = totalCartons >= 10 ? 0.1 : totalCartons >= 3 ? 0.05 : 0;
+  const volDiscount = baseSum * volRate;
+  const afterVol = baseSum - volDiscount;
+  const promoPct = state.promoCode ? state.settings.promoCodes[state.promoCode] || 0 : 0;
+  const promoRate = promoPct / 100;
+  const promoDiscount = afterVol * promoRate;
+  const finalTotal = Math.max(0, afterVol - promoDiscount);
+  return {
+    totalCartons,
+    totalPieces,
+    baseSum,
+    volRate,
+    volDiscount,
+    promoRate,
+    promoDiscount,
+    finalTotal,
+  };
+}
+
+function updateCartBadges() {
+  const c = calcCart();
+  const badge = document.getElementById("headerCartBadge");
+  const total = document.getElementById("headerCartTotal");
+  if (badge) badge.textContent = String(c.totalCartons);
+  if (total) total.textContent = formatPLN(c.finalTotal);
+
+  const floatBar = document.getElementById("mobileFloatingCart");
+  if (floatBar) {
+    if (c.totalCartons > 0) {
+      floatBar.classList.remove("hidden");
+      const cnt = document.getElementById("mobileFloatCount");
+      const pcs = document.getElementById("mobileFloatPieces");
+      const tot = document.getElementById("mobileFloatTotal");
+      if (cnt) cnt.textContent = String(c.totalCartons);
+      if (pcs) pcs.textContent = `${c.totalPieces} szt. w koszyku`;
+      if (tot) tot.textContent = formatPLN(c.finalTotal);
+    } else {
+      floatBar.classList.add("hidden");
+    }
+  }
+}
+
+function renderCartDrawer() {
+  const c = calcCart();
+  const meta = document.getElementById("drawerCartMeta");
+  if (meta) meta.textContent = `${c.totalCartons} kart. • ${c.totalPieces} szt.`;
+  document.getElementById("messengerCopiedBanner")?.classList.add("hidden");
+
+  const pct = Math.min(100, Math.round((c.totalCartons / 10) * 100));
+  const bar = document.getElementById("tierProgressBar");
+  const tBadge = document.getElementById("tierProgressBadge");
+  const tierText = document.getElementById("tierProgressText");
+  if (bar) bar.style.width = `${pct}%`;
+  if (tBadge) tBadge.textContent = `${c.totalCartons} / 10`;
+
+  if (tierText) {
+    if (c.totalCartons >= 10) {
+      tierText.innerHTML = `<span class="text-emerald-600 font-bold">✓ Maksymalny rabat hurtowy -10% aktywny!</span>`;
+    } else if (c.totalCartons >= 3) {
+      tierText.innerHTML = `<span class="text-emerald-600 font-bold">✓ Rabat -5% aktywny!</span> Brakuje <strong>${
+        10 - c.totalCartons
+      }</strong> do -10%`;
+    } else {
+      tierText.innerHTML = `Dodaj <strong>${
+        3 - c.totalCartons
+      } kart.</strong>, aby odblokować rabat <strong>-5%</strong>`;
+    }
+  }
+
+  const container = document.getElementById("cartItemsContainer");
+  const orderSec = document.getElementById("cartOrderSection");
+  if (!container || !orderSec) return;
+
+  if (state.cart.length === 0) {
+    container.innerHTML = `<div class="text-center py-12 text-slate-500 text-sm">Twój koszyk jest pusty.<br>Dodaj pakiety lub kartony z katalogu.</div>`;
+    orderSec.classList.add("hidden");
+    return;
+  }
+  orderSec.classList.remove("hidden");
+
+  container.innerHTML = state.cart
+    .map((item, idx) => {
+      const p = state.products.find((x) => x.id === item.productId);
+      if (!p) return "";
+      const lineSum = p.packPrice * item.cartons;
+      const imgSrc = safeImageSrc(p.imageUrl);
+      return `
+        <div class="flex gap-3.5 p-3 rounded-2xl border border-line bg-white">
+          <div class="w-16 h-14 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
+            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
+              p.sku,
+            )}" class="js-cart-img w-full h-full object-cover">
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex justify-between gap-2">
+              <h4 class="font-bold text-xs text-navy-900 truncate">${escapeHtml(p.name)}</h4>
+              <button type="button" data-cart-remove="${idx}" class="text-slate-400 hover:text-rose-600 text-xs cursor-pointer">✕</button>
+            </div>
+            <p class="text-[11px] text-slate-400 font-mono">${escapeHtml(p.sku)} • ${p.packSize} szt./pak.</p>
+            <div class="flex items-center justify-between mt-2">
+              <div class="flex items-center border border-line rounded-xl bg-surface">
+                <button type="button" data-cart-idx="${idx}" data-delta="-1" class="w-6 h-6 text-xs font-bold cursor-pointer">−</button>
+                <span class="px-2 text-xs font-bold">${item.cartons}</span>
+                <button type="button" data-cart-idx="${idx}" data-delta="1" class="w-6 h-6 text-xs font-bold cursor-pointer">+</button>
+              </div>
+              <span class="font-display font-extrabold text-xs text-navy-900">${formatPLN(lineSum)}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  container.querySelectorAll<HTMLImageElement>("img.js-cart-img").forEach((img) => {
+    const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
+    if (!img.getAttribute("src")) {
+      applyImageFallback(img, label);
+    } else {
+      img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
+    }
+  });
+
+  const sumBase = document.getElementById("sumBase");
+  const rowVol = document.getElementById("rowVolDiscount");
+  const labelVol = document.getElementById("labelVolDiscount");
+  const sumVol = document.getElementById("sumVolDiscount");
+  const rowPromo = document.getElementById("rowPromoDiscount");
+  const labelPromo = document.getElementById("labelPromoDiscount");
+  const sumPromo = document.getElementById("sumPromoDiscount");
+  const sumFinal = document.getElementById("sumFinal");
+
+  if (sumBase) sumBase.textContent = formatPLN(c.baseSum);
+  rowVol?.classList.toggle("hidden", c.volDiscount <= 0);
+  if (labelVol) labelVol.textContent = `Rabat ilościowy (-${Math.round(c.volRate * 100)}%)`;
+  if (sumVol) sumVol.textContent = "-" + formatPLN(c.volDiscount);
+
+  rowPromo?.classList.toggle("hidden", c.promoDiscount <= 0);
+  if (labelPromo) labelPromo.textContent = `Kod rabatowy (${state.promoCode || ""})`;
+  if (sumPromo) sumPromo.textContent = "-" + formatPLN(c.promoDiscount);
+  if (sumFinal) sumFinal.textContent = formatPLN(c.finalTotal);
+}
+
+function buildOrderMessage(orderCode?: string): string {
+  const c = calcCart();
+  const custName = (document.getElementById("custName") as HTMLInputElement | null)?.value.trim() || "";
+  const custPhone = (document.getElementById("custPhone") as HTMLInputElement | null)?.value.trim() || "";
+  const custCity = (document.getElementById("custCity") as HTMLInputElement | null)?.value.trim() || "";
+  const delivery =
+    (document.getElementById("custDelivery") as HTMLSelectElement | null)?.value || "Kurier DPD";
+  const notes = (document.getElementById("custNotes") as HTMLTextAreaElement | null)?.value.trim() || "";
+
+  const lines = [
+    orderCode
+      ? `🛒 ZAMÓWIENIE ${orderCode} — MIX HURT WOLKA`
+      : "🛒 NOWE ZAMÓWIENIE — MIX HURT WOLKA",
+    "------------------------------------",
+  ];
+  state.cart.forEach((item, i) => {
+    const p = state.products.find((x) => x.id === item.productId);
+    if (!p) return;
+    const pcs = item.cartons * p.packSize;
+    const lineSum = p.packPrice * item.cartons;
+    lines.push(`${i + 1}. ${p.name} [${p.sku}]`);
+    lines.push(
+      `   Ilość: ${item.cartons} kart./pak. (${pcs} szt.) × ${formatPLN(p.packPrice)} = ${formatPLN(lineSum)}`,
+    );
+  });
+  lines.push("------------------------------------");
+  if (c.volDiscount > 0) {
+    lines.push(`Rabat ilościowy (-${Math.round(c.volRate * 100)}%): -${formatPLN(c.volDiscount)}`);
+  }
+  if (c.promoDiscount > 0) {
+    lines.push(`Kod rabatowy (${state.promoCode}): -${formatPLN(c.promoDiscount)}`);
+  }
+  lines.push(`💰 RAZEM DO ZAPŁATY: ${formatPLN(c.finalTotal)}`);
+  lines.push(`🚚 Dostawa: ${delivery}`);
+  if (custName) lines.push(`👤 Klient / Sklep: ${custName}`);
+  if (custPhone) lines.push(`📞 Telefon: ${custPhone}`);
+  if (custCity) lines.push(`📍 Miasto / Kraj: ${custCity}`);
+  if (notes) lines.push(`📝 Uwagi: ${notes}`);
+  return lines.join("\n");
+}
+
+async function submitOrderToServer(channel: "whatsapp" | "messenger" | "direct"): Promise<string | undefined> {
+  if (state.cart.length === 0) return undefined;
+  const custName = (document.getElementById("custName") as HTMLInputElement | null)?.value.trim() || "";
+  const custPhone = (document.getElementById("custPhone") as HTMLInputElement | null)?.value.trim() || "";
+  const custCity = (document.getElementById("custCity") as HTMLInputElement | null)?.value.trim() || "";
+  const deliveryMethod =
+    (document.getElementById("custDelivery") as HTMLSelectElement | null)?.value || "Kurier DPD";
+  const notes = (document.getElementById("custNotes") as HTMLTextAreaElement | null)?.value.trim() || "";
+
+  try {
+    const res = await apiJson<{ order: OrderRecord }>("/api/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        channel,
+        items: state.cart,
+        promoCode: state.promoCode,
+        customerName: custName,
+        customerPhone: custPhone,
+        customerCity: custCity,
+        deliveryMethod,
+        notes,
+      }),
+    });
+    const code = res.order?.orderCode;
+    const banner = document.getElementById("orderConfirmBanner");
+    const codeEl = document.getElementById("confirmedOrderCode");
+    if (code && banner && codeEl) {
+      codeEl.textContent = code;
+      banner.classList.remove("hidden");
+    }
+    return code;
+  } catch (err) {
+    console.warn("Order persistence fallback:", err);
+    return undefined;
+  }
+}
+
+async function sendOrderWhatsApp() {
+  if (state.cart.length === 0) return;
+  const code = await submitOrderToServer("whatsapp");
+  const wa = (state.settings.whatsapp || "48500123456").replace(/\D/g, "");
+  const text = encodeURIComponent(buildOrderMessage(code));
+  window.open(`https://wa.me/${wa}?text=${text}`, "_blank", "noopener");
+  showToast(
+    code
+      ? `Zapisano ${code} i otwarto WhatsApp!`
+      : "Otwieranie WhatsApp z gotowym zamówieniem...",
+  );
+}
+
+async function sendOrderMessenger() {
+  if (state.cart.length === 0) return;
+  const code = await submitOrderToServer("messenger");
+  const msgId = (state.settings.messengerId || "61597170003642").trim();
+  await copyText(buildOrderMessage(code));
+  document.getElementById("messengerCopiedBanner")?.classList.remove("hidden");
+  showToast(
+    code
+      ? `Zapisano ${code} i skopiowano treść do Messenger!`
+      : "Skopiowano treść zamówienia! Wklej ją w oknie Messenger.",
+  );
+  window.open(`https://m.me/${encodeURIComponent(msgId)}`, "_blank", "noopener");
+}
+
+async function sendOrderDirect() {
+  if (state.cart.length === 0) return;
+  const custPhone = (document.getElementById("custPhone") as HTMLInputElement | null)?.value.trim() || "";
+  const custName = (document.getElementById("custName") as HTMLInputElement | null)?.value.trim() || "";
+  if (!custName && !custPhone) {
+    showToast("Podaj imię/nazwę sklepu lub telefon do kontaktu.", "error");
+    return;
+  }
+  const code = await submitOrderToServer("direct");
+  if (code) {
+    showToast(`Złożono zamówienie ${code}!`);
+    state.cart = [];
+    state.promoCode = null;
+    saveCartStorage();
+    updateCartBadges();
+    renderCartDrawer();
+  } else {
+    showToast("Nie udało się zapisać zamówienia. Spróbuj przez WhatsApp.", "error");
+  }
+}
+
+function addToCart(productId: string, cartons = 1) {
+  const p = state.products.find((x) => x.id === productId);
+  if (!p || p.stock === "Wyprzedany") return;
+  const ex = state.cart.find((i) => i.productId === productId);
+  if (ex) ex.cartons += cartons;
+  else state.cart.push({ productId, cartons });
+  saveCartStorage();
+  updateCartBadges();
+  renderCartDrawer();
+  showToast(`Dodano ${cartons} × ${p.name}`);
+}
+
+function openCartDrawer() {
+  renderCartDrawer();
+  document.getElementById("cartDrawerOverlay")?.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closeCartDrawer() {
+  document.getElementById("cartDrawerOverlay")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+function applyPromo() {
+  const input = document.getElementById("promoInput") as HTMLInputElement | null;
+  const msg = document.getElementById("promoMsg");
+  if (!input || !msg) return;
+  const code = input.value.trim().toUpperCase();
+  msg.classList.remove("hidden", "text-emerald-600", "text-rose-600");
+  const pct = state.settings.promoCodes[code];
+  if (pct) {
+    state.promoCode = code;
+    saveCartStorage();
+    renderCartDrawer();
+    updateCartBadges();
+    msg.textContent = `✓ Aktywowano kod ${code} (-${pct}%)!`;
+    msg.classList.add("text-emerald-600", "font-bold");
+    showToast(`Zastosowano kod rabatowy: ${code}`);
+  } else {
+    msg.textContent = "✕ Nieprawidłowy kod. Użyj: HURT5 lub SWIETA";
+    msg.classList.add("text-rose-600", "font-semibold");
+  }
+}
+
+// --- ADMIN PANEL ---
+function openAdminEntry() {
+  if (state.isAdmin) {
+    void openAdminPanel();
+  } else {
+    document.getElementById("loginErrorMsg")?.classList.add("hidden");
+    document.getElementById("adminLoginModal")?.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+  }
+}
+
+function closeAdminLogin() {
+  document.getElementById("adminLoginModal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+async function handleAdminLogin(e: SubmitEvent) {
+  e.preventDefault();
+  const u = (document.getElementById("loginUser") as HTMLInputElement | null)?.value.trim() || "";
+  const p = (document.getElementById("loginPass") as HTMLInputElement | null)?.value || "";
+  const errEl = document.getElementById("loginErrorMsg");
+  const btn = document.getElementById("loginSubmitBtn") as HTMLButtonElement | null;
+  if (btn) btn.disabled = true;
+
+  try {
+    await apiJson("/api/admin/login", {
+      method: "POST",
+      body: JSON.stringify({ username: u, password: p }),
+    });
+    state.isAdmin = true;
+    updateAdminUI();
+    closeAdminLogin();
+    await openAdminPanel();
+    showToast("Zalogowano do Panelu Admina");
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err instanceof Error ? err.message : "Błąd logowania.";
+      errEl.classList.remove("hidden");
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function logoutAdmin() {
+  try {
+    await apiJson("/api/admin/logout", { method: "POST" });
+  } catch {
+    // Ignore logout network error
+  }
+  state.isAdmin = false;
+  state.orders = [];
+  updateAdminUI();
+  closeAdminPanel();
+  showToast("Wylogowano z Panelu Admina");
+}
+
+async function openAdminPanel() {
+  const waInput = document.getElementById("setWhatsapp") as HTMLInputElement | null;
+  const msgInput = document.getElementById("setMessenger") as HTMLInputElement | null;
+  const annInput = document.getElementById("setAnnouncement") as HTMLInputElement | null;
+  const passInput = document.getElementById("setNewPassword") as HTMLInputElement | null;
+  if (waInput) waInput.value = state.settings.whatsapp;
+  if (msgInput) msgInput.value = state.settings.messengerId;
+  if (annInput) annInput.value = state.settings.announcementText;
+  if (passInput) passInput.value = "";
+
+  renderAdminProductList();
+  document.getElementById("adminPanelModal")?.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  await loadAdminOrders();
+}
+
+function closeAdminPanel() {
+  document.getElementById("adminPanelModal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+function switchAdminTab(tab: "orders" | "add" | "manage" | "settings") {
+  const map: Array<{ key: "orders" | "add" | "manage" | "settings"; id: string }> = [
+    { key: "orders", id: "Orders" },
+    { key: "add", id: "Add" },
+    { key: "manage", id: "Manage" },
+    { key: "settings", id: "Settings" },
+  ];
+  for (const item of map) {
+    const active = item.key === tab;
+    document.getElementById(`adminTab${item.id}`)?.classList.toggle("hidden", !active);
+    const btn = document.getElementById(`tabBtn${item.id}`);
+    if (btn) {
+      btn.className = active
+        ? "py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-navy-900 text-navy-900 whitespace-nowrap cursor-pointer"
+        : "py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer";
+    }
+  }
+  if (tab === "manage") renderAdminProductList();
+  if (tab === "orders") void loadAdminOrders();
+}
+
+async function loadAdminOrders() {
+  if (!state.isAdmin) return;
+  try {
+    const data = await apiJson<{ orders: OrderRecord[] }>("/api/admin/orders");
+    state.orders = data.orders || [];
+    renderAdminOrders();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Nie udało się pobrać zamówień", "error");
+  }
+}
+
+function renderAdminOrders() {
+  const statsEl = document.getElementById("adminOrderStats");
+  const listEl = document.getElementById("adminOrdersList");
+  if (!statsEl || !listEl) return;
+
+  const totalOrders = state.orders.length;
+  const newCount = state.orders.filter((o) => o.status === "Nowe").length;
+  const totalRevenue = state.orders
+    .filter((o) => o.status !== "Anulowane")
+    .reduce((sum, o) => sum + o.totalPln, 0);
+
+  statsEl.innerHTML = `
+    <div class="p-4 rounded-2xl bg-surface border border-line">
+      <p class="text-[11px] font-bold uppercase text-slate-500">Wszystkie zamówienia</p>
+      <p class="font-display font-extrabold text-2xl text-navy-900 mt-1">${totalOrders}</p>
+    </div>
+    <div class="p-4 rounded-2xl bg-amberbrand-50 border border-amberbrand-100">
+      <p class="text-[11px] font-bold uppercase text-amberbrand-600">Nowe do realizacji</p>
+      <p class="font-display font-extrabold text-2xl text-navy-900 mt-1">${newCount}</p>
+    </div>
+    <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+      <p class="text-[11px] font-bold uppercase text-emerald-700">Wartość aktywnych zamówień</p>
+      <p class="font-display font-extrabold text-2xl text-navy-900 mt-1">${formatPLN(totalRevenue)}</p>
+    </div>
+  `;
+
+  if (state.orders.length === 0) {
+    listEl.innerHTML = `<div class="text-center py-10 bg-surface rounded-2xl border border-line text-sm text-slate-500">Brak zapisanych zamówień.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = state.orders
+    .map((o) => {
+      const dt = new Date(o.createdAt).toLocaleString("pl-PL");
+      const itemsPreview = (o.items || [])
+        .map((it) => `${escapeHtml(it.name)} × ${it.cartons} kart.`)
+        .join(", ");
+      const statuses = ["Nowe", "W realizacji", "Wysłane", "Zakończone", "Anulowane"];
+      return `
+        <div class="p-4 rounded-2xl border border-line bg-white space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono font-extrabold text-xs text-navy-900 bg-surface px-2.5 py-1 rounded-lg border border-line">${escapeHtml(
+                o.orderCode,
+              )}</span>
+              <span class="text-[11px] font-bold uppercase px-2 py-0.5 rounded-lg bg-amberbrand-50 text-amberbrand-600">${escapeHtml(
+                o.channel,
+              )}</span>
+              <span class="text-xs text-slate-400">${escapeHtml(dt)}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <strong class="font-display text-sm text-navy-900">${formatPLN(o.totalPln)}</strong>
+              <select data-order-status="${escapeHtml(o.id)}" class="px-2.5 py-1.5 rounded-xl border border-line bg-surface text-xs font-bold text-navy-900">
+                ${statuses
+                  .map(
+                    (s) =>
+                      `<option value="${s}" ${o.status === s ? "selected" : ""}>${s}</option>`,
+                  )
+                  .join("")}
+              </select>
+            </div>
+          </div>
+          <div class="text-xs text-slate-600">
+            <strong>Klient:</strong> ${escapeHtml(o.customerName || "—")} •
+            <strong>Tel:</strong> ${escapeHtml(o.customerPhone || "—")} •
+            <strong>Miasto:</strong> ${escapeHtml(o.customerCity || "—")} •
+            <strong>Dostawa:</strong> ${escapeHtml(o.deliveryMethod)}
+          </div>
+          <div class="text-xs text-slate-500">
+            <strong>Produkty (${o.totalCartons} kart. / ${o.totalPieces} szt.):</strong> ${itemsPreview}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function updateLiveUnitCalc() {
+  const pr = parseFloat((document.getElementById("prodPackPrice") as HTMLInputElement | null)?.value || "0") || 0;
+  const sz = parseInt((document.getElementById("prodPackSize") as HTMLInputElement | null)?.value || "1", 10) || 1;
+  const el = document.getElementById("liveUnitCalc");
+  if (el) el.textContent = `Przeliczeniowo: ${formatPLN(pr / sz)} / szt.`;
+}
+
+function clearProductImage() {
+  state.pendingImageUrl = "";
+  const fileEl = document.getElementById("prodImageFile") as HTMLInputElement | null;
+  const urlEl = document.getElementById("prodImageUrl") as HTMLInputElement | null;
+  const prevEl = document.getElementById("prodImagePreview");
+  if (fileEl) fileEl.value = "";
+  if (urlEl) urlEl.value = "";
+  if (prevEl) prevEl.textContent = "Podgląd zdjęcia";
+}
+
+function resetProductForm() {
+  (document.getElementById("adminProductForm") as HTMLFormElement | null)?.reset();
+  const editEl = document.getElementById("prodEditId") as HTMLInputElement | null;
+  const titleEl = document.getElementById("productFormTitle");
+  const saveBtn = document.getElementById("saveProdBtn");
+  const cancelBtn = document.getElementById("cancelEditBtn");
+  const calcEl = document.getElementById("liveUnitCalc");
+  if (editEl) editEl.value = "";
+  if (titleEl) titleEl.textContent = "Dodaj nowy produkt";
+  if (saveBtn) saveBtn.textContent = "Zapisz i opublikuj produkt";
+  cancelBtn?.classList.add("hidden");
+  if (calcEl) calcEl.textContent = "Przeliczeniowo: 0,00 zł / szt.";
+  clearProductImage();
+}
+
+async function compressAndUploadImage(file: File, maxDim: number, mime: "image/jpeg" | "image/png"): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Nie udało się odczytać pliku"));
+    reader.readAsDataURL(file);
+  });
+
+  const resizedDataUrl = await new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Brak kontekstu canvas"));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL(mime, mime === "image/jpeg" ? 0.78 : undefined));
+    };
+    img.onerror = () => reject(new Error("Nieprawidłowy obraz"));
+    img.src = dataUrl;
+  });
+
+  const uploaded = await apiJson<{ url: string }>("/api/admin/media", {
+    method: "POST",
+    body: JSON.stringify({ dataUrl: resizedDataUrl }),
+  });
+  return uploaded.url;
+}
+
+async function saveAdminProduct(e: SubmitEvent) {
+  e.preventDefault();
+  const editId = (document.getElementById("prodEditId") as HTMLInputElement | null)?.value || "";
+  const payload = {
+    name: (document.getElementById("prodName") as HTMLInputElement).value.trim(),
+    sku: (document.getElementById("prodSku") as HTMLInputElement).value.trim().toUpperCase(),
+    category: (document.getElementById("prodCategory") as HTMLSelectElement).value,
+    packPrice: parseFloat((document.getElementById("prodPackPrice") as HTMLInputElement).value),
+    packSize: parseInt((document.getElementById("prodPackSize") as HTMLInputElement).value, 10),
+    variant: (document.getElementById("prodVariant") as HTMLInputElement).value.trim(),
+    badge: (document.getElementById("prodBadge") as HTMLSelectElement).value,
+    stock: (document.getElementById("prodStock") as HTMLSelectElement).value,
+    desc: (document.getElementById("prodDesc") as HTMLTextAreaElement).value.trim(),
+    imageUrl: state.pendingImageUrl,
+  };
+
+  try {
+    if (editId) {
+      const res = await apiJson<{ product: Product }>(`/api/admin/products/${encodeURIComponent(editId)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      if (res.product) {
+        const idx = state.products.findIndex((p) => p.id === editId);
+        if (idx >= 0) state.products[idx] = res.product;
+      }
+      showToast("Zaktualizowano produkt w bazie!");
+    } else {
+      const res = await apiJson<{ product: Product }>("/api/admin/products", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      if (res.product) {
+        state.products.unshift(res.product);
+      }
+      showToast("Dodano nowy produkt do katalogu!");
+    }
+
+    syncCardQty();
+    renderCategoryPills();
+    renderCatalog();
+    renderAdminProductList();
+    resetProductForm();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd zapisu produktu", "error");
+  }
+}
+
+function renderAdminProductList() {
+  const q = ((document.getElementById("adminManageSearch") as HTMLInputElement | null)?.value || "")
+    .toLowerCase()
+    .trim();
+  const list = state.products.filter(
+    (p) =>
+      p.name.toLowerCase().includes(q) ||
+      p.sku.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q),
+  );
+  const container = document.getElementById("adminProductList");
+  if (!container) return;
+
+  if (list.length === 0) {
+    container.innerHTML = `<p class="text-center py-8 text-sm text-slate-500">Brak produktów.</p>`;
+    return;
+  }
+
+  container.innerHTML = list
+    .map((p) => {
+      const imgSrc = safeImageSrc(p.imageUrl);
+      return `
+        <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-2xl border border-line bg-white">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-14 h-12 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
+                p.sku,
+              )}" class="js-adm-img w-full h-full object-cover">
+            </div>
+            <div class="min-w-0">
+              <p class="font-bold text-xs sm:text-sm text-navy-900 truncate">${escapeHtml(p.name)}</p>
+              <p class="text-[11px] text-slate-500 font-mono">${escapeHtml(p.sku)} • ${escapeHtml(
+                p.category,
+              )} • ${formatPLN(p.packPrice)} (${p.packSize} szt.)</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0 ml-auto">
+            <button type="button" data-admin-edit="${escapeHtml(p.id)}" class="px-3 py-1.5 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 cursor-pointer">Edytuj</button>
+            <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white text-xs font-bold transition cursor-pointer">Usuń</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  container.querySelectorAll<HTMLImageElement>("img.js-adm-img").forEach((img) => {
+    const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
+    if (!img.getAttribute("src")) {
+      applyImageFallback(img, label);
+    } else {
+      img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
+    }
+  });
+}
+
+function editAdminProduct(id: string) {
+  const p = state.products.find((x) => x.id === id);
+  if (!p) return;
+  (document.getElementById("prodEditId") as HTMLInputElement).value = p.id;
+  (document.getElementById("prodName") as HTMLInputElement).value = p.name;
+  (document.getElementById("prodSku") as HTMLInputElement).value = p.sku;
+  (document.getElementById("prodCategory") as HTMLSelectElement).value = p.category;
+  (document.getElementById("prodPackPrice") as HTMLInputElement).value = String(p.packPrice);
+  (document.getElementById("prodPackSize") as HTMLInputElement).value = String(p.packSize);
+  (document.getElementById("prodVariant") as HTMLInputElement).value = p.variant || "";
+  (document.getElementById("prodBadge") as HTMLSelectElement).value = p.badge || "";
+  (document.getElementById("prodStock") as HTMLSelectElement).value = p.stock || "Dostępny";
+  (document.getElementById("prodDesc") as HTMLTextAreaElement).value = p.desc || "";
+  state.pendingImageUrl = safeImageSrc(p.imageUrl);
+  (document.getElementById("prodImageUrl") as HTMLInputElement).value = state.pendingImageUrl;
+
+  const prevEl = document.getElementById("prodImagePreview");
+  if (prevEl) {
+    prevEl.innerHTML = state.pendingImageUrl
+      ? `<img src="${escapeHtml(state.pendingImageUrl)}" class="w-full h-full object-cover">`
+      : "Podgląd zdjęcia";
+  }
+
+  const titleEl = document.getElementById("productFormTitle");
+  const saveBtn = document.getElementById("saveProdBtn");
+  if (titleEl) titleEl.textContent = `Edycja: ${p.sku}`;
+  if (saveBtn) saveBtn.textContent = "Zapisz zmiany";
+  document.getElementById("cancelEditBtn")?.classList.remove("hidden");
+  updateLiveUnitCalc();
+  switchAdminTab("add");
+}
+
+async function deleteAdminProduct(id: string) {
+  const prod = state.products.find((x) => x.id === id);
+  if (!prod) return;
+  try {
+    await apiJson(`/api/admin/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+    state.products = state.products.filter((x) => x.id !== id);
+    syncCardQty();
+    renderCategoryPills();
+    renderCatalog();
+    renderAdminProductList();
+    updateCartBadges();
+    showToast(`Usunięto: ${prod.sku}`);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd usuwania produktu", "error");
+  }
+}
+
+async function restoreDefaultProducts() {
+  try {
+    const res = await apiJson<{ products: Product[] }>("/api/admin/products/restore", {
+      method: "POST",
+    });
+    state.products = res.products || [];
+    syncCardQty();
+    renderCategoryPills();
+    renderCatalog();
+    renderAdminProductList();
+    showToast("Przywrócono domyślny katalog produktów");
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd przywracania katalogu", "error");
+  }
+}
+
+async function saveAdminSettings(e: SubmitEvent) {
+  e.preventDefault();
+  const whatsapp = (document.getElementById("setWhatsapp") as HTMLInputElement).value
+    .replace(/\D/g, "")
+    .trim();
+  const messengerId = (document.getElementById("setMessenger") as HTMLInputElement).value.trim();
+  const announcementText = (document.getElementById("setAnnouncement") as HTMLInputElement).value.trim();
+  const newPassword = (document.getElementById("setNewPassword") as HTMLInputElement).value.trim();
+
+  try {
+    const res = await apiJson<{ settings: StoreSettings; passwordUpdated: boolean }>(
+      "/api/admin/settings",
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          whatsapp,
+          messengerId,
+          announcementText,
+          newPassword: newPassword || undefined,
+        }),
+      },
+    );
+    state.settings = res.settings;
+    updateContactLinks();
+    renderBrandLogos();
+    (document.getElementById("setNewPassword") as HTMLInputElement).value = "";
+    showToast(
+      res.passwordUpdated
+        ? "Zapisano ustawienia i zmieniono hasło Admina!"
+        : "Zapisano ustawienia sklepu!",
+    );
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd zapisu ustawień", "error");
+  }
+}
+
+function selectCategory(cat: string) {
+  state.category = cat;
+  renderCategoryPills();
+  renderCatalog();
+}
+
+function selectCategoryAndScroll(cat: string) {
+  selectCategory(cat);
+  document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
+}
+
+function resetFilters() {
+  state.category = "Wszystkie";
+  state.search = "";
+  state.sort = "featured";
+  const sd = document.getElementById("searchDesktop") as HTMLInputElement | null;
+  const sm = document.getElementById("searchMobile") as HTMLInputElement | null;
+  const ss = document.getElementById("sortSelect") as HTMLSelectElement | null;
+  if (sd) sd.value = "";
+  if (sm) sm.value = "";
+  if (ss) ss.value = "featured";
+  renderCategoryPills();
+  renderCatalog();
+}
+
+function setViewMode(mode: "grid" | "table") {
+  state.viewMode = mode;
+  const g = document.getElementById("btnViewGrid");
+  const t = document.getElementById("btnViewTable");
+  if (g) {
+    g.className =
+      mode === "grid"
+        ? "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-navy-900 text-white transition cursor-pointer"
+        : "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 text-slate-600 hover:text-navy-900 transition cursor-pointer";
+  }
+  if (t) {
+    t.className =
+      mode === "table"
+        ? "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-navy-900 text-white transition cursor-pointer"
+        : "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 text-slate-600 hover:text-navy-900 transition cursor-pointer";
+  }
+  renderCatalog();
+}
+
+function bindEvents() {
+  document.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    // Overlay backdrop clicks
+    if (target.id === "quickViewModal") {
+      closeQuickView();
+      return;
+    }
+    if (target.id === "cartDrawerOverlay") {
+      closeCartDrawer();
+      return;
+    }
+    if (target.id === "adminLoginModal") {
+      closeAdminLogin();
+      return;
+    }
+    if (target.id === "adminPanelModal") {
+      closeAdminPanel();
+      return;
+    }
+
+    const catBtn = target.closest<HTMLElement>("[data-category]");
+    if (catBtn?.dataset.category) {
+      selectCategory(catBtn.dataset.category);
+      return;
+    }
+
+    const scrollCatBtn = target.closest<HTMLElement>("[data-scroll-category]");
+    if (scrollCatBtn?.dataset.scrollCategory) {
+      selectCategoryAndScroll(scrollCatBtn.dataset.scrollCategory);
+      return;
+    }
+
+    const viewBtn = target.closest<HTMLElement>("[data-view-mode]");
+    if (viewBtn?.dataset.viewMode === "grid" || viewBtn?.dataset.viewMode === "table") {
+      setViewMode(viewBtn.dataset.viewMode);
+      return;
+    }
+
+    const qvBtn = target.closest<HTMLElement>("[data-quick-view]");
+    if (qvBtn?.dataset.quickView) {
+      openQuickView(qvBtn.dataset.quickView);
+      return;
+    }
+
+    const cardQtyBtn = target.closest<HTMLElement>("[data-card-qty]");
+    if (cardQtyBtn?.dataset.cardQty) {
+      const id = cardQtyBtn.dataset.cardQty;
+      const delta = Number(cardQtyBtn.dataset.delta || "0");
+      state.cardQty[id] = Math.max(1, (state.cardQty[id] || 1) + delta);
+      const e1 = document.getElementById(`qty-${id}`);
+      const e2 = document.getElementById(`tqty-${id}`);
+      if (e1) e1.textContent = String(state.cardQty[id]);
+      if (e2) e2.textContent = String(state.cardQty[id]);
+      return;
+    }
+
+    const addCartBtn = target.closest<HTMLElement>("[data-add-cart]");
+    if (addCartBtn?.dataset.addCart) {
+      const id = addCartBtn.dataset.addCart;
+      addToCart(id, state.cardQty[id] || 1);
+      return;
+    }
+
+    const qvDeltaBtn = target.closest<HTMLElement>("[data-qv-delta]");
+    if (qvDeltaBtn?.dataset.qvDelta) {
+      state.qvQty = Math.max(1, state.qvQty + Number(qvDeltaBtn.dataset.qvDelta));
+      const el = document.getElementById("qvQtyVal");
+      if (el) el.textContent = String(state.qvQty);
+      return;
+    }
+
+    const cartDeltaBtn = target.closest<HTMLElement>("[data-cart-idx]");
+    if (cartDeltaBtn?.dataset.cartIdx !== undefined) {
+      const idx = Number(cartDeltaBtn.dataset.cartIdx);
+      const delta = Number(cartDeltaBtn.dataset.delta || "0");
+      if (state.cart[idx]) {
+        state.cart[idx].cartons += delta;
+        if (state.cart[idx].cartons <= 0) state.cart.splice(idx, 1);
+        saveCartStorage();
+        updateCartBadges();
+        renderCartDrawer();
+      }
+      return;
+    }
+
+    const cartRmBtn = target.closest<HTMLElement>("[data-cart-remove]");
+    if (cartRmBtn?.dataset.cartRemove !== undefined) {
+      const idx = Number(cartRmBtn.dataset.cartRemove);
+      state.cart.splice(idx, 1);
+      saveCartStorage();
+      updateCartBadges();
+      renderCartDrawer();
+      return;
+    }
+
+    const tabBtn = target.closest<HTMLElement>("[data-admin-tab]");
+    if (tabBtn?.dataset.adminTab) {
+      const tab = tabBtn.dataset.adminTab as "orders" | "add" | "manage" | "settings";
+      switchAdminTab(tab);
+      return;
+    }
+
+    const editBtn = target.closest<HTMLElement>("[data-admin-edit]");
+    if (editBtn?.dataset.adminEdit) {
+      editAdminProduct(editBtn.dataset.adminEdit);
+      return;
+    }
+
+    const delBtn = target.closest<HTMLElement>("[data-admin-delete]");
+    if (delBtn?.dataset.adminDelete) {
+      void deleteAdminProduct(delBtn.dataset.adminDelete);
+      return;
+    }
+
+    const actionEl = target.closest<HTMLElement>("[data-action]");
+    if (!actionEl?.dataset.action) return;
+
+    switch (actionEl.dataset.action) {
+      case "reset-home":
+        resetFilters();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        break;
+      case "reset-filters":
+        resetFilters();
+        break;
+      case "open-cart":
+        openCartDrawer();
+        break;
+      case "close-cart":
+        closeCartDrawer();
+        break;
+      case "close-quick-view":
+        closeQuickView();
+        break;
+      case "qv-add-cart":
+        if (state.qvProductId) {
+          addToCart(state.qvProductId, state.qvQty);
+          closeQuickView();
+        }
+        break;
+      case "apply-promo":
+        applyPromo();
+        break;
+      case "order-whatsapp":
+        void sendOrderWhatsApp();
+        break;
+      case "order-messenger":
+        void sendOrderMessenger();
+        break;
+      case "order-direct":
+        void sendOrderDirect();
+        break;
+      case "copy-order":
+        void copyText(buildOrderMessage(), "Skopiowano pełną treść zamówienia do schowka!");
+        break;
+      case "open-admin-entry":
+        openAdminEntry();
+        break;
+      case "open-admin-panel":
+        void openAdminPanel();
+        break;
+      case "close-admin-login":
+        closeAdminLogin();
+        break;
+      case "close-admin-panel":
+        closeAdminPanel();
+        break;
+      case "logout-admin":
+        void logoutAdmin();
+        break;
+      case "refresh-orders":
+        void loadAdminOrders();
+        break;
+      case "reset-product-form":
+        resetProductForm();
+        break;
+      case "auto-sku": {
+        const catMap: Record<string, string> = {
+          Odzież: "ODZ",
+          AGD: "AGD",
+          Zabawki: "ZAB",
+          Prezenty: "PRZ",
+          "Kolekcja Świąteczna": "SW",
+          "Palety i Kartony": "PAL",
+        };
+        const cat = (document.getElementById("prodCategory") as HTMLSelectElement).value;
+        const prefix = catMap[cat] || "MIX";
+        const rand = Math.floor(100 + Math.random() * 899);
+        (document.getElementById("prodSku") as HTMLInputElement).value = `MHW-${prefix}-${rand}`;
+        break;
+      }
+      case "clear-prod-image":
+        clearProductImage();
+        break;
+      case "restore-defaults":
+        void restoreDefaultProducts();
+        break;
+      case "reset-custom-logo":
+        void apiJson<{ settings: StoreSettings }>("/api/admin/settings", {
+          method: "PUT",
+          body: JSON.stringify({ customLogoUrl: "" }),
+        })
+          .then((res) => {
+            state.settings = res.settings;
+            const input = document.getElementById("customLogoFile") as HTMLInputElement | null;
+            if (input) input.value = "";
+            renderBrandLogos();
+            showToast("Przywrócono domyślne logo wektorowe Mix Hurt Wolka");
+          })
+          .catch((err) => showToast(err instanceof Error ? err.message : "Błąd zapisu", "error"));
+        break;
+    }
+  });
+
+  // Input listeners
+  const handleSearch = (val: string) => {
+    state.search = val;
+    const sd = document.getElementById("searchDesktop") as HTMLInputElement | null;
+    const sm = document.getElementById("searchMobile") as HTMLInputElement | null;
+    if (sd && sd.value !== val) sd.value = val;
+    if (sm && sm.value !== val) sm.value = val;
+    renderCatalog();
+  };
+
+  document.getElementById("searchDesktop")?.addEventListener("input", (e) => {
+    handleSearch((e.target as HTMLInputElement).value);
+  });
+  document.getElementById("searchMobile")?.addEventListener("input", (e) => {
+    handleSearch((e.target as HTMLInputElement).value);
+  });
+  document.getElementById("sortSelect")?.addEventListener("change", (e) => {
+    state.sort = (e.target as HTMLSelectElement).value;
+    renderCatalog();
+  });
+  document.getElementById("adminManageSearch")?.addEventListener("input", () => {
+    renderAdminProductList();
+  });
+  document.getElementById("prodPackPrice")?.addEventListener("input", updateLiveUnitCalc);
+  document.getElementById("prodPackSize")?.addEventListener("input", updateLiveUnitCalc);
+  document.getElementById("prodImageUrl")?.addEventListener("input", (e) => {
+    const val = (e.target as HTMLInputElement).value.trim();
+    state.pendingImageUrl = safeImageSrc(val);
+    const prev = document.getElementById("prodImagePreview");
+    if (prev) {
+      prev.innerHTML = state.pendingImageUrl
+        ? `<img src="${escapeHtml(state.pendingImageUrl)}" class="w-full h-full object-cover">`
+        : "Podgląd zdjęcia";
+    }
+  });
+
+  document.getElementById("prodImageFile")?.addEventListener("change", (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    void compressAndUploadImage(file, 720, "image/jpeg")
+      .then((url) => {
+        state.pendingImageUrl = url;
+        (document.getElementById("prodImageUrl") as HTMLInputElement).value = url;
+        const prev = document.getElementById("prodImagePreview");
+        if (prev) {
+          prev.innerHTML = `<img src="${escapeHtml(url)}" class="w-full h-full object-cover">`;
+        }
+        showToast("Przesłano zdjęcie produktu!");
+      })
+      .catch((err) => showToast(err instanceof Error ? err.message : "Błąd wysyłania zdjęcia", "error"));
+  });
+
+  document.getElementById("customLogoFile")?.addEventListener("change", (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    void compressAndUploadImage(file, 320, "image/png")
+      .then((url) =>
+        apiJson<{ settings: StoreSettings }>("/api/admin/settings", {
+          method: "PUT",
+          body: JSON.stringify({ customLogoUrl: url }),
+        }),
+      )
+      .then((res) => {
+        state.settings = res.settings;
+        renderBrandLogos();
+        showToast("Zaktualizowano logo sklepu!");
+      })
+      .catch((err) => showToast(err instanceof Error ? err.message : "Błąd aktualizacji logo", "error"));
+  });
+
+  document.getElementById("adminOrdersList")?.addEventListener("change", (e) => {
+    const select = e.target as HTMLSelectElement;
+    const orderId = select?.dataset?.orderStatus;
+    if (!orderId) return;
+    void apiJson(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: select.value }),
+    })
+      .then(() => {
+        const order = state.orders.find((o) => o.id === orderId);
+        if (order) order.status = select.value;
+        renderAdminOrders();
+        showToast(`Zmieniono status zamówienia na: ${select.value}`);
+      })
+      .catch((err) => showToast(err instanceof Error ? err.message : "Błąd zmiany statusu", "error"));
+  });
+
+  document.getElementById("adminLoginForm")?.addEventListener("submit", (e) => {
+    void handleAdminLogin(e as SubmitEvent);
+  });
+  document.getElementById("adminProductForm")?.addEventListener("submit", (e) => {
+    void saveAdminProduct(e as SubmitEvent);
+  });
+  document.getElementById("adminSettingsForm")?.addEventListener("submit", (e) => {
+    void saveAdminSettings(e as SubmitEvent);
+  });
+
+  document.querySelectorAll<HTMLImageElement>("img.js-hero-img").forEach((img) => {
+    const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
+    img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
+  });
+}
+
+async function init() {
+  loadCartStorage();
+  renderBrandLogos();
+  bindEvents();
+
+  try {
+    const data = await apiJson<{
+      products: Product[];
+      settings: StoreSettings;
+      authenticated: boolean;
+    }>("/api/bootstrap");
+    state.products = data.products || [];
+    state.settings = { ...state.settings, ...(data.settings || {}) };
+    state.isAdmin = Boolean(data.authenticated);
+  } catch (err) {
+    console.error("Bootstrap error:", err);
+    showToast("Nie udało się połączyć z bazą produktów.", "error");
+  }
+
+  syncCardQty();
+  renderBrandLogos();
+  renderCategoryPills();
+  renderCatalog();
+  updateCartBadges();
+  updateContactLinks();
+  updateAdminUI();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  void init();
+});

@@ -1,0 +1,48 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mixhurtwolka",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-07",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": true,
+  "upload_source_maps": true,
+  "placement": {
+    "mode": "smart"
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true
+    }
+  },
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mixhurtwolka-db",
+      "database_id": "1d64b532-c360-441a-9522-c7c39b1dfbed",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "ADMIN_USERNAME": "admin",
+    "ENVIRONMENT": "production"
+  },
+  "secrets": {
+    "required": ["ADMIN_PASSWORD"]
+  }
+}

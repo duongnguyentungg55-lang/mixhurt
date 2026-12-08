@@ -1,0 +1,17 @@
+<svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M40 43 V27 C40 16 55 16 55 27 V36" stroke="#0A1D37" stroke-width="5.2" stroke-linecap="round"/>
+  <path d="M58 23 C63 23 66 26 66 32" stroke="#E89A2C" stroke-width="4.5" stroke-linecap="round"/>
+  <polygon points="18,45 60,25 102,45 60,65" fill="#FFFFFF" stroke="#0A1D37" stroke-width="5" stroke-linejoin="round"/>
+  <polygon points="34,37.4 45,32.1 76,47.2 65,52.5" fill="#E89A2C"/>
+  <polygon points="18,45 60,65 60,104 18,84" fill="#0A1D37" stroke="#0A1D37" stroke-width="5" stroke-linejoin="round"/>
+  <polygon points="33,52.2 44,57.5 44,71.5 33,66.2" fill="#E89A2C"/>
+  <line x1="25" y1="74" x2="38" y2="80.2" stroke="#E89A2C" stroke-width="3.6" stroke-linecap="round"/>
+  <line x1="25" y1="81" x2="34" y2="85.3" stroke="#E89A2C" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M56 49 V31 C56 18 75 18 75 31 V46" stroke="#0A1D37" stroke-width="5.2" stroke-linecap="round"/>
+  <circle cx="75" cy="46.5" r="3" fill="#0A1D37"/>
+  <path d="M58 66 L82 50 L106 66 V104 H58 V66 Z" fill="#FFFFFF" stroke="#0A1D37" stroke-width="5" stroke-linejoin="round"/>
+  <rect x="66" y="74" width="32" height="30" rx="2" fill="#0A1D37"/>
+  <rect x="70" y="78" width="24" height="5" rx="1" fill="#E89A2C"/>
+  <rect x="70" y="92" width="10" height="10" rx="1" fill="#E89A2C"/>
+  <rect x="83" y="86" width="11" height="16" rx="1" fill="#E89A2C"/>
+</svg>

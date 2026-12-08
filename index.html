@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="pl" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mix Hurt Wolka — Hurtownia Wielobranżowa • Wólka Kosowska</title>
+    <meta name="description" content="Mix Hurt Wolka — hurtownia wielobranżowa w Wólce Kosowskiej. Odzież hurtowa w paczkach S–XXL, AGD, zabawki, prezenty, kolekcja świąteczna i palety. Wysyłka 24h PL i UE.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Mix Hurt Wolka — Hurtownia Wielobranżowa • Wólka Kosowska">
+    <meta property="og:description" content="Bezpośredni import odzieży, AGD, zabawek, prezentów i palet z Wólki Kosowskiej. Zamów online na pakiety i kartony z rabatem do -10%.">
+    <link id="dynamicFavicon" rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0A1D37">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+</head>
+<body class="antialiased selection:bg-navy-900 selection:text-white pb-20 md:pb-0">
+
+    <!-- 1. SLIM ANNOUNCEMENT BAR -->
+    <div class="bg-navy-900 text-slate-200 text-xs border-b border-white/10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium">
+                <span class="text-amberbrand-500 font-bold flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amberbrand-500"></span>
+                    <span id="announcementText">Wysyłka 24h PL &amp; UE • DPD / InPost / COD • Wólka Kosowska • Kartony i Palety</span>
+                </span>
+                <span class="hidden lg:inline text-white/25">•</span>
+                <span class="hidden lg:inline text-amberbrand-500 font-semibold">Kody: HURT5 / SWIETA</span>
+            </div>
+
+            <div class="flex items-center gap-2 ml-auto">
+                <div id="adminStatusPill" class="hidden items-center gap-2 px-2.5 py-0.5 rounded-full bg-amberbrand-500/20 border border-amberbrand-500/40 text-amberbrand-100 font-semibold">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amberbrand-500"></span>
+                    <span>Admin</span>
+                    <button type="button" data-action="open-admin-panel" class="underline hover:text-white cursor-pointer">Panel</button>
+                    <span class="text-white/30">|</span>
+                    <button type="button" data-action="logout-admin" class="hover:text-rose-300 cursor-pointer">Wyloguj</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. FROSTED-GLASS STICKY NAVBAR -->
+    <header class="sticky top-0 z-40 bg-white/90 backdrop-blur-xl border-b border-line">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16 sm:h-20 gap-3 sm:gap-5">
+
+                <a href="#katalog" data-action="reset-home" class="flex items-center gap-3 shrink-0 group">
+                    <div class="brand-logo-slot w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105"></div>
+                    <div class="leading-none">
+                        <span class="font-display font-extrabold text-[15px] sm:text-lg tracking-tight text-navy-900 block uppercase">
+                            MIX HURT <span class="text-amberbrand-600">WOLKA</span>
+                        </span>
+                        <span class="text-[9px] sm:text-[10px] font-bold tracking-[0.14em] text-navy-900/70 uppercase block mt-1">
+                            HURTOWNIA WIELOBRANŻOWA
+                        </span>
+                    </div>
+                </a>
+
+                <div class="hidden md:flex flex-1 max-w-md relative">
+                    <input
+                        type="text"
+                        id="searchDesktop"
+                        placeholder="Szukaj po nazwie lub kodzie SKU (np. MHW-ODZ)..."
+                        class="w-full pl-10 pr-4 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 focus:ring-4 focus:ring-navy-900/5 rounded-2xl text-sm transition outline-none placeholder:text-slate-400"
+                    >
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
+                    </svg>
+                </div>
+
+                <nav class="hidden xl:flex items-center gap-1 text-xs font-bold text-navy-900/75">
+                    <button type="button" data-scroll-category="Odzież" class="px-3 py-2 rounded-xl hover:bg-amberbrand-50 hover:text-amberbrand-600 transition cursor-pointer">Odzież</button>
+                    <button type="button" data-scroll-category="AGD" class="px-3 py-2 rounded-xl hover:bg-surface hover:text-navy-900 transition cursor-pointer">AGD</button>
+                    <button type="button" data-scroll-category="Kolekcja Świąteczna" class="px-3 py-2 rounded-xl hover:bg-surface hover:text-navy-900 transition cursor-pointer">Święta</button>
+                    <button type="button" data-scroll-category="Palety i Kartony" class="px-3 py-2 rounded-xl hover:bg-surface hover:text-navy-900 transition cursor-pointer">Palety</button>
+                </nav>
+
+                <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
+                    <button type="button" data-action="open-admin-entry" class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2.5 rounded-2xl bg-surface hover:bg-slate-200/70 text-navy-900 text-xs font-bold border border-line transition cursor-pointer" title="Panel Admina">
+                        <svg class="w-4 h-4 text-navy-900/70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/>
+                        </svg>
+                        <span class="hidden sm:inline">Panel Admina</span>
+                    </button>
+
+                    <button type="button" data-action="open-cart" class="flex items-center gap-2.5 pl-3.5 pr-4 py-2.5 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white transition shadow-sm cursor-pointer" aria-label="Koszyk">
+                        <div class="relative">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007z"/>
+                            </svg>
+                            <span id="headerCartBadge" class="absolute -top-2 -right-2 min-w-[18px] h-[18px] px-1 bg-amberbrand-500 text-navy-900 text-[10px] font-extrabold rounded-full flex items-center justify-center">0</span>
+                        </div>
+                        <div class="text-left leading-tight hidden sm:block">
+                            <span class="text-[10px] text-slate-300 block">Koszyk</span>
+                            <span id="headerCartTotal" class="text-xs font-bold text-white">0,00 zł</span>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <div class="md:hidden pb-3">
+                <div class="relative">
+                    <input
+                        type="text"
+                        id="searchMobile"
+                        placeholder="Szukaj produktu lub kodu SKU..."
+                        class="w-full pl-10 pr-4 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-2xl text-sm outline-none"
+                    >
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
+                    </svg>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 3. MODERN HERO BENTO GRID -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+            <div class="lg:col-span-8 relative rounded-3xl overflow-hidden bg-navy-900 min-h-[370px] sm:min-h-[440px] flex flex-col justify-end p-6 sm:p-10 group shadow-sm border border-navy-800">
+                <img
+                    src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1200&q=80"
+                    alt="Hurtownia Wielobranżowa Mix Hurt Wolka"
+                    data-fallback-label="Mix Hurt Wolka"
+                    class="js-hero-img absolute inset-0 w-full h-full object-cover object-center opacity-50 group-hover:scale-105 transition duration-700"
+                >
+                <div class="absolute inset-0 bg-gradient-to-tr from-navy-900 via-navy-900/85 to-navy-900/35"></div>
+
+                <div class="hidden sm:flex absolute top-6 right-6 z-10 items-center gap-2.5 bg-white/95 backdrop-blur-md px-3.5 py-2.5 rounded-2xl shadow-lg border border-white/40">
+                    <div class="brand-logo-slot w-9 h-9 flex items-center justify-center shrink-0"></div>
+                    <div class="leading-tight">
+                        <span class="font-display font-extrabold text-xs text-navy-900 block uppercase">MIX HURT WOLKA</span>
+                        <span class="text-[9px] font-bold text-amberbrand-600 uppercase tracking-wider">Oficjalny Katalog</span>
+                    </div>
+                </div>
+
+                <div class="relative z-10 max-w-xl space-y-4">
+                    <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amberbrand-500/20 backdrop-blur-md border border-amberbrand-500/40 text-amberbrand-100 text-xs font-bold">
+                        <span class="w-2 h-2 rounded-full bg-amberbrand-500"></span>
+                        Wólka Kosowska • Kartony, Pakiety i Palety
+                    </div>
+
+                    <h1 class="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold text-white tracking-tight leading-[1.08]">
+                        Hurtownia Wielobranżowa • <span class="text-amberbrand-500">Wólka Kosowska</span>
+                    </h1>
+
+                    <p class="text-sm sm:text-base text-slate-200 leading-relaxed max-w-lg">
+                        Odzież hurtowa w paczkach S–XXL, AGD, zabawki, prezenty oraz kolekcja świąteczna. Dodaj produkty do koszyka i wyślij zamówienie online, na WhatsApp lub Messenger — bez logowania.
+                    </p>
+
+                    <div class="flex flex-wrap items-center gap-3 pt-1">
+                        <a href="#katalog" class="px-6 py-3 rounded-2xl bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 font-extrabold text-sm shadow-sm transition transform hover:-translate-y-0.5">
+                            Przeglądaj katalog
+                        </a>
+                        <button type="button" data-scroll-category="Odzież" class="px-6 py-3 rounded-2xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white font-bold text-sm border border-white/25 transition cursor-pointer">
+                            Nowość: Odzież hurtowa →
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2 pt-2 text-[11px] font-semibold text-slate-200">
+                        <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15">✓ Wysyłka 24h PL &amp; UE</span>
+                        <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15">✓ Kartony i Palety</span>
+                        <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15">✓ Rabat do -10%</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4 sm:gap-5">
+                <div data-scroll-category="Odzież" role="button" tabindex="0" class="relative rounded-3xl overflow-hidden bg-navy-900 min-h-[200px] p-6 flex flex-col justify-end group cursor-pointer shadow-sm border border-navy-800">
+                    <img
+                        src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=800&q=80"
+                        alt="Odzież Hurtowa Paczki S-XXL"
+                        data-fallback-label="Odzież Hurtowa"
+                        class="js-hero-img absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700"
+                    >
+                    <div class="absolute inset-0 bg-gradient-to-t from-navy-900/95 via-navy-900/50 to-transparent"></div>
+                    <div class="relative z-10">
+                        <span class="inline-block px-2.5 py-1 rounded-full bg-amberbrand-500 text-navy-900 text-[10px] font-extrabold uppercase tracking-wide mb-2">🧥 NOWOŚĆ</span>
+                        <h2 class="font-display font-bold text-lg text-white leading-snug">Odzież Hurtowa (Paczki S–XXL)</h2>
+                        <p class="text-xs text-slate-200 mt-1 flex items-center justify-between">
+                            <span>Bluzy, kurtki, swetry, komplety</span>
+                            <span class="font-bold text-amberbrand-500 group-hover:translate-x-1 transition">→</span>
+                        </p>
+                    </div>
+                </div>
+
+                <div data-scroll-category="Kolekcja Świąteczna" role="button" tabindex="0" class="relative rounded-3xl overflow-hidden bg-navy-900 min-h-[200px] p-6 flex flex-col justify-end group cursor-pointer shadow-sm border border-navy-800">
+                    <img
+                        src="https://images.unsplash.com/photo-1512909006721-3d6018887383?auto=format&fit=crop&w=800&q=80"
+                        alt="Kolekcja Świąteczna i Prezenty"
+                        data-fallback-label="Kolekcja Świąteczna"
+                        class="js-hero-img absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700"
+                    >
+                    <div class="absolute inset-0 bg-gradient-to-t from-navy-900/95 via-navy-900/50 to-transparent"></div>
+                    <div class="relative z-10">
+                        <span class="inline-block px-2.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-white text-[10px] font-extrabold uppercase tracking-wide mb-2">🎄 HIT SEZONU</span>
+                        <h2 class="font-display font-bold text-lg text-white leading-snug">Kolekcja Świąteczna &amp; Prezenty</h2>
+                        <p class="text-xs text-slate-200 mt-1 flex items-center justify-between">
+                            <span>Domki LED, kubki, zestawy prezentowe</span>
+                            <span class="font-bold text-amberbrand-500 group-hover:translate-x-1 transition">→</span>
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 4. CATALOG SECTION -->
+    <main id="katalog" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
+
+        <div class="sticky top-16 sm:top-20 z-30 bg-surface/95 backdrop-blur-md py-3 -mx-4 px-4 sm:mx-0 sm:px-0 border-b border-line mb-6">
+            <div id="categoryPills" class="flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div>
+                <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight">Katalog Hurtowy</h2>
+                <p id="catalogCountText" class="text-sm text-slate-500 mt-0.5">Ładowanie oferty z bazy...</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <div class="inline-flex bg-white border border-line rounded-2xl p-1 shadow-xs">
+                    <button type="button" id="btnViewGrid" data-view-mode="grid" class="px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-navy-900 text-white transition cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+                        Kafelki
+                    </button>
+                    <button type="button" id="btnViewTable" data-view-mode="table" class="px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 text-slate-600 hover:text-navy-900 transition cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"/></svg>
+                        Lista hurtowa
+                    </button>
+                </div>
+
+                <select id="sortSelect" class="bg-white border border-line rounded-2xl px-4 py-2 text-xs sm:text-sm font-semibold text-navy-900 focus:outline-none focus:border-navy-900 shadow-xs cursor-pointer">
+                    <option value="featured">Sortuj: Polecane</option>
+                    <option value="price-asc">Cena rosnąco</option>
+                    <option value="price-desc">Cena malejąco</option>
+                    <option value="newest">Najnowsze</option>
+                </select>
+            </div>
+        </div>
+
+        <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"></div>
+
+        <div id="productTableWrap" class="hidden bg-white rounded-3xl border border-line shadow-xs overflow-x-auto">
+            <table class="w-full text-left border-collapse min-w-[820px]">
+                <thead>
+                    <tr class="bg-surface border-b border-line text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <th class="py-4 px-5">Produkt / SKU</th>
+                        <th class="py-4 px-3">Rozmiary / Wariant</th>
+                        <th class="py-4 px-3 text-center">Pakiet</th>
+                        <th class="py-4 px-3 text-right">Cena / szt.</th>
+                        <th class="py-4 px-3 text-right">Cena pakietu</th>
+                        <th class="py-4 px-5 text-right">Szybkie dodawanie</th>
+                    </tr>
+                </thead>
+                <tbody id="productTableBody" class="divide-y divide-line text-sm"></tbody>
+            </table>
+        </div>
+
+        <div id="emptyState" class="hidden text-center py-16 bg-white rounded-3xl border border-line">
+            <p class="font-display font-bold text-lg text-navy-900">Brak produktów dla wybranych filtrów</p>
+            <p class="text-sm text-slate-500 mt-1 mb-5">Zmień wyszukiwane hasło lub przełącz kategorię.</p>
+            <button type="button" data-action="reset-filters" class="px-5 py-2.5 bg-navy-900 hover:bg-navy-800 text-white text-sm font-bold rounded-2xl transition cursor-pointer">
+                Pokaż wszystkie produkty
+            </button>
+        </div>
+    </main>
+
+    <!-- 5. DARK NAVY FOOTER -->
+    <footer class="bg-navy-900 text-slate-300 mt-14 border-t border-white/10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-10 border-b border-white/10">
+                <div class="space-y-4">
+                    <div class="flex items-center gap-3">
+                        <div class="bg-white p-1.5 rounded-2xl shadow-sm shrink-0">
+                            <div class="brand-logo-slot w-10 h-10 flex items-center justify-center"></div>
+                        </div>
+                        <div class="leading-none">
+                            <span class="font-display font-extrabold text-base text-white block uppercase tracking-tight">MIX HURT <span class="text-amberbrand-500">WOLKA</span></span>
+                            <span class="text-[9px] font-bold tracking-[0.14em] text-slate-400 uppercase block mt-1">HURTOWNIA WIELOBRANŻOWA</span>
+                        </div>
+                    </div>
+                    <p class="text-sm text-slate-400 leading-relaxed">
+                        Bezpośredni import odzieży, AGD, zabawek, prezentów i kolekcji świątecznej w Wólce Kosowskiej. Sprzedaż hurtowa na pakiety, kartony i palety z wysyłką 24h PL &amp; UE.
+                    </p>
+                </div>
+
+                <div>
+                    <h4 class="font-display font-bold text-white mb-4">Kategorie</h4>
+                    <ul class="space-y-2 text-sm text-slate-400">
+                        <li><button type="button" data-scroll-category="Odzież" class="hover:text-amberbrand-500 transition cursor-pointer">🧥 Odzież</button></li>
+                        <li><button type="button" data-scroll-category="AGD" class="hover:text-amberbrand-500 transition cursor-pointer">🏠 AGD</button></li>
+                        <li><button type="button" data-scroll-category="Zabawki" class="hover:text-amberbrand-500 transition cursor-pointer">🧸 Zabawki</button></li>
+                        <li><button type="button" data-scroll-category="Prezenty" class="hover:text-amberbrand-500 transition cursor-pointer">🎁 Prezenty</button></li>
+                        <li><button type="button" data-scroll-category="Kolekcja Świąteczna" class="hover:text-amberbrand-500 transition cursor-pointer">🎄 Kolekcja Świąteczna</button></li>
+                        <li><button type="button" data-scroll-category="Palety i Kartony" class="hover:text-amberbrand-500 transition cursor-pointer">📦 Palety i Kartony</button></li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="font-display font-bold text-white mb-4">Magazyn &amp; Wysyłka</h4>
+                    <ul class="space-y-2 text-sm text-slate-400">
+                        <li>ul. Nadrzeczna 16, Wólka Kosowska</li>
+                        <li>Poniedziałek – Sobota: 07:00 – 16:00</li>
+                        <li class="pt-1 flex flex-wrap gap-1.5">
+                            <span class="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold text-white">DPD</span>
+                            <span class="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold text-white">InPost</span>
+                            <span class="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold text-white">COD</span>
+                            <span class="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold text-amberbrand-500">Palety UE</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="font-display font-bold text-white mb-4">Szybki kontakt</h4>
+                    <div class="space-y-2.5">
+                        <a id="footerWaLink" href="https://wa.me/48500123456" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-[#25D366]/15 border border-[#25D366]/35 hover:bg-[#25D366]/25 text-sm text-[#4ade80] font-bold transition">
+                            WhatsApp Hurtownia
+                        </a>
+                        <a id="footerMsgLink" href="https://m.me/61597170003642" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0084FF]/15 border border-[#0084FF]/35 hover:bg-[#0084FF]/25 text-sm text-[#60a5fa] font-bold transition">
+                            Messenger Hurtownia
+                        </a>
+                        <button type="button" data-action="open-admin-entry" class="w-full py-2 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-400 hover:text-white font-semibold transition cursor-pointer">
+                            🔒 Panel Admina
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+                <p>&copy; 2026 Mix Hurt Wolka — Hurtownia Wielobranżowa. Wszelkie prawa zastrzeżone.</p>
+                <p>Wólka Kosowska • Wysyłka 24h PL &amp; UE</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- MOBILE STICKY BOTTOM CART SUMMARY BAR -->
+    <div id="mobileFloatingCart" class="hidden md:hidden fixed bottom-4 inset-x-4 z-40">
+        <button type="button" data-action="open-cart" class="w-full bg-navy-900 text-white px-5 py-3.5 rounded-2xl shadow-2xl border border-amberbrand-500/40 flex items-center justify-between cursor-pointer">
+            <div class="flex items-center gap-3">
+                <span id="mobileFloatCount" class="px-2.5 py-1 rounded-xl bg-amberbrand-500 text-navy-900 font-extrabold text-xs">0</span>
+                <div class="text-left leading-tight">
+                    <span class="text-xs font-bold block">Twój koszyk</span>
+                    <span id="mobileFloatPieces" class="text-[11px] text-slate-300">0 szt.</span>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="mobileFloatTotal" class="font-display font-extrabold text-sm">0,00 zł</span>
+                <span class="text-xs font-extrabold text-amberbrand-500">Zamów →</span>
+            </div>
+        </button>
+    </div>
+
+    <!-- PRODUCT QUICK VIEW MODAL -->
+    <div id="quickViewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+        <div class="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl relative border border-line">
+            <button type="button" data-action="close-quick-view" class="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-white/95 hover:bg-surface text-navy-900 border border-line flex items-center justify-center transition cursor-pointer shadow-xs">✕</button>
+            <div id="quickViewContent"></div>
+        </div>
+    </div>
+
+    <!-- SLIDE-OVER CART DRAWER -->
+    <div id="cartDrawerOverlay" class="hidden fixed inset-0 z-50 bg-navy-900/65 backdrop-blur-sm flex justify-end animate-fade-in">
+        <div class="bg-white w-full max-w-md h-full flex flex-col shadow-2xl animate-slide-in">
+            <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white p-1 rounded-xl shrink-0">
+                        <div class="brand-logo-slot w-8 h-8 flex items-center justify-center"></div>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-bold text-base sm:text-lg leading-tight">Twój koszyk hurtowy</h3>
+                        <p id="drawerCartMeta" class="text-xs text-slate-300">0 kartonów • 0 szt.</p>
+                    </div>
+                </div>
+                <button type="button" data-action="close-cart" class="w-8 h-8 rounded-xl hover:bg-white/10 text-slate-300 flex items-center justify-center transition cursor-pointer">✕</button>
+            </div>
+
+            <div class="px-5 py-3.5 bg-surface border-b border-line space-y-2 text-xs shrink-0">
+                <div class="flex justify-between items-center gap-2">
+                    <span id="tierProgressText" class="font-semibold text-navy-900">Dodaj 3 kartony, aby odblokować rabat -5%</span>
+                    <span id="tierProgressBadge" class="px-2 py-0.5 rounded-lg bg-amberbrand-50 text-amberbrand-600 border border-amberbrand-100 font-bold text-[11px] shrink-0">0 / 10</span>
+                </div>
+                <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                    <div id="tierProgressBar" class="h-full bg-gradient-to-r from-navy-900 to-amberbrand-500 transition-all duration-300" style="width:0%"></div>
+                </div>
+                <div class="flex justify-between text-[10px] text-slate-500 font-semibold">
+                    <span>Start</span>
+                    <span>3 kartony (-5%)</span>
+                    <span>10+ kartonów (-10%)</span>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 space-y-5">
+                <div id="cartItemsContainer" class="space-y-3"></div>
+
+                <div id="cartOrderSection" class="hidden space-y-4 pt-3 border-t border-line">
+                    <div>
+                        <div class="flex gap-2">
+                            <input type="text" id="promoInput" placeholder="Kod rabatowy (HURT5 lub SWIETA)" class="flex-1 px-3.5 py-2.5 bg-surface border border-line rounded-2xl text-xs uppercase focus:outline-none focus:border-navy-900">
+                            <button type="button" data-action="apply-promo" class="px-4 py-2.5 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold rounded-2xl transition cursor-pointer">Zastosuj</button>
+                        </div>
+                        <p id="promoMsg" class="text-[11px] mt-1.5 hidden"></p>
+                    </div>
+
+                    <div class="bg-surface p-4 rounded-2xl border border-line space-y-2.5">
+                        <p class="text-xs font-bold text-navy-900">Dane do zamówienia</p>
+                        <input type="text" id="custName" placeholder="Imię / Nazwa sklepu" class="w-full px-3.5 py-2 bg-white border border-line rounded-xl text-xs focus:outline-none focus:border-navy-900">
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="tel" id="custPhone" placeholder="Telefon kontaktowy" class="w-full px-3 py-2 bg-white border border-line rounded-xl text-xs focus:outline-none focus:border-navy-900">
+                            <input type="text" id="custCity" placeholder="Miasto / Kraj (PL/UE)" class="w-full px-3 py-2 bg-white border border-line rounded-xl text-xs focus:outline-none focus:border-navy-900">
+                        </div>
+                        <select id="custDelivery" class="w-full px-3.5 py-2 bg-white border border-line rounded-xl text-xs font-semibold text-navy-900 focus:outline-none focus:border-navy-900">
+                            <option value="Kurier DPD">Dostawa: Kurier DPD</option>
+                            <option value="InPost Paczkomat / Kurier">Dostawa: InPost</option>
+                            <option value="Wysyłka paletowa (PL / UE)">Dostawa: Paleta (PL / UE)</option>
+                            <option value="Odbiór osobisty w Wólce Kosowskiej">Dostawa: Odbiór w Wólce Kosowskiej</option>
+                        </select>
+                        <textarea id="custNotes" rows="2" placeholder="Uwagi do zamówienia (opcjonalnie)" class="w-full px-3 py-2 bg-white border border-line rounded-xl text-xs focus:outline-none focus:border-navy-900"></textarea>
+                    </div>
+
+                    <div class="space-y-2 text-xs sm:text-sm bg-white p-4 rounded-2xl border border-line">
+                        <div class="flex justify-between text-slate-600">
+                            <span>Wartość produktów</span>
+                            <span id="sumBase" class="font-semibold text-navy-900">0,00 zł</span>
+                        </div>
+                        <div id="rowVolDiscount" class="hidden flex justify-between text-emerald-600 font-semibold">
+                            <span id="labelVolDiscount">Rabat ilościowy</span>
+                            <span id="sumVolDiscount">-0,00 zł</span>
+                        </div>
+                        <div id="rowPromoDiscount" class="hidden flex justify-between text-emerald-600 font-semibold">
+                            <span id="labelPromoDiscount">Rabat z kodu</span>
+                            <span id="sumPromoDiscount">-0,00 zł</span>
+                        </div>
+                        <div class="flex justify-between text-base font-extrabold text-navy-900 pt-2.5 border-t border-line">
+                            <span>Razem do zapłaty</span>
+                            <span id="sumFinal">0,00 zł</span>
+                        </div>
+                    </div>
+
+                    <div id="orderConfirmBanner" class="hidden p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-navy-900 text-xs space-y-1">
+                        <p class="font-bold text-emerald-800">✓ Zapisano zamówienie w systemie hurtowni</p>
+                        <p>Numer zamówienia: <strong id="confirmedOrderCode" class="font-mono text-navy-900"></strong></p>
+                    </div>
+
+                    <div id="messengerCopiedBanner" class="hidden p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-navy-900 text-xs font-semibold">
+                        ✓ Treść zamówienia skopiowana do schowka! Wklej ją w oknie Messenger i wyślij do nas.
+                    </div>
+
+                    <div class="space-y-2.5 pb-2">
+                        <button type="button" data-action="order-whatsapp" class="w-full py-3.5 px-4 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2.5 cursor-pointer">
+                            <span>Wyślij zamówienie na WhatsApp</span>
+                        </button>
+
+                        <button type="button" data-action="order-messenger" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#0084FF] to-[#6366F1] hover:opacity-95 text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2.5 cursor-pointer">
+                            <span>Wyślij zamówienie na Messenger</span>
+                        </button>
+
+                        <button type="button" data-action="order-direct" class="w-full py-3 px-4 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+                            Złóż zamówienie bezpośrednio (bez komunikatora)
+                        </button>
+
+                        <button type="button" data-action="copy-order" class="w-full py-2.5 px-4 rounded-2xl bg-surface hover:bg-slate-200/70 text-navy-900 font-bold text-xs border border-line transition flex items-center justify-center gap-2 cursor-pointer">
+                            Kopiuj treść zamówienia
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ADMIN LOGIN MODAL -->
+    <div id="adminLoginModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+        <div class="bg-white rounded-3xl max-w-md w-full p-7 shadow-2xl relative border border-line">
+            <button type="button" data-action="close-admin-login" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-surface hover:bg-slate-200 text-navy-900 flex items-center justify-center cursor-pointer">✕</button>
+
+            <div class="text-center mb-6">
+                <div class="brand-logo-slot w-20 h-20 mx-auto flex items-center justify-center mb-2"></div>
+                <div class="font-display font-extrabold text-2xl leading-[0.95] text-navy-900 tracking-tight uppercase">MIX HURT</div>
+                <div class="font-display font-extrabold text-2xl leading-[1.05] text-navy-900 tracking-tight uppercase">WOLKA</div>
+                <div class="text-[10px] font-bold tracking-[0.16em] text-navy-900/75 uppercase mt-1">HURTOWNIA WIELOBRANŻOWA</div>
+                <p class="text-xs text-slate-500 mt-3">Bezpieczne logowanie do Panelu Admina</p>
+            </div>
+
+            <form id="adminLoginForm" class="space-y-4">
+                <div>
+                    <label for="loginUser" class="block text-xs font-semibold text-slate-600 mb-1.5">Login</label>
+                    <input type="text" id="loginUser" required autocomplete="username" placeholder="admin" class="w-full px-4 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
+                </div>
+                <div>
+                    <label for="loginPass" class="block text-xs font-semibold text-slate-600 mb-1.5">Hasło</label>
+                    <input type="password" id="loginPass" required autocomplete="current-password" placeholder="••••••••" class="w-full px-4 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
+                </div>
+                <p id="loginErrorMsg" class="hidden text-xs font-bold text-rose-600"></p>
+                <button type="submit" id="loginSubmitBtn" class="w-full py-3 bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm rounded-2xl shadow-sm transition cursor-pointer">
+                    Zaloguj się
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ADMIN PANEL DASHBOARD MODAL -->
+    <div id="adminPanelModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+        <div class="bg-white rounded-3xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-line">
+            <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white p-1 rounded-xl shrink-0">
+                        <div class="brand-logo-slot w-8 h-8 flex items-center justify-center"></div>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-base sm:text-lg leading-tight">Panel Admina — Mix Hurt Wolka</h3>
+                        <p class="text-[11px] text-slate-300">Baza Cloudflare D1: zamówienia, produkty, logo i ustawienia</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" data-action="logout-admin" class="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-rose-600 text-xs font-bold transition cursor-pointer">Wyloguj</button>
+                    <button type="button" data-action="close-admin-panel" class="w-8 h-8 rounded-xl hover:bg-white/10 text-slate-300 flex items-center justify-center cursor-pointer">✕</button>
+                </div>
+            </div>
+
+            <div class="bg-surface border-b border-line px-6 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
+                <button type="button" id="tabBtnOrders" data-admin-tab="orders" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-navy-900 text-navy-900 whitespace-nowrap cursor-pointer">
+                    Zamówienia
+                </button>
+                <button type="button" id="tabBtnAdd" data-admin-tab="add" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
+                    + Dodaj / Edytuj produkt
+                </button>
+                <button type="button" id="tabBtnManage" data-admin-tab="manage" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
+                    Lista produktów
+                </button>
+                <button type="button" id="tabBtnSettings" data-admin-tab="settings" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
+                    Ustawienia sklepu &amp; Logo
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-6">
+
+                <!-- TAB 0: ORDERS -->
+                <div id="adminTabOrders" class="space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" id="adminOrderStats"></div>
+                    <div class="flex items-center justify-between gap-3">
+                        <h4 class="font-display font-bold text-base text-navy-900">Ostatnie zamówienia hurtowe</h4>
+                        <button type="button" data-action="refresh-orders" class="px-3.5 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
+                            ↻ Odśwież
+                        </button>
+                    </div>
+                    <div id="adminOrdersList" class="space-y-3"></div>
+                </div>
+
+                <!-- TAB 1: ADD / EDIT PRODUCT -->
+                <div id="adminTabAdd" class="hidden">
+                    <div class="flex items-center justify-between mb-4">
+                        <h4 id="productFormTitle" class="font-display font-bold text-lg text-navy-900">Dodaj nowy produkt</h4>
+                        <button type="button" id="cancelEditBtn" data-action="reset-product-form" class="hidden px-3.5 py-1.5 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 cursor-pointer">Anuluj edycję</button>
+                    </div>
+
+                    <form id="adminProductForm" class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                        <input type="hidden" id="prodEditId">
+
+                        <div class="md:col-span-8">
+                            <label for="prodName" class="block text-xs font-semibold text-slate-600 mb-1">Nazwa produktu *</label>
+                            <input type="text" id="prodName" required placeholder="np. Komplet dresowy welurowy damski S–XL" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
+                        </div>
+
+                        <div class="md:col-span-4">
+                            <label for="prodSku" class="block text-xs font-semibold text-slate-600 mb-1">Kod SKU *</label>
+                            <div class="flex gap-1.5">
+                                <input type="text" id="prodSku" required placeholder="MHW-ODZ-106" class="flex-1 px-3 py-2.5 rounded-2xl border border-line text-sm font-mono uppercase focus:outline-none focus:border-navy-900">
+                                <button type="button" data-action="auto-sku" class="px-3 py-2 bg-surface hover:bg-slate-200 rounded-2xl text-xs font-bold text-navy-900 border border-line cursor-pointer">Auto</button>
+                            </div>
+                        </div>
+
+                        <div class="md:col-span-4">
+                            <label for="prodCategory" class="block text-xs font-semibold text-slate-600 mb-1">Kategoria *</label>
+                            <select id="prodCategory" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm bg-white focus:outline-none focus:border-navy-900">
+                                <option value="Odzież">🧥 Odzież</option>
+                                <option value="AGD">🏠 AGD</option>
+                                <option value="Zabawki">🧸 Zabawki</option>
+                                <option value="Prezenty">🎁 Prezenty</option>
+                                <option value="Kolekcja Świąteczna">🎄 Kolekcja Świąteczna</option>
+                                <option value="Palety i Kartony">📦 Palety i Kartony</option>
+                            </select>
+                        </div>
+
+                        <div class="md:col-span-4">
+                            <label for="prodPackPrice" class="block text-xs font-semibold text-slate-600 mb-1">Cena za pakiet / karton (zł) *</label>
+                            <input type="number" step="0.01" min="0.01" id="prodPackPrice" required placeholder="354.00" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
+                        </div>
+
+                        <div class="md:col-span-4">
+                            <label for="prodPackSize" class="block text-xs font-semibold text-slate-600 mb-1">Liczba szt. w pakiecie *</label>
+                            <input type="number" min="1" id="prodPackSize" required placeholder="6" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
+                            <p id="liveUnitCalc" class="text-[11px] font-bold text-amberbrand-600 mt-1">Przeliczeniowo: 0,00 zł / szt.</p>
+                        </div>
+
+                        <div class="md:col-span-6">
+                            <label for="prodVariant" class="block text-xs font-semibold text-slate-600 mb-1">Rozmiary / Wariant</label>
+                            <input type="text" id="prodVariant" placeholder="np. Rozmiary S–XXL / Mix kolorów" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
+                        </div>
+
+                        <div class="md:col-span-3">
+                            <label for="prodBadge" class="block text-xs font-semibold text-slate-600 mb-1">Odznaka</label>
+                            <select id="prodBadge" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm bg-white focus:outline-none focus:border-navy-900">
+                                <option value="">Brak</option>
+                                <option value="NOWOŚĆ">NOWOŚĆ</option>
+                                <option value="BESTSELLER">BESTSELLER</option>
+                                <option value="HIT SEZONU">HIT SEZONU</option>
+                            </select>
+                        </div>
+
+                        <div class="md:col-span-3">
+                            <label for="prodStock" class="block text-xs font-semibold text-slate-600 mb-1">Stan magazynowy</label>
+                            <select id="prodStock" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm bg-white focus:outline-none focus:border-navy-900">
+                                <option value="Dostępny">Dostępny</option>
+                                <option value="Ostatnie sztuki">Ostatnie sztuki</option>
+                                <option value="Wyprzedany">Wyprzedany</option>
+                            </select>
+                        </div>
+
+                        <div class="md:col-span-8 space-y-2.5 bg-surface p-4 rounded-2xl border border-line">
+                            <label class="block text-xs font-bold text-navy-900">Zdjęcie produktu (prześlij plik lub wklej URL)</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <input type="file" id="prodImageFile" accept="image/*" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-navy-900 file:text-white hover:file:bg-navy-800 cursor-pointer">
+                                <input type="url" id="prodImageUrl" placeholder="https://images.unsplash.com/..." class="w-full px-3 py-2 rounded-xl border border-line bg-white text-xs focus:outline-none focus:border-navy-900">
+                            </div>
+                        </div>
+
+                        <div class="md:col-span-4 flex flex-col items-center justify-center bg-surface p-3 rounded-2xl border border-line">
+                            <div id="prodImagePreview" class="w-full h-24 rounded-xl overflow-hidden bg-white border border-line flex items-center justify-center text-xs text-slate-400">
+                                Podgląd zdjęcia
+                            </div>
+                            <button type="button" data-action="clear-prod-image" class="text-[11px] text-slate-500 hover:text-rose-600 mt-1.5 cursor-pointer">Wyczyść zdjęcie</button>
+                        </div>
+
+                        <div class="md:col-span-12">
+                            <label for="prodDesc" class="block text-xs font-semibold text-slate-600 mb-1">Opis produktu</label>
+                            <textarea id="prodDesc" rows="2" placeholder="Krótki opis produktu, skład, pakowanie..." class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900"></textarea>
+                        </div>
+
+                        <div class="md:col-span-12 flex justify-end pt-2">
+                            <button type="submit" id="saveProdBtn" class="px-6 py-3 bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm rounded-2xl shadow-sm transition cursor-pointer">
+                                Zapisz i opublikuj produkt
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- TAB 2: MANAGE PRODUCTS -->
+                <div id="adminTabManage" class="hidden space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <input type="text" id="adminManageSearch" placeholder="Szukaj w bazie produktów..." class="flex-1 min-w-[200px] px-4 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
+                        <button type="button" data-action="restore-defaults" class="px-4 py-2.5 rounded-2xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
+                            ↻ Przywróć domyślny katalog
+                        </button>
+                    </div>
+                    <div id="adminProductList" class="space-y-2.5"></div>
+                </div>
+
+                <!-- TAB 3: SETTINGS & CUSTOM LOGO -->
+                <div id="adminTabSettings" class="hidden max-w-2xl space-y-5">
+                    <div class="p-5 rounded-2xl bg-surface border border-line space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h4 class="font-display font-bold text-base text-navy-900">Logo sklepu (Zapisane na serwerze)</h4>
+                                <p class="text-xs text-slate-500 mt-0.5">Prześlij własny plik JPG/PNG/WebP lub korzystaj z domyślnego logo wektorowego Mix Hurt Wolka.</p>
+                            </div>
+                            <button type="button" data-action="reset-custom-logo" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
+                                Przywróć domyślne logo wektorowe
+                            </button>
+                        </div>
+                        <div class="flex flex-col sm:flex-row items-center gap-4">
+                            <div class="w-20 h-20 rounded-2xl bg-white border border-line p-2 flex items-center justify-center shrink-0">
+                                <div class="brand-logo-slot w-full h-full flex items-center justify-center"></div>
+                            </div>
+                            <div class="flex-1 w-full">
+                                <input type="file" id="customLogoFile" accept="image/*" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amberbrand-500 file:text-navy-900 hover:file:bg-amberbrand-600 cursor-pointer">
+                                <p class="text-[11px] text-slate-400 mt-2">Obraz zostanie zoptymalizowany i zapisany w Cloudflare D1 dla wszystkich klientów.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="adminSettingsForm" class="space-y-4">
+                        <div class="p-5 rounded-2xl bg-surface border border-line space-y-3.5">
+                            <h4 class="font-display font-bold text-base text-navy-900">Ustawienia WhatsApp, Messenger i paska górnego</h4>
+                            <div>
+                                <label for="setWhatsapp" class="block text-xs font-semibold text-slate-600 mb-1">Numer WhatsApp Admina (np. 48500123456)</label>
+                                <input type="text" id="setWhatsapp" required class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900">
+                            </div>
+                            <div>
+                                <label for="setMessenger" class="block text-xs font-semibold text-slate-600 mb-1">ID lub nazwa strony Facebook Messenger (np. 61597170003642)</label>
+                                <input type="text" id="setMessenger" required class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900">
+                            </div>
+                            <div>
+                                <label for="setAnnouncement" class="block text-xs font-semibold text-slate-600 mb-1">Tekst paska informacyjnego</label>
+                                <input type="text" id="setAnnouncement" required class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm focus:outline-none focus:border-navy-900">
+                            </div>
+                        </div>
+
+                        <div class="p-5 rounded-2xl bg-surface border border-line space-y-3">
+                            <h4 class="font-display font-bold text-base text-navy-900">Zmiana hasła Admina</h4>
+                            <input type="password" id="setNewPassword" minlength="8" autocomplete="new-password" placeholder="Nowe hasło (min. 8 znaków — zostaw puste, aby nie zmieniać)" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm focus:outline-none focus:border-navy-900">
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <button type="submit" class="px-6 py-3 bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm rounded-2xl shadow-sm transition cursor-pointer">
+                                Zapisz ustawienia
+                            </button>
+                            <button type="button" data-action="restore-defaults" class="px-4 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition cursor-pointer">
+                                Resetuj katalog do domyślnych
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="fixed bottom-20 md:bottom-5 right-5 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

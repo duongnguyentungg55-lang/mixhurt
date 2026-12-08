@@ -1,0 +1,195 @@
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+
+async function loginAsAdmin(password = "test-admin-password-123"): Promise<string> {
+  const res = await SELF.fetch("https://example.com/api/admin/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "admin", password }),
+  });
+  expect(res.status).toBe(200);
+  const cookie = res.headers.get("Set-Cookie");
+  expect(cookie).toContain("mhw_admin_session=");
+  return cookie!.split(";")[0];
+}
+
+describe("Mix Hurt Wolka Worker API", () => {
+  it("serves /api/health and /api/bootstrap with seeded catalog", async () => {
+    const healthRes = await SELF.fetch("https://example.com/api/health");
+    expect(healthRes.status).toBe(200);
+    const health = (await healthRes.json()) as { ok: boolean; service: string };
+    expect(health.ok).toBe(true);
+    expect(health.service).toBe("mixhurtwolka");
+
+    const bootRes = await SELF.fetch("https://example.com/api/bootstrap");
+    expect(bootRes.status).toBe(200);
+    const boot = (await bootRes.json()) as {
+      products: Array<{ id: string; sku: string }>;
+      settings: { whatsapp: string };
+      authenticated: boolean;
+    };
+    expect(boot.products.length).toBe(17);
+    expect(boot.settings.whatsapp).toBe("48500123456");
+    expect(boot.authenticated).toBe(false);
+  });
+
+  it("calculates volume + promo discounts server-side when creating an order", async () => {
+    // p1 packPrice = 540.00, 3 cartons => subtotal 1620.00
+    // volume discount (3..9 cartons = 5%) => 81.00, afterVol = 1539.00
+    // promo SWIETA (10%) => 153.90, total = 1385.10
+    const res = await SELF.fetch("https://example.com/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        channel: "whatsapp",
+        items: [{ productId: "p1", cartons: 3 }],
+        promoCode: "SWIETA",
+        customerName: "Butik Testowy",
+        customerPhone: "48111222333",
+        customerCity: "Warszawa",
+        deliveryMethod: "Kurier DPD",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      order: {
+        orderCode: string;
+        subtotalPln: number;
+        volumeDiscountPln: number;
+        promoDiscountPln: number;
+        totalPln: number;
+      };
+    };
+    expect(body.order.orderCode).toMatch(/^MHW-\d{8}-[A-F0-9]{6}$/);
+    expect(body.order.subtotalPln).toBe(1620);
+    expect(body.order.volumeDiscountPln).toBe(81);
+    expect(body.order.promoDiscountPln).toBe(153.9);
+    expect(body.order.totalPln).toBe(1385.1);
+  });
+
+  it("blocks unauthenticated admin requests and allows CRUD + password rotation after login", async () => {
+    const unauthRes = await SELF.fetch("https://example.com/api/admin/orders");
+    expect(unauthRes.status).toBe(401);
+
+    const cookie = await loginAsAdmin();
+
+    // Create product
+    const createRes = await SELF.fetch("https://example.com/api/admin/products", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+      },
+      body: JSON.stringify({
+        name: "Kurtka testowa",
+        sku: "MHW-ODZ-999",
+        category: "Odzież",
+        packPrice: 600,
+        packSize: 10,
+        variant: "S-XL",
+        badge: "NOWOŚĆ",
+        stock: "Dostępny",
+        desc: "Opis testowy",
+        imageUrl: "",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { product: { id: string; sku: string } };
+    expect(created.product.sku).toBe("MHW-ODZ-999");
+
+    // Upload media & fetch back
+    const mediaRes = await SELF.fetch("https://example.com/api/admin/media", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+      },
+      body: JSON.stringify({
+        dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      }),
+    });
+    expect(mediaRes.status).toBe(201);
+    const media = (await mediaRes.json()) as { url: string };
+    const imgRes = await SELF.fetch(`https://example.com${media.url}`);
+    expect(imgRes.status).toBe(200);
+    expect(imgRes.headers.get("Content-Type")).toBe("image/png");
+
+    // Rotate password using PBKDF2 and verify login with new password
+    const settingsRes = await SELF.fetch("https://example.com/api/admin/settings", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+      },
+      body: JSON.stringify({
+        whatsapp: "48600999888",
+        messengerId: "mixhurtwolka",
+        newPassword: "NewStrongPassword#2026",
+      }),
+    });
+    expect(settingsRes.status).toBe(200);
+
+    const newCookie = await loginAsAdmin("NewStrongPassword#2026");
+    expect(newCookie).toContain("mhw_admin_session=");
+  });
+
+  it("rejects sold-out orders, unsafe media uploads, and throttles repeated failed logins", async () => {
+    const cookie = await loginAsAdmin("NewStrongPassword#2026");
+
+    // Mark p1 as Wyprzedany and verify order rejection
+    const soldOutRes = await SELF.fetch("https://example.com/api/admin/products/p1", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        name: "Bluza test",
+        sku: "MHW-ODZ-101",
+        category: "Odzież",
+        packPrice: 540,
+        packSize: 12,
+        stock: "Wyprzedany",
+      }),
+    });
+    expect(soldOutRes.status).toBe(200);
+
+    const badOrderRes = await SELF.fetch("https://example.com/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ productId: "p1", cartons: 1 }],
+      }),
+    });
+    expect(badOrderRes.status).toBe(400);
+
+    // Reject SVG uploads to prevent stored XSS
+    const svgUploadRes = await SELF.fetch("https://example.com/api/admin/media", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        dataUrl: "data:image/svg+xml;base64,PHN2Zy8+",
+      }),
+    });
+    expect(svgUploadRes.status).toBe(400);
+
+    // Trigger 10 failed logins and verify 429 lockout
+    for (let i = 0; i < 10; i++) {
+      const failRes = await SELF.fetch("https://example.com/api/admin/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "203.0.113.99",
+        },
+        body: JSON.stringify({ username: "admin", password: "wrong-password" }),
+      });
+      expect(failRes.status).toBe(401);
+    }
+    const lockedRes = await SELF.fetch("https://example.com/api/admin/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": "203.0.113.99",
+      },
+      body: JSON.stringify({ username: "admin", password: "test-admin-password-123" }),
+    });
+    expect(lockedRes.status).toBe(429);
+  });
+});
