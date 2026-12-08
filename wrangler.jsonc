@@ -38,6 +38,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
+  "images": {
+    "binding": "IMAGES"
+  },
   "vars": {
     "ADMIN_USERNAME": "admin",
     "ENVIRONMENT": "production"

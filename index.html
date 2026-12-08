@@ -534,6 +534,9 @@
                 <button type="button" id="tabBtnSettings" data-admin-tab="settings" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
                     Ustawienia sklepu &amp; Logo
                 </button>
+                <button type="button" id="tabBtnViber" data-admin-tab="viber" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
+                    📱 Viber AI &amp; Logo
+                </button>
             </div>
 
             <div class="flex-1 overflow-y-auto p-6">
@@ -713,6 +716,235 @@
                             </button>
                         </div>
                     </form>
+                </div>
+
+                <!-- TAB 4: VIBER AI & AUTO-LOGO HUB -->
+                <div id="adminTabViber" class="hidden space-y-6">
+                    <!-- KPI Strip -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="viberStatsBar">
+                        <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                            <p class="text-[11px] font-bold uppercase text-emerald-700">Opublikowane z Viber</p>
+                            <p id="viberStatPublished" class="font-display font-extrabold text-2xl text-navy-900 mt-1">0</p>
+                        </div>
+                        <div class="p-4 rounded-2xl bg-amberbrand-50 border border-amberbrand-100">
+                            <p class="text-[11px] font-bold uppercase text-amberbrand-600">Szkice / Bez ceny</p>
+                            <p id="viberStatDrafts" class="font-display font-extrabold text-2xl text-navy-900 mt-1">0</p>
+                        </div>
+                        <div class="p-4 rounded-2xl bg-surface border border-line">
+                            <p class="text-[11px] font-bold uppercase text-slate-500">Pominięte (nie-grupy)</p>
+                            <p id="viberStatSkipped" class="font-display font-extrabold text-2xl text-navy-900 mt-1">0</p>
+                        </div>
+                        <div class="p-4 rounded-2xl bg-navy-900 text-white">
+                            <p class="text-[11px] font-bold uppercase text-amberbrand-400">Silnik AI Vision + Logo</p>
+                            <p id="viberCapabilitiesText" class="font-bold text-xs mt-1.5 text-slate-200">Sprawdzanie...</p>
+                        </div>
+                    </div>
+
+                    <!-- Studio: Quick Viber Group Import + Live Logo Canvas -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 bg-surface p-5 rounded-3xl border border-line">
+                        <form id="viberImportForm" class="lg:col-span-7 space-y-3.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h4 class="font-display font-bold text-base text-navy-900">Import z grupy Viber (AI czyta tekst + zdjęcie &amp; dodaje logo)</h4>
+                                    <p class="text-xs text-slate-500">Wklej wiadomość z grupy Viber i przeciągnij lub wciśnij <kbd class="px-1.5 py-0.5 bg-white border border-line rounded text-[10px] font-mono">Ctrl+V</kbd>, aby wkleić zdjęcie.</p>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label for="viberImpGroup" class="block text-xs font-semibold text-slate-600 mb-1">Nazwa grupy Viber *</label>
+                                    <input type="text" id="viberImpGroup" value="Grupa Sỉ Wólka" required class="w-full px-3.5 py-2 rounded-2xl border border-line bg-white text-sm focus:outline-none focus:border-navy-900">
+                                </div>
+                                <div>
+                                    <label for="viberImpFile" class="block text-xs font-semibold text-slate-600 mb-1">Zdjęcie produktu (JPG/PNG/WebP lub Ctrl+V)</label>
+                                    <input type="file" id="viberImpFile" accept="image/*" class="block w-full text-xs text-slate-600 file:mr-2.5 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-navy-900 file:text-white hover:file:bg-navy-800 cursor-pointer">
+                                </div>
+                            </div>
+
+                            <div>
+                                <label for="viberImpText" class="block text-xs font-semibold text-slate-600 mb-1">Treść wiadomości z grupy Viber (opcjonalne, jeśli cena/opis jest na zdjęciu)</label>
+                                <textarea id="viberImpText" rows="3" placeholder="np. Bluza oversize ocieplana 320g • paczka 10 szt S-XXL • 42 zł/szt" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm focus:outline-none focus:border-navy-900"></textarea>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-4 text-xs font-semibold text-navy-900">
+                                <label class="inline-flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" id="viberImpApplyLogo" checked class="w-4 h-4 accent-navy-900 rounded">
+                                    <span>Dodaj logo Mix Hurt Wolka na zdjęcie</span>
+                                </label>
+                                <label class="inline-flex items-center gap-2 cursor-pointer">
+                                    <input type="checkbox" id="viberImpAutoPub" checked class="w-4 h-4 accent-amberbrand-500 rounded">
+                                    <span>Auto-marża i publikacja od razu na stronę</span>
+                                </label>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                                <button type="submit" id="viberImportSubmitBtn" class="px-5 py-2.5 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer">
+                                    🤖 Analizuj AI, nałóż logo i publikuj
+                                </button>
+                                <button type="button" data-action="viber-import-draft" class="px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-100 text-navy-900 border border-line text-xs font-bold transition cursor-pointer">
+                                    Zapisz jako szkic
+                                </button>
+                                <button type="button" data-action="viber-clear-import" class="px-3 py-2.5 rounded-2xl text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer">
+                                    Wyczyść
+                                </button>
+                            </div>
+                        </form>
+
+                        <div class="lg:col-span-5 flex flex-col gap-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-navy-900">Podgląd zdjęcia z logo (przed publikacją)</span>
+                                <span id="viberCanvasBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-line text-slate-500">Brak zdjęcia</span>
+                            </div>
+                            <div id="viberCanvasWrap" class="relative w-full h-56 rounded-2xl overflow-hidden bg-white border border-dashed border-slate-300 flex items-center justify-center">
+                                <canvas id="viberWatermarkCanvas" class="hidden max-w-full max-h-full object-contain"></canvas>
+                                <div id="viberCanvasEmpty" class="text-center px-4 text-xs text-slate-400">
+                                    Wybierz plik lub wciśnij <strong>Ctrl+V</strong> ze zdjęciem z Viber, aby zobaczyć nałożone logo.
+                                </div>
+                            </div>
+                            <div id="viberLastResultBox" class="hidden p-3 rounded-2xl bg-white border border-line text-xs space-y-1"></div>
+                        </div>
+                    </div>
+
+                    <!-- Config: Group Filter, Markup & Logo Settings + Bridge/Bot Connection -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                        <form id="viberConfigForm" class="lg:col-span-6 p-5 rounded-3xl bg-white border border-line space-y-4">
+                            <h4 class="font-display font-bold text-base text-navy-900">Reguły grup, auto-marża i edycja logo</h4>
+
+                            <div class="space-y-2 text-xs font-semibold text-navy-900">
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" id="viberCfgEnabled" checked class="w-4 h-4 accent-navy-900">
+                                    <span>Włącz automatyczne pobieranie produktów z Viber</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" id="viberCfgGroupsOnly" checked class="w-4 h-4 accent-navy-900">
+                                    <span>Tylko rozmowy grupowe (Chỉ lấy nhóm Viber — odrzuca czaty prywatne 1-na-1)</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" id="viberCfgAutoPublish" checked class="w-4 h-4 accent-amberbrand-500">
+                                    <span>Auto-publikacja bez akceptacji (Tự động cộng % &amp; đăng thẳng lên web)</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer">
+                                    <input type="checkbox" id="viberCfgAutoLogo" checked class="w-4 h-4 accent-navy-900">
+                                    <span>Automatycznie dodawaj logo Mix Hurt Wolka na zdjęcia</span>
+                                </label>
+                            </div>
+
+                            <div>
+                                <label for="viberCfgAllowedGroups" class="block text-xs font-semibold text-slate-600 mb-1">Dozwolone nazwy lub ID grup (oddziel przecinkiem; puste = wszystkie grupy)</label>
+                                <input type="text" id="viberCfgAllowedGroups" placeholder="np. Hurt Wólka, Odzież S-XXL, Nowości" class="w-full px-3.5 py-2 rounded-2xl border border-line text-xs focus:outline-none focus:border-navy-900">
+                            </div>
+
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                <div>
+                                    <label for="viberCfgMarkup" class="block text-[11px] font-semibold text-slate-600 mb-1">Marża (%)</label>
+                                    <input type="number" step="0.5" min="0" max="500" id="viberCfgMarkup" value="20" class="w-full px-3 py-2 rounded-xl border border-line text-xs font-bold">
+                                </div>
+                                <div>
+                                    <label for="viberCfgRounding" class="block text-[11px] font-semibold text-slate-600 mb-1">Zaokrąglenie</label>
+                                    <select id="viberCfgRounding" class="w-full px-2.5 py-2 rounded-xl border border-line text-xs bg-white">
+                                        <option value="1">Co 1 zł</option>
+                                        <option value="5">Co 5 zł</option>
+                                        <option value="0">Grosze (0.01)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="viberCfgDefaultCategory" class="block text-[11px] font-semibold text-slate-600 mb-1">Domyślna kat.</label>
+                                    <select id="viberCfgDefaultCategory" class="w-full px-2.5 py-2 rounded-xl border border-line text-xs bg-white">
+                                        <option value="Odzież">Odzież</option>
+                                        <option value="AGD">AGD</option>
+                                        <option value="Zabawki">Zabawki</option>
+                                        <option value="Prezenty">Prezenty</option>
+                                        <option value="Kolekcja Świąteczna">Święta</option>
+                                        <option value="Palety i Kartony">Palety</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="viberCfgDefaultPackSize" class="block text-[11px] font-semibold text-slate-600 mb-1">Domyśl. szt./pak.</label>
+                                    <input type="number" min="1" max="5000" id="viberCfgDefaultPackSize" value="6" class="w-full px-3 py-2 rounded-xl border border-line text-xs">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-2.5 pt-1 border-t border-line">
+                                <div>
+                                    <label for="viberCfgLogoPos" class="block text-[11px] font-semibold text-slate-600 mb-1">Pozycja logo</label>
+                                    <select id="viberCfgLogoPos" class="w-full px-2.5 py-2 rounded-xl border border-line text-xs bg-white">
+                                        <option value="bottom-right">Prawy dół</option>
+                                        <option value="bottom-left">Lewy dół</option>
+                                        <option value="top-right">Prawa góra</option>
+                                        <option value="top-left">Lewa góra</option>
+                                        <option value="center">Środek</option>
+                                        <option value="watermark-tile">Znak wodny (tło)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="viberCfgLogoScale" class="block text-[11px] font-semibold text-slate-600 mb-1">Rozmiar (% szer.)</label>
+                                    <input type="number" min="10" max="50" id="viberCfgLogoScale" value="24" class="w-full px-3 py-2 rounded-xl border border-line text-xs">
+                                </div>
+                                <div>
+                                    <label for="viberCfgLogoOpacity" class="block text-[11px] font-semibold text-slate-600 mb-1">Widoczność (0.2–1)</label>
+                                    <input type="number" step="0.05" min="0.2" max="1" id="viberCfgLogoOpacity" value="0.9" class="w-full px-3 py-2 rounded-xl border border-line text-xs">
+                                </div>
+                            </div>
+
+                            <button type="submit" class="w-full py-2.5 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer">
+                                Zapisz reguły Viber, marży i logo
+                            </button>
+                        </form>
+
+                        <div class="lg:col-span-6 p-5 rounded-3xl bg-white border border-line space-y-4">
+                            <h4 class="font-display font-bold text-base text-navy-900">Połączenie Źródeł Viber (Bridge Desktop &amp; Webhook)</h4>
+
+                            <!-- Option 2: Desktop Bridge -->
+                            <div class="p-3.5 rounded-2xl bg-surface border border-line space-y-2.5">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-xs font-bold text-navy-900">1. Viber Desktop Bridge (Windows / macOS — dla grup prywatnych)</span>
+                                    <button type="button" data-action="download-viber-bridge" class="px-3 py-1.5 rounded-xl bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 text-[11px] font-bold transition cursor-pointer">
+                                        ⬇ Pobierz skrypt (.py)
+                                    </button>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <input type="text" id="viberIngestUrl" readonly class="flex-1 px-2.5 py-1.5 rounded-xl border border-line bg-white text-[11px] font-mono text-slate-600">
+                                    <button type="button" data-action="copy-viber-ingest" class="px-2.5 py-1.5 rounded-xl bg-white border border-line text-[11px] font-bold text-navy-900 hover:bg-slate-100 cursor-pointer">Kopiuj URL</button>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <input type="text" id="viberBridgeToken" readonly class="flex-1 px-2.5 py-1.5 rounded-xl border border-line bg-white text-[11px] font-mono text-slate-700">
+                                    <button type="button" data-action="copy-viber-token" class="px-2.5 py-1.5 rounded-xl bg-white border border-line text-[11px] font-bold text-navy-900 hover:bg-slate-100 cursor-pointer">Kopiuj Token</button>
+                                    <button type="button" data-action="regen-viber-token" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[11px] font-bold hover:bg-rose-100 cursor-pointer">Nowy</button>
+                                </div>
+                                <p class="text-[11px] text-slate-500 leading-relaxed">
+                                    Uruchom na komputerze z Viber Desktop: <code class="px-1 bg-white border border-line rounded">python3 mixhurtwolka_viber_bridge.py</code> — skrypt automatycznie zbiera zdjęcia i skopiowane opisy z grup i wysyła na stronę.
+                                </p>
+                            </div>
+
+                            <!-- Option 3: Bot / Channel Webhook -->
+                            <div class="p-3.5 rounded-2xl bg-surface border border-line space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs font-bold text-navy-900">2. Bezpośredni Viber Bot / Channel Webhook</span>
+                                    <span id="viberBotStatusBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">Niepodłączony</span>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <input type="text" id="viberWebhookUrl" readonly class="flex-1 px-2.5 py-1.5 rounded-xl border border-line bg-white text-[11px] font-mono text-slate-600">
+                                    <button type="button" data-action="copy-viber-webhook" class="px-2.5 py-1.5 rounded-xl bg-white border border-line text-[11px] font-bold text-navy-900 hover:bg-slate-100 cursor-pointer">Kopiuj</button>
+                                </div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <input type="password" id="viberBotTokenInput" placeholder="Wklej X-Viber-Auth-Token bota / kanału" class="flex-1 min-w-[180px] px-3 py-1.5 rounded-xl border border-line bg-white text-xs font-mono focus:outline-none focus:border-navy-900">
+                                    <button type="button" data-action="save-viber-bot-token" class="px-3 py-1.5 rounded-xl bg-white border border-line text-xs font-bold text-navy-900 hover:bg-slate-100 cursor-pointer">Zapisz token</button>
+                                    <button type="button" data-action="activate-viber-webhook" class="px-3 py-1.5 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 cursor-pointer">Aktywuj Webhook</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Feed Log -->
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h4 class="font-display font-bold text-base text-navy-900">Historia i logi wiadomości z grup Viber</h4>
+                            <button type="button" data-action="refresh-viber" class="px-3.5 py-1.5 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
+                                ↻ Odśwież
+                            </button>
+                        </div>
+                        <div id="viberFeedList" class="space-y-2.5"></div>
+                    </div>
                 </div>
             </div>
         </div>

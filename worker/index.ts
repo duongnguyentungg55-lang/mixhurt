@@ -9,8 +9,27 @@ import {
   sha256Hex,
   verifyPasswordHash,
 } from "./security";
+import {
+  normalizeCategory,
+  type StoreCategory,
+  verifyViberWebhookSignature,
+} from "./viber-ai";
+import {
+  type LogoPosition,
+  MAX_STORED_MEDIA_BYTES,
+  VALID_LOGO_POSITIONS,
+} from "./image-watermark";
+import {
+  ensureViberSettings,
+  insertProductFromViber,
+  processIncomingViberMessage,
+  serializeViberConfig,
+  serializeViberItem,
+  type ViberIngestRow,
+} from "./viber-pipeline";
 
-type AppContext = Context<{ Bindings: Env }>;
+type AppEnv = Env & { VIBER_AUTH_TOKEN?: string };
+type AppContext = Context<{ Bindings: AppEnv }>;
 
 interface ProductRow {
   id: string;
@@ -93,7 +112,7 @@ const SESSION_COOKIE_NAME = "mhw_admin_session";
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 10;
-const MAX_MEDIA_BYTES = 512 * 1024;
+const MAX_MEDIA_BYTES = MAX_STORED_MEDIA_BYTES;
 const ALLOWED_MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const DEFAULT_PROMO_CODES: Record<string, number> = {
@@ -455,7 +474,7 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
   return null;
 }
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: AppEnv }>();
 
 // Structured observability logging & API security headers
 app.use("/api/*", async (c, next) => {
@@ -1272,6 +1291,453 @@ app.put("/api/admin/settings", async (c) => {
       typeof body.newPassword === "string" && body.newPassword.trim(),
     ),
   });
+});
+
+// Direct Viber Bot / Channel Webhook (HMAC-SHA256 verified via X-Viber-Content-Signature)
+app.post("/api/viber/webhook", async (c) => {
+  const rawBody = await c.req.text();
+  const settingsRow = await ensureViberSettings(c.env.DB);
+  const botToken = (settingsRow.viber_bot_token || c.env.VIBER_AUTH_TOKEN || "").trim();
+  if (!botToken) {
+    return c.json({ error: "Viber Bot Auth Token nie został skonfigurowany." }, 401);
+  }
+
+  const sig = c.req.header("X-Viber-Content-Signature") || c.req.query("sig") || null;
+  const sigOk = await verifyViberWebhookSignature(rawBody, sig, botToken);
+  if (!sigOk) {
+    return c.json({ error: "Nieprawidłowy podpis X-Viber-Content-Signature." }, 401);
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(rawBody) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON webhooka." }, 400);
+  }
+
+  const event = typeof payload.event === "string" ? payload.event : "";
+  if (event !== "message") {
+    return c.json({ status: 0, status_message: "ok", event });
+  }
+
+  const msg =
+    payload.message && typeof payload.message === "object"
+      ? (payload.message as Record<string, unknown>)
+      : {};
+  const sender =
+    payload.sender && typeof payload.sender === "object"
+      ? (payload.sender as Record<string, unknown>)
+      : {};
+
+  const chatTypeRaw =
+    typeof payload.chat_type === "string"
+      ? payload.chat_type
+      : payload.channel_id || payload.community_id || payload.group_id || payload.chat_hostname
+        ? "group"
+        : "direct";
+
+  const msgType = typeof msg.type === "string" ? msg.type : "text";
+  const rawText = typeof msg.text === "string" ? msg.text : "";
+  const mediaUrl =
+    msgType === "picture" || msgType === "file"
+      ? typeof msg.media === "string"
+        ? msg.media
+        : typeof msg.thumbnail === "string"
+          ? msg.thumbnail
+          : ""
+      : "";
+
+  const result = await processIncomingViberMessage(c.env, {
+    source: "webhook",
+    chatType: chatTypeRaw,
+    chatId: String(payload.group_id || payload.channel_id || payload.chat_id || sender.id || ""),
+    chatName: String(payload.chat_name || payload.group_name || payload.chat_hostname || "Viber Channel"),
+    senderName: String(sender.name || ""),
+    externalMsgId: payload.message_token ? `vb_${String(payload.message_token)}` : "",
+    rawText,
+    imageUrl: mediaUrl,
+  });
+
+  return c.json({
+    status: 0,
+    status_message: "ok",
+    itemId: result.item.id,
+    ingestStatus: result.item.status,
+    productId: result.product?.id ?? null,
+  });
+});
+
+// Viber Desktop Bridge & Group Connector ingest endpoint (single item or batch)
+app.post("/api/viber/ingest", async (c) => {
+  const settingsRow = await ensureViberSettings(c.env.DB);
+  const authHeader = c.req.header("Authorization") || "";
+  const bearer = authHeader.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const token = (c.req.header("X-Viber-Bridge-Token") || bearer || "").trim();
+
+  const [isAdmin, tokenOk] = await Promise.all([
+    isAuthenticatedAdmin(c),
+    token.length > 0 && settingsRow.bridge_token.length > 0
+      ? constantTimeEquals(token, settingsRow.bridge_token)
+      : Promise.resolve(false),
+  ]);
+
+  if (!isAdmin && !tokenOk) {
+    return c.json({ error: "Brak autoryzacji Viber Bridge." }, 401);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+  }
+
+  const rawItems = Array.isArray(body.items) ? body.items.slice(0, 10) : [body];
+  if (rawItems.length === 0) {
+    return c.json({ error: "Brak wiadomości do przetworzenia." }, 400);
+  }
+
+  const results = [];
+  const publishedProducts = [];
+
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const processed = await processIncomingViberMessage(c.env, {
+      source: "bridge",
+      chatType: typeof item.chatType === "string" ? item.chatType : "group",
+      chatId: typeof item.chatId === "string" ? item.chatId : "",
+      chatName: typeof item.chatName === "string" ? item.chatName : "",
+      senderName: typeof item.senderName === "string" ? item.senderName : "",
+      externalMsgId: typeof item.externalMsgId === "string" ? item.externalMsgId : "",
+      rawText: typeof item.rawText === "string" ? item.rawText : typeof item.text === "string" ? item.text : "",
+      imageDataUrl: typeof item.imageDataUrl === "string" ? item.imageDataUrl : undefined,
+      watermarkedDataUrl:
+        typeof item.watermarkedDataUrl === "string" ? item.watermarkedDataUrl : undefined,
+      imageUrl: typeof item.imageUrl === "string" ? item.imageUrl : undefined,
+    });
+    results.push(processed.item);
+    if (processed.product) {
+      publishedProducts.push(processed.product);
+    }
+  }
+
+  return c.json({ ok: true, results, publishedProducts }, 201);
+});
+
+// Admin Viber Hub config, feed, and AI+Logo studio endpoints
+app.get("/api/admin/viber/config", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const settingsRow = await ensureViberSettings(c.env.DB);
+  const itemsRes = await c.env.DB.prepare(
+    `SELECT id, source, chat_type, chat_id, chat_name, sender_name, external_msg_id,
+            raw_text, ocr_text, raw_image_url, watermarked_image_url, ai_json,
+            supplier_price, final_price, markup_percent, status, status_reason,
+            product_id, created_at, updated_at
+     FROM viber_ingest_items ORDER BY created_at DESC LIMIT 60`,
+  ).all<ViberIngestRow>();
+
+  const items = (itemsRes.results ?? []).map(serializeViberItem);
+  const origin = new URL(c.req.url).origin;
+
+  return c.json({
+    config: serializeViberConfig(settingsRow),
+    items,
+    stats: {
+      total: items.length,
+      published: items.filter((i) => i.status === "published").length,
+      drafts: items.filter((i) => i.status === "draft").length,
+      skipped: items.filter((i) => i.status.startsWith("skipped")).length,
+    },
+    capabilities: {
+      ai: Boolean(c.env.AI),
+      images: Boolean(c.env.IMAGES),
+    },
+    endpoints: {
+      webhookUrl: `${origin}/api/viber/webhook`,
+      ingestUrl: `${origin}/api/viber/ingest`,
+    },
+  });
+});
+
+app.put("/api/admin/viber/config", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+
+  const current = await ensureViberSettings(c.env.DB);
+  const enabled = body.enabled === undefined ? current.enabled : body.enabled ? 1 : 0;
+  const groupsOnly =
+    body.groupsOnly === undefined ? current.groups_only : body.groupsOnly ? 1 : 0;
+  const allowedGroups =
+    typeof body.allowedGroups === "string"
+      ? body.allowedGroups.trim().slice(0, 1000)
+      : current.allowed_groups;
+  const autoPublish =
+    body.autoPublish === undefined ? current.auto_publish : body.autoPublish ? 1 : 0;
+  const markupPercent =
+    body.markupPercent !== undefined && Number.isFinite(Number(body.markupPercent))
+      ? Math.min(500, Math.max(0, Math.round(Number(body.markupPercent) * 100) / 100))
+      : current.markup_percent;
+  const roundingRaw = Number(body.priceRounding);
+  const priceRounding =
+    body.priceRounding !== undefined && (roundingRaw === 0 || roundingRaw === 1 || roundingRaw === 5)
+      ? roundingRaw
+      : current.price_rounding;
+  const defaultCategory =
+    typeof body.defaultCategory === "string"
+      ? normalizeCategory(body.defaultCategory, "Odzież")
+      : normalizeCategory(current.default_category, "Odzież");
+  const defaultPackSize =
+    body.defaultPackSize !== undefined && Number.isFinite(Number(body.defaultPackSize))
+      ? Math.min(5000, Math.max(1, Math.floor(Number(body.defaultPackSize))))
+      : current.default_pack_size;
+  const autoLogo = body.autoLogo === undefined ? current.auto_logo : body.autoLogo ? 1 : 0;
+  const logoPosition =
+    typeof body.logoPosition === "string" &&
+    VALID_LOGO_POSITIONS.has(body.logoPosition as LogoPosition)
+      ? body.logoPosition
+      : current.logo_position;
+  const logoOpacity =
+    body.logoOpacity !== undefined && Number.isFinite(Number(body.logoOpacity))
+      ? Math.min(1, Math.max(0.2, Math.round(Number(body.logoOpacity) * 100) / 100))
+      : current.logo_opacity;
+  const logoScale =
+    body.logoScale !== undefined && Number.isFinite(Number(body.logoScale))
+      ? Math.min(0.5, Math.max(0.1, Math.round(Number(body.logoScale) * 100) / 100))
+      : current.logo_scale;
+
+  let viberBotToken = current.viber_bot_token;
+  if (body.clearBotToken === true) {
+    viberBotToken = "";
+  } else if (typeof body.viberBotToken === "string" && body.viberBotToken.trim()) {
+    viberBotToken = body.viberBotToken.trim().slice(0, 200);
+  }
+
+  const bridgeToken =
+    body.regenerateBridgeToken === true
+      ? `mhw_vbr_${generateSecureToken(20)}`
+      : current.bridge_token;
+
+  await c.env.DB.prepare(
+    `UPDATE viber_settings SET
+      enabled = ?, groups_only = ?, allowed_groups = ?, auto_publish = ?,
+      markup_percent = ?, price_rounding = ?, default_category = ?, default_pack_size = ?,
+      auto_logo = ?, logo_position = ?, logo_opacity = ?, logo_scale = ?,
+      viber_bot_token = ?, bridge_token = ?, updated_at = ?
+     WHERE id = 1`,
+  )
+    .bind(
+      enabled,
+      groupsOnly,
+      allowedGroups,
+      autoPublish,
+      markupPercent,
+      priceRounding,
+      defaultCategory,
+      defaultPackSize,
+      autoLogo,
+      logoPosition,
+      logoOpacity,
+      logoScale,
+      viberBotToken,
+      bridgeToken,
+      Date.now(),
+    )
+    .run();
+
+  const updated = await ensureViberSettings(c.env.DB);
+  return c.json({ config: serializeViberConfig(updated) });
+});
+
+app.post("/api/admin/viber/set-webhook", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { viberBotToken?: unknown } = {};
+  try {
+    body = (await c.req.json()) as { viberBotToken?: unknown };
+  } catch {
+    body = {};
+  }
+
+  const current = await ensureViberSettings(c.env.DB);
+  const supplied =
+    typeof body.viberBotToken === "string" && body.viberBotToken.trim()
+      ? body.viberBotToken.trim().slice(0, 200)
+      : "";
+  const token = supplied || current.viber_bot_token.trim();
+
+  if (!token) {
+    return c.json({ error: "Podaj Viber Bot Auth Token przed rejestracją webhooka." }, 400);
+  }
+
+  if (supplied) {
+    await c.env.DB.prepare("UPDATE viber_settings SET viber_bot_token = ?, updated_at = ? WHERE id = 1")
+      .bind(supplied, Date.now())
+      .run();
+  }
+
+  const webhookUrl = `${new URL(c.req.url).origin}/api/viber/webhook`;
+  const viberRes = await fetch("https://chatapi.viber.com/pa/set_webhook", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Viber-Auth-Token": token,
+    },
+    body: JSON.stringify({
+      url: webhookUrl,
+      send_name: true,
+      send_photo: false,
+      event_types: ["delivered", "seen", "failed", "subscribed", "unsubscribed", "conversation_started"],
+    }),
+  });
+
+  const viberJson = (await viberRes.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!viberRes.ok || viberJson.status !== 0) {
+    return c.json(
+      {
+        error: `Viber API odrzuciło webhook: ${String(viberJson.status_message || viberRes.status)}`,
+        viberResponse: viberJson,
+        webhookUrl,
+      },
+      400,
+    );
+  }
+
+  const updated = await ensureViberSettings(c.env.DB);
+  return c.json({ ok: true, webhookUrl, viberResponse: viberJson, config: serializeViberConfig(updated) });
+});
+
+app.post("/api/admin/viber/import", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+
+  const result = await processIncomingViberMessage(c.env, {
+    source: "manual",
+    chatType: typeof body.chatType === "string" ? body.chatType : "group",
+    chatName: typeof body.chatName === "string" ? body.chatName : "Grupa Viber",
+    senderName: typeof body.senderName === "string" ? body.senderName : "Admin",
+    rawText: typeof body.rawText === "string" ? body.rawText : "",
+    imageDataUrl: typeof body.imageDataUrl === "string" ? body.imageDataUrl : undefined,
+    watermarkedDataUrl:
+      typeof body.watermarkedDataUrl === "string" ? body.watermarkedDataUrl : undefined,
+    imageUrl: typeof body.imageUrl === "string" ? body.imageUrl : undefined,
+    forceDraft: body.forceDraft === true,
+    applyLogo: typeof body.applyLogo === "boolean" ? body.applyLogo : undefined,
+    logoPosition:
+      typeof body.logoPosition === "string" &&
+      VALID_LOGO_POSITIONS.has(body.logoPosition as LogoPosition)
+        ? (body.logoPosition as LogoPosition)
+        : undefined,
+    logoOpacity:
+      typeof body.logoOpacity === "number" ? body.logoOpacity : undefined,
+    logoScale:
+      typeof body.logoScale === "number" ? body.logoScale : undefined,
+    markupPercent:
+      typeof body.markupPercent === "number" ? body.markupPercent : undefined,
+  });
+
+  return c.json(result, 201);
+});
+
+app.post("/api/admin/viber/items/:id/publish", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const id = c.req.param("id");
+  const itemRow = await c.env.DB.prepare("SELECT * FROM viber_ingest_items WHERE id = ?")
+    .bind(id)
+    .first<ViberIngestRow>();
+  if (!itemRow) {
+    return c.json({ error: "Nie znaleziono wpisu Viber." }, 404);
+  }
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    body = {};
+  }
+
+  const parsedBody = parseProductBody({
+    name: body.name,
+    sku: body.sku,
+    category: body.category,
+    packPrice: body.packPrice,
+    packSize: body.packSize,
+    variant: body.variant,
+    badge: body.badge ?? "NOWOŚĆ",
+    stock: body.stock ?? "Dostępny",
+    desc: body.desc,
+    imageUrl:
+      typeof body.imageUrl === "string"
+        ? body.imageUrl
+        : itemRow.watermarked_image_url || itemRow.raw_image_url,
+  });
+
+  if ("error" in parsedBody) {
+    return c.json({ error: parsedBody.error }, 400);
+  }
+
+  const d = parsedBody.data;
+  const product = await insertProductFromViber(c.env.DB, {
+    name: d.name,
+    sku: d.sku,
+    category: d.category as StoreCategory,
+    packSize: d.packSize,
+    packPrice: d.packPrice,
+    variant: d.variant,
+    badge: d.badge,
+    stock: d.stock,
+    imageUrl: d.imageUrl,
+    desc: d.desc,
+  });
+
+  await c.env.DB.prepare(
+    `UPDATE viber_ingest_items
+     SET status = 'published', status_reason = ?, final_price = ?, product_id = ?, updated_at = ?
+     WHERE id = ?`,
+  )
+    .bind("Opublikowano z panelu Viber", d.packPrice, product.id, Date.now(), id)
+    .run();
+
+  const updatedItem = await c.env.DB.prepare("SELECT * FROM viber_ingest_items WHERE id = ?")
+    .bind(id)
+    .first<ViberIngestRow>();
+
+  return c.json({ product, item: serializeViberItem(updatedItem!) });
+});
+
+app.delete("/api/admin/viber/items/:id", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const id = c.req.param("id");
+  const res = await c.env.DB.prepare("DELETE FROM viber_ingest_items WHERE id = ?")
+    .bind(id)
+    .run();
+  if ((res.meta.changes ?? 0) === 0) {
+    return c.json({ error: "Nie znaleziono wpisu Viber." }, 404);
+  }
+  return c.json({ ok: true, id });
 });
 
 // Fallback for non-API routes -> delegate to Static Assets (SPA handling)

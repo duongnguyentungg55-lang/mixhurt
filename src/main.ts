@@ -1,4 +1,61 @@
 import "./styles.css";
+import viberBridgeTemplate from "../tools/viber-desktop-bridge/viber_bridge.py?raw";
+
+type LogoPosition =
+  | "bottom-right"
+  | "bottom-left"
+  | "top-right"
+  | "top-left"
+  | "center"
+  | "watermark-tile";
+
+interface ViberConfig {
+  enabled: boolean;
+  groupsOnly: boolean;
+  allowedGroups: string;
+  autoPublish: boolean;
+  markupPercent: number;
+  priceRounding: number;
+  defaultCategory: string;
+  defaultPackSize: number;
+  autoLogo: boolean;
+  logoPosition: LogoPosition;
+  logoOpacity: number;
+  logoScale: number;
+  hasBotToken: boolean;
+  botTokenMask: string;
+  bridgeToken: string;
+}
+
+interface ViberIngestItem {
+  id: string;
+  source: string;
+  chatType: string;
+  chatId: string;
+  chatName: string;
+  senderName: string;
+  rawText: string;
+  ocrText: string;
+  rawImageUrl: string;
+  watermarkedImageUrl: string;
+  extracted: {
+    name?: string;
+    sku?: string;
+    category?: string;
+    packSize?: number;
+    variant?: string;
+    badge?: string;
+    desc?: string;
+    model?: string;
+  };
+  supplierPrice: number | null;
+  finalPrice: number | null;
+  markupPercent: number;
+  status: string;
+  statusReason: string;
+  productId: string | null;
+  createdAt: number;
+}
 
 interface Product {
   id: string;
@@ -105,6 +162,13 @@ const state: {
   pendingImageUrl: string;
   qvQty: number;
   qvProductId: string | null;
+  viberConfig: ViberConfig;
+  viberItems: ViberIngestItem[];
+  viberStats: { total: number; published: number; drafts: number; skipped: number };
+  viberCapabilities: { ai: boolean; images: boolean };
+  viberEndpoints: { webhookUrl: string; ingestUrl: string };
+  viberRawDataUrl: string;
+  viberWatermarkedDataUrl: string;
 } = {
   products: [],
   settings: {
@@ -128,6 +192,29 @@ const state: {
   pendingImageUrl: "",
   qvQty: 1,
   qvProductId: null,
+  viberConfig: {
+    enabled: true,
+    groupsOnly: true,
+    allowedGroups: "",
+    autoPublish: true,
+    markupPercent: 20,
+    priceRounding: 1,
+    defaultCategory: "Odzież",
+    defaultPackSize: 6,
+    autoLogo: true,
+    logoPosition: "bottom-right",
+    logoOpacity: 0.9,
+    logoScale: 0.24,
+    hasBotToken: false,
+    botTokenMask: "",
+    bridgeToken: "",
+  },
+  viberItems: [],
+  viberStats: { total: 0, published: 0, drafts: 0, skipped: 0 },
+  viberCapabilities: { ai: false, images: false },
+  viberEndpoints: { webhookUrl: "", ingestUrl: "" },
+  viberRawDataUrl: "",
+  viberWatermarkedDataUrl: "",
 };
 
 function escapeHtml(raw: unknown): string {
@@ -1080,12 +1167,13 @@ function closeAdminPanel() {
   document.body.style.overflow = "";
 }
 
-function switchAdminTab(tab: "orders" | "add" | "manage" | "settings") {
-  const map: Array<{ key: "orders" | "add" | "manage" | "settings"; id: string }> = [
+function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "viber") {
+  const map: Array<{ key: "orders" | "add" | "manage" | "settings" | "viber"; id: string }> = [
     { key: "orders", id: "Orders" },
     { key: "add", id: "Add" },
     { key: "manage", id: "Manage" },
     { key: "settings", id: "Settings" },
+    { key: "viber", id: "Viber" },
   ];
   for (const item of map) {
     const active = item.key === tab;
@@ -1099,6 +1187,7 @@ function switchAdminTab(tab: "orders" | "add" | "manage" | "settings") {
   }
   if (tab === "manage") renderAdminProductList();
   if (tab === "orders") void loadAdminOrders();
+  if (tab === "viber") void loadViberHub();
 }
 
 async function loadAdminOrders() {
@@ -1459,6 +1548,534 @@ async function saveAdminSettings(e: SubmitEvent) {
   }
 }
 
+// --- VIBER AI + AUTO-LOGO HUB ---
+async function loadViberHub() {
+  if (!state.isAdmin) return;
+  try {
+    const data = await apiJson<{
+      config: ViberConfig;
+      items: ViberIngestItem[];
+      stats: { total: number; published: number; drafts: number; skipped: number };
+      capabilities: { ai: boolean; images: boolean };
+      endpoints: { webhookUrl: string; ingestUrl: string };
+    }>("/api/admin/viber/config");
+    state.viberConfig = data.config;
+    state.viberItems = data.items || [];
+    state.viberStats = data.stats;
+    state.viberCapabilities = data.capabilities;
+    state.viberEndpoints = data.endpoints;
+    syncViberConfigUI();
+    renderViberFeed();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Nie udało się pobrać danych Viber", "error");
+  }
+}
+
+function syncViberConfigUI() {
+  const cfg = state.viberConfig;
+  const setVal = (id: string, val: string) => {
+    const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+    if (el) el.value = val;
+  };
+  const setChk = (id: string, val: boolean) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    if (el) el.checked = val;
+  };
+  const setText = (id: string, txt: string) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+
+  setText("viberStatPublished", String(state.viberStats.published));
+  setText("viberStatDrafts", String(state.viberStats.drafts));
+  setText("viberStatSkipped", String(state.viberStats.skipped));
+  setText(
+    "viberCapabilitiesText",
+    `AI OCR: ${state.viberCapabilities.ai ? "Aktywne" : "Tryb Reguł"} • Logo Images: ${state.viberCapabilities.images ? "Aktywne + Canvas" : "Canvas Browser"}`,
+  );
+
+  setChk("viberCfgEnabled", cfg.enabled);
+  setChk("viberCfgGroupsOnly", cfg.groupsOnly);
+  setChk("viberCfgAutoPublish", cfg.autoPublish);
+  setChk("viberCfgAutoLogo", cfg.autoLogo);
+  setVal("viberCfgAllowedGroups", cfg.allowedGroups);
+  setVal("viberCfgMarkup", String(cfg.markupPercent));
+  setVal("viberCfgRounding", String(cfg.priceRounding));
+  setVal("viberCfgDefaultCategory", cfg.defaultCategory);
+  setVal("viberCfgDefaultPackSize", String(cfg.defaultPackSize));
+  setVal("viberCfgLogoPos", cfg.logoPosition);
+  setVal("viberCfgLogoScale", String(Math.round(cfg.logoScale * 100)));
+  setVal("viberCfgLogoOpacity", String(cfg.logoOpacity));
+
+  setChk("viberImpApplyLogo", cfg.autoLogo);
+  setChk("viberImpAutoPub", cfg.autoPublish);
+
+  setVal("viberIngestUrl", state.viberEndpoints.ingestUrl);
+  setVal("viberBridgeToken", cfg.bridgeToken);
+  setVal("viberWebhookUrl", state.viberEndpoints.webhookUrl);
+
+  const botInput = document.getElementById("viberBotTokenInput") as HTMLInputElement | null;
+  if (botInput) {
+    botInput.placeholder = cfg.hasBotToken
+      ? `Zapisany token: ${cfg.botTokenMask} (wpisz nowy, aby zmienić)`
+      : "Wklej X-Viber-Auth-Token bota / kanału";
+  }
+  const botBadge = document.getElementById("viberBotStatusBadge");
+  if (botBadge) {
+    botBadge.textContent = cfg.hasBotToken ? "Token zapisany ✓" : "Niepodłączony";
+    botBadge.className = cfg.hasBotToken
+      ? "text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"
+      : "text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700";
+  }
+}
+
+function getSelectedLogoSettings(): {
+  applyLogo: boolean;
+  logoPosition: LogoPosition;
+  logoScale: number;
+  logoOpacity: number;
+} {
+  const applyEl = document.getElementById("viberImpApplyLogo") as HTMLInputElement | null;
+  const posEl = document.getElementById("viberCfgLogoPos") as HTMLSelectElement | null;
+  const scaleEl = document.getElementById("viberCfgLogoScale") as HTMLInputElement | null;
+  const opEl = document.getElementById("viberCfgLogoOpacity") as HTMLInputElement | null;
+
+  const scaleRaw = Number(scaleEl?.value || Math.round(state.viberConfig.logoScale * 100));
+  const opRaw = Number(opEl?.value || state.viberConfig.logoOpacity);
+  return {
+    applyLogo: applyEl ? applyEl.checked : state.viberConfig.autoLogo,
+    logoPosition: (posEl?.value || state.viberConfig.logoPosition) as LogoPosition,
+    logoScale: Math.min(0.5, Math.max(0.1, scaleRaw / 100)),
+    logoOpacity: Math.min(1, Math.max(0.2, opRaw)),
+  };
+}
+
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Nie udało się wczytać obrazu"));
+    img.src = src;
+  });
+}
+
+async function fileToResizedDataUrl(file: Blob, maxDim = 1080): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Błąd odczytu pliku"));
+    reader.readAsDataURL(file);
+  });
+  const img = await loadHtmlImage(rawUrl);
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return rawUrl;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.86);
+}
+
+async function renderViberCanvasPreview() {
+  const canvas = document.getElementById("viberWatermarkCanvas") as HTMLCanvasElement | null;
+  const emptyEl = document.getElementById("viberCanvasEmpty");
+  const badgeEl = document.getElementById("viberCanvasBadge");
+  if (!canvas) return;
+
+  if (!state.viberRawDataUrl) {
+    state.viberWatermarkedDataUrl = "";
+    canvas.classList.add("hidden");
+    emptyEl?.classList.remove("hidden");
+    if (badgeEl) {
+      badgeEl.textContent = "Brak zdjęcia";
+      badgeEl.className = "text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-line text-slate-500";
+    }
+    return;
+  }
+
+  try {
+    const baseImg = await loadHtmlImage(state.viberRawDataUrl);
+    const scale = Math.min(1, 1080 / Math.max(baseImg.width, baseImg.height));
+    canvas.width = Math.max(1, Math.round(baseImg.width * scale));
+    canvas.height = Math.max(1, Math.round(baseImg.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
+
+    const opts = getSelectedLogoSettings();
+    let logoApplied = false;
+
+    if (opts.applyLogo) {
+      const logoSrc = safeImageSrc(state.settings.customLogoUrl) || "/brand-watermark.png";
+      try {
+        const logoImg = await loadHtmlImage(logoSrc);
+        const logoW = Math.max(88, Math.min(canvas.width - 20, Math.round(canvas.width * opts.logoScale)));
+        const logoH = Math.max(24, Math.round(logoW * (logoImg.height / logoImg.width)));
+        const margin = Math.max(14, Math.round(canvas.width * 0.025));
+
+        ctx.save();
+        if (opts.logoPosition === "watermark-tile") {
+          ctx.globalAlpha = Math.min(opts.logoOpacity, 0.35);
+          const stepX = logoW + 64;
+          const stepY = logoH + 64;
+          for (let y = margin; y < canvas.height; y += stepY) {
+            for (let x = margin; x < canvas.width; x += stepX) {
+              ctx.drawImage(logoImg, x, y, logoW, logoH);
+            }
+          }
+        } else {
+          ctx.globalAlpha = opts.logoOpacity;
+          let x = canvas.width - logoW - margin;
+          let y = canvas.height - logoH - margin;
+          if (opts.logoPosition === "bottom-left") {
+            x = margin;
+            y = canvas.height - logoH - margin;
+          } else if (opts.logoPosition === "top-right") {
+            x = canvas.width - logoW - margin;
+            y = margin;
+          } else if (opts.logoPosition === "top-left") {
+            x = margin;
+            y = margin;
+          } else if (opts.logoPosition === "center") {
+            x = Math.round((canvas.width - logoW) / 2);
+            y = Math.round((canvas.height - logoH) / 2);
+          }
+          ctx.drawImage(logoImg, x, y, logoW, logoH);
+        }
+        ctx.restore();
+        logoApplied = true;
+      } catch {
+        logoApplied = false;
+      }
+    }
+
+    state.viberWatermarkedDataUrl = canvas.toDataURL("image/jpeg", 0.84);
+    canvas.classList.remove("hidden");
+    emptyEl?.classList.add("hidden");
+    if (badgeEl) {
+      badgeEl.textContent = logoApplied ? "Nałożono logo ✓" : "Oryginał bez logo";
+      badgeEl.className = logoApplied
+        ? "text-[11px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700"
+        : "text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-line text-slate-600";
+    }
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd renderowania zdjęcia", "error");
+  }
+}
+
+function clearViberImport() {
+  state.viberRawDataUrl = "";
+  state.viberWatermarkedDataUrl = "";
+  const fileEl = document.getElementById("viberImpFile") as HTMLInputElement | null;
+  const textEl = document.getElementById("viberImpText") as HTMLTextAreaElement | null;
+  const boxEl = document.getElementById("viberLastResultBox");
+  if (fileEl) fileEl.value = "";
+  if (textEl) textEl.value = "";
+  if (boxEl) {
+    boxEl.innerHTML = "";
+    boxEl.classList.add("hidden");
+  }
+  void renderViberCanvasPreview();
+}
+
+async function submitViberImport(forceDraft = false) {
+  const chatName =
+    (document.getElementById("viberImpGroup") as HTMLInputElement | null)?.value.trim() ||
+    "Grupa Viber";
+  const rawText =
+    (document.getElementById("viberImpText") as HTMLTextAreaElement | null)?.value.trim() || "";
+  const autoPubCheck =
+    (document.getElementById("viberImpAutoPub") as HTMLInputElement | null)?.checked ?? true;
+  const btn = document.getElementById("viberImportSubmitBtn") as HTMLButtonElement | null;
+  const resultBox = document.getElementById("viberLastResultBox");
+
+  if (!rawText && !state.viberRawDataUrl) {
+    showToast("Wklej wiadomość z grupy Viber lub dodaj zdjęcie produktu.", "error");
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Analiza AI i dodawanie logo...";
+  }
+
+  try {
+    const logoOpts = getSelectedLogoSettings();
+    const res = await apiJson<{
+      item: ViberIngestItem;
+      product: Product | null;
+      watermarked: boolean;
+    }>("/api/admin/viber/import", {
+      method: "POST",
+      body: JSON.stringify({
+        chatType: "group",
+        chatName,
+        rawText,
+        imageDataUrl: state.viberRawDataUrl || undefined,
+        watermarkedDataUrl:
+          logoOpts.applyLogo && state.viberWatermarkedDataUrl
+            ? state.viberWatermarkedDataUrl
+            : undefined,
+        applyLogo: logoOpts.applyLogo,
+        logoPosition: logoOpts.logoPosition,
+        logoOpacity: logoOpts.logoOpacity,
+        logoScale: logoOpts.logoScale,
+        forceDraft: forceDraft || !autoPubCheck,
+      }),
+    });
+
+    if (res.product) {
+      state.products.unshift(res.product);
+      syncCardQty();
+      renderCategoryPills();
+      renderCatalog();
+      renderAdminProductList();
+    }
+
+    if (resultBox) {
+      const ex = res.item.extracted || {};
+      resultBox.classList.remove("hidden");
+      resultBox.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <strong class="text-navy-900">${escapeHtml(ex.name || "Wynik analizy")}</strong>
+          <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+            res.item.status === "published"
+              ? "bg-emerald-100 text-emerald-700"
+              : "bg-amberbrand-50 text-amberbrand-600"
+          }">${escapeHtml(res.item.statusReason)}</span>
+        </div>
+        <p class="text-slate-600">
+          SKU: <span class="font-mono font-bold">${escapeHtml(ex.sku || "—")}</span> •
+          Kat.: <strong>${escapeHtml(ex.category || "—")}</strong> •
+          Cena hurt.: <strong>${res.item.supplierPrice !== null ? formatPLN(res.item.supplierPrice) : "brak"}</strong> →
+          Po marży (+${res.item.markupPercent}%): <strong class="text-emerald-700">${
+            res.item.finalPrice !== null ? formatPLN(res.item.finalPrice) : "uzupełnij ręcznie"
+          }</strong>
+        </p>
+        ${
+          res.item.ocrText
+            ? `<p class="text-[11px] text-slate-500"><strong>Tekst odczytany ze zdjęcia (OCR):</strong> ${escapeHtml(res.item.ocrText)}</p>`
+            : ""
+        }
+      `;
+    }
+
+    showToast(
+      res.product
+        ? `Opublikowano produkt ${res.product.sku} (+logo +marża)!`
+        : res.item.statusReason || "Zapisano wynik analizy Viber",
+    );
+    await loadViberHub();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd przetwarzania Viber", "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🤖 Analizuj AI, nałóż logo i publikuj";
+    }
+  }
+}
+
+async function saveViberConfig(e: SubmitEvent) {
+  e.preventDefault();
+  try {
+    const res = await apiJson<{ config: ViberConfig }>("/api/admin/viber/config", {
+      method: "PUT",
+      body: JSON.stringify({
+        enabled: (document.getElementById("viberCfgEnabled") as HTMLInputElement).checked,
+        groupsOnly: (document.getElementById("viberCfgGroupsOnly") as HTMLInputElement).checked,
+        allowedGroups: (document.getElementById("viberCfgAllowedGroups") as HTMLInputElement).value.trim(),
+        autoPublish: (document.getElementById("viberCfgAutoPublish") as HTMLInputElement).checked,
+        autoLogo: (document.getElementById("viberCfgAutoLogo") as HTMLInputElement).checked,
+        markupPercent: parseFloat((document.getElementById("viberCfgMarkup") as HTMLInputElement).value || "20"),
+        priceRounding: parseInt((document.getElementById("viberCfgRounding") as HTMLSelectElement).value || "1", 10),
+        defaultCategory: (document.getElementById("viberCfgDefaultCategory") as HTMLSelectElement).value,
+        defaultPackSize: parseInt((document.getElementById("viberCfgDefaultPackSize") as HTMLInputElement).value || "6", 10),
+        logoPosition: (document.getElementById("viberCfgLogoPos") as HTMLSelectElement).value,
+        logoScale:
+          (parseFloat((document.getElementById("viberCfgLogoScale") as HTMLInputElement).value || "24") || 24) /
+          100,
+        logoOpacity: parseFloat(
+          (document.getElementById("viberCfgLogoOpacity") as HTMLInputElement).value || "0.9",
+        ),
+      }),
+    });
+    state.viberConfig = res.config;
+    syncViberConfigUI();
+    void renderViberCanvasPreview();
+    showToast("Zapisano reguły Viber, auto-marżę i ustawienia logo!");
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd zapisu reguł Viber", "error");
+  }
+}
+
+function downloadViberBridgeScript() {
+  const apiUrl = state.viberEndpoints.ingestUrl || `${window.location.origin}/api/viber/ingest`;
+  const token = state.viberConfig.bridgeToken || "";
+  if (!token) {
+    showToast("Brak tokena Bridge — odśwież zakładkę Viber.", "error");
+    return;
+  }
+  const customized = viberBridgeTemplate
+    .replace(
+      'DEFAULT_API_URL = os.environ.get("MIXHURT_API_URL", "https://mixhurtwolka.shop/api/viber/ingest")',
+      `DEFAULT_API_URL = os.environ.get("MIXHURT_API_URL", ${JSON.stringify(apiUrl)})`,
+    )
+    .replace(
+      'DEFAULT_BRIDGE_TOKEN = os.environ.get("MIXHURT_BRIDGE_TOKEN", "")',
+      `DEFAULT_BRIDGE_TOKEN = os.environ.get("MIXHURT_BRIDGE_TOKEN", ${JSON.stringify(token)})`,
+    );
+  const blob = new Blob([customized], { type: "text/x-python;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "mixhurtwolka_viber_bridge.py";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast("Pobrano skrypt mixhurtwolka_viber_bridge.py!");
+}
+
+function renderViberFeed() {
+  const container = document.getElementById("viberFeedList");
+  if (!container) return;
+
+  if (state.viberItems.length === 0) {
+    container.innerHTML = `<div class="p-6 text-center rounded-2xl bg-surface border border-line text-xs text-slate-500">Brak pobranych wiadomości z grup Viber. Użyj formularza powyżej, Desktop Bridge albo Webhooka Bota.</div>`;
+    return;
+  }
+
+  container.innerHTML = state.viberItems
+    .map((item) => {
+      const imgUrl = safeImageSrc(item.watermarkedImageUrl || item.rawImageUrl);
+      const ex = item.extracted || {};
+      const badgeCls =
+        item.status === "published"
+          ? "bg-emerald-100 text-emerald-700"
+          : item.status === "draft"
+            ? "bg-amberbrand-50 text-amberbrand-600"
+            : "bg-slate-200 text-slate-700";
+
+      return `
+        <div class="p-3.5 rounded-2xl border border-line bg-white flex flex-col sm:flex-row gap-3 items-start">
+          <div class="w-20 h-20 rounded-xl overflow-hidden bg-surface border border-line shrink-0 flex items-center justify-center text-[11px] text-slate-400">
+            ${
+              imgUrl
+                ? `<img src="${escapeHtml(imgUrl)}" alt="Viber" class="w-full h-full object-cover">`
+                : "Brak foto"
+            }
+          </div>
+          <div class="flex-1 min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${badgeCls}">${escapeHtml(
+                item.statusReason || item.status,
+              )}</span>
+              <span class="text-[11px] font-bold text-navy-900">${escapeHtml(
+                item.chatName || "Grupa Viber",
+              )}</span>
+              <span class="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-surface border border-line text-slate-500">${escapeHtml(
+                item.source,
+              )} • ${escapeHtml(item.chatType)}</span>
+              <span class="text-[11px] text-slate-400">${new Date(item.createdAt).toLocaleString(
+                "pl-PL",
+              )}</span>
+            </div>
+            <p class="font-bold text-xs text-navy-900">${escapeHtml(
+              ex.name || item.rawText.slice(0, 90) || "(Brak tytułu)",
+            )}</p>
+            ${
+              item.rawText
+                ? `<p class="text-[11px] text-slate-600 line-clamp-2">${escapeHtml(item.rawText)}</p>`
+                : ""
+            }
+            ${
+              item.ocrText
+                ? `<p class="text-[11px] text-amberbrand-600"><strong>OCR ze zdjęcia:</strong> ${escapeHtml(
+                    item.ocrText,
+                  )}</p>`
+                : ""
+            }
+            <p class="text-[11px] text-slate-500">
+              Hurt: <strong>${
+                item.supplierPrice !== null ? formatPLN(item.supplierPrice) : "—"
+              }</strong> • Sklep (+${item.markupPercent}%): <strong class="text-emerald-700">${
+                item.finalPrice !== null ? formatPLN(item.finalPrice) : "—"
+              }</strong>
+            </p>
+          </div>
+          <div class="flex sm:flex-col gap-1.5 shrink-0 w-full sm:w-auto">
+            ${
+              item.productId
+                ? `<button type="button" data-admin-edit="${escapeHtml(
+                    item.productId,
+                  )}" class="px-3 py-1.5 rounded-xl bg-navy-900 text-white text-[11px] font-bold hover:bg-navy-800 cursor-pointer">Edytuj produkt</button>`
+                : `<button type="button" data-viber-publish="${escapeHtml(
+                    item.id,
+                  )}" class="px-3 py-1.5 rounded-xl bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 text-[11px] font-bold cursor-pointer">Opublikuj teraz</button>`
+            }
+            <button type="button" data-viber-delete="${escapeHtml(
+              item.id,
+            )}" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white text-[11px] font-bold transition cursor-pointer">Usuń</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function publishViberDraft(id: string) {
+  const item = state.viberItems.find((x) => x.id === id);
+  if (!item) return;
+  const ex = item.extracted || {};
+  const defaultPrice = item.finalPrice && item.finalPrice > 0 ? String(item.finalPrice) : "100";
+  const priceInput = window.prompt(
+    `Podaj końcową cenę pakietu w zł dla "${ex.name || "produktu"}":`,
+    defaultPrice,
+  );
+  if (priceInput === null) return;
+  const packPrice = Number.parseFloat(priceInput.replace(",", "."));
+  if (!Number.isFinite(packPrice) || packPrice <= 0) {
+    showToast("Podaj poprawną cenę pakietu większą od 0.", "error");
+    return;
+  }
+
+  try {
+    const res = await apiJson<{ product: Product }>(
+      `/api/admin/viber/items/${encodeURIComponent(id)}/publish`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: ex.name || item.rawText.slice(0, 120) || "Produkt z grupy Viber",
+          sku: ex.sku || `MHW-VBR-${Math.floor(100 + Math.random() * 899)}`,
+          category: ex.category || state.viberConfig.defaultCategory,
+          packPrice,
+          packSize: ex.packSize || state.viberConfig.defaultPackSize,
+          variant: ex.variant || "",
+          badge: ex.badge || "NOWOŚĆ",
+          desc: ex.desc || item.rawText || item.ocrText || "",
+          imageUrl: item.watermarkedImageUrl || item.rawImageUrl,
+        }),
+      },
+    );
+    if (res.product) {
+      state.products.unshift(res.product);
+      syncCardQty();
+      renderCategoryPills();
+      renderCatalog();
+      renderAdminProductList();
+      showToast(`Opublikowano ${res.product.sku}!`);
+    }
+    await loadViberHub();
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd publikacji wpisu Viber", "error");
+  }
+}
+
 function selectCategory(cat: string) {
   state.category = cat;
   renderCategoryPills();
@@ -1603,7 +2220,7 @@ function bindEvents() {
 
     const tabBtn = target.closest<HTMLElement>("[data-admin-tab]");
     if (tabBtn?.dataset.adminTab) {
-      const tab = tabBtn.dataset.adminTab as "orders" | "add" | "manage" | "settings";
+      const tab = tabBtn.dataset.adminTab as "orders" | "add" | "manage" | "settings" | "viber";
       switchAdminTab(tab);
       return;
     }
@@ -1617,6 +2234,24 @@ function bindEvents() {
     const delBtn = target.closest<HTMLElement>("[data-admin-delete]");
     if (delBtn?.dataset.adminDelete) {
       void deleteAdminProduct(delBtn.dataset.adminDelete);
+      return;
+    }
+
+    const viberPubBtn = target.closest<HTMLElement>("[data-viber-publish]");
+    if (viberPubBtn?.dataset.viberPublish) {
+      void publishViberDraft(viberPubBtn.dataset.viberPublish);
+      return;
+    }
+
+    const viberDelBtn = target.closest<HTMLElement>("[data-viber-delete]");
+    if (viberDelBtn?.dataset.viberDelete) {
+      const delId = viberDelBtn.dataset.viberDelete;
+      void apiJson(`/api/admin/viber/items/${encodeURIComponent(delId)}`, { method: "DELETE" })
+        .then(() => {
+          showToast("Usunięto wpis z historii Viber");
+          return loadViberHub();
+        })
+        .catch((err) => showToast(err instanceof Error ? err.message : "Błąd usuwania", "error"));
       return;
     }
 
@@ -1713,10 +2348,95 @@ function bindEvents() {
             const input = document.getElementById("customLogoFile") as HTMLInputElement | null;
             if (input) input.value = "";
             renderBrandLogos();
+            void renderViberCanvasPreview();
             showToast("Przywrócono domyślne logo wektorowe Mix Hurt Wolka");
           })
           .catch((err) => showToast(err instanceof Error ? err.message : "Błąd zapisu", "error"));
         break;
+      case "viber-import-draft":
+        void submitViberImport(true);
+        break;
+      case "viber-clear-import":
+        clearViberImport();
+        break;
+      case "refresh-viber":
+        void loadViberHub();
+        break;
+      case "copy-viber-ingest":
+        void copyText(
+          state.viberEndpoints.ingestUrl || "",
+          "Skopiowano URL Viber Bridge Ingest!",
+        );
+        break;
+      case "copy-viber-token":
+        void copyText(state.viberConfig.bridgeToken || "", "Skopiowano Token Viber Bridge!");
+        break;
+      case "copy-viber-webhook":
+        void copyText(
+          state.viberEndpoints.webhookUrl || "",
+          "Skopiowano Webhook URL Bota Viber!",
+        );
+        break;
+      case "regen-viber-token":
+        void apiJson<{ config: ViberConfig }>("/api/admin/viber/config", {
+          method: "PUT",
+          body: JSON.stringify({ regenerateBridgeToken: true }),
+        })
+          .then((res) => {
+            state.viberConfig = res.config;
+            syncViberConfigUI();
+            showToast("Wygenerowano nowy Token Viber Bridge!");
+          })
+          .catch((err) => showToast(err instanceof Error ? err.message : "Błąd generowania tokena", "error"));
+        break;
+      case "download-viber-bridge":
+        downloadViberBridgeScript();
+        break;
+      case "save-viber-bot-token": {
+        const tokenVal =
+          (document.getElementById("viberBotTokenInput") as HTMLInputElement | null)?.value.trim() ||
+          "";
+        if (!tokenVal) {
+          showToast("Wpisz token X-Viber-Auth-Token bota lub kanału.", "error");
+          break;
+        }
+        void apiJson<{ config: ViberConfig }>("/api/admin/viber/config", {
+          method: "PUT",
+          body: JSON.stringify({ viberBotToken: tokenVal }),
+        })
+          .then((res) => {
+            state.viberConfig = res.config;
+            const inp = document.getElementById("viberBotTokenInput") as HTMLInputElement | null;
+            if (inp) inp.value = "";
+            syncViberConfigUI();
+            showToast("Zapisano Viber Bot Token!");
+          })
+          .catch((err) => showToast(err instanceof Error ? err.message : "Błąd zapisu tokena", "error"));
+        break;
+      }
+      case "activate-viber-webhook": {
+        const tokenVal =
+          (document.getElementById("viberBotTokenInput") as HTMLInputElement | null)?.value.trim() ||
+          "";
+        void apiJson<{ ok: boolean; webhookUrl: string; config: ViberConfig }>(
+          "/api/admin/viber/set-webhook",
+          {
+            method: "POST",
+            body: JSON.stringify(tokenVal ? { viberBotToken: tokenVal } : {}),
+          },
+        )
+          .then((res) => {
+            state.viberConfig = res.config;
+            const inp = document.getElementById("viberBotTokenInput") as HTMLInputElement | null;
+            if (inp) inp.value = "";
+            syncViberConfigUI();
+            showToast(`Aktywowano Webhook w Viber: ${res.webhookUrl}`);
+          })
+          .catch((err) =>
+            showToast(err instanceof Error ? err.message : "Nie udało się ustawić webhooka Viber", "error"),
+          );
+        break;
+      }
     }
   });
 
@@ -1785,9 +2505,56 @@ function bindEvents() {
       .then((res) => {
         state.settings = res.settings;
         renderBrandLogos();
+        void renderViberCanvasPreview();
         showToast("Zaktualizowano logo sklepu!");
       })
       .catch((err) => showToast(err instanceof Error ? err.message : "Błąd aktualizacji logo", "error"));
+  });
+
+  // Viber import image upload + live watermark re-render + Ctrl+V clipboard paste
+  document.getElementById("viberImpFile")?.addEventListener("change", (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    void fileToResizedDataUrl(file, 1080)
+      .then((dataUrl) => {
+        state.viberRawDataUrl = dataUrl;
+        return renderViberCanvasPreview();
+      })
+      .catch((err) => showToast(err instanceof Error ? err.message : "Błąd odczytu zdjęcia", "error"));
+  });
+
+  for (const id of ["viberImpApplyLogo", "viberCfgLogoPos", "viberCfgLogoScale", "viberCfgLogoOpacity"]) {
+    document.getElementById(id)?.addEventListener("change", () => {
+      void renderViberCanvasPreview();
+    });
+    document.getElementById(id)?.addEventListener("input", () => {
+      void renderViberCanvasPreview();
+    });
+  }
+
+  document.addEventListener("paste", (e) => {
+    const tabViber = document.getElementById("adminTabViber");
+    if (!tabViber || tabViber.classList.contains("hidden")) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const clipItem of Array.from(items)) {
+      if (clipItem.type.startsWith("image/")) {
+        const blob = clipItem.getAsFile();
+        if (blob) {
+          e.preventDefault();
+          void fileToResizedDataUrl(blob, 1080)
+            .then((dataUrl) => {
+              state.viberRawDataUrl = dataUrl;
+              showToast("Wklejono zdjęcie ze schowka — nałożono podgląd logo!");
+              return renderViberCanvasPreview();
+            })
+            .catch((err) =>
+              showToast(err instanceof Error ? err.message : "Błąd wklejania zdjęcia", "error"),
+            );
+          break;
+        }
+      }
+    }
   });
 
   document.getElementById("adminOrdersList")?.addEventListener("change", (e) => {
@@ -1815,6 +2582,13 @@ function bindEvents() {
   });
   document.getElementById("adminSettingsForm")?.addEventListener("submit", (e) => {
     void saveAdminSettings(e as SubmitEvent);
+  });
+  document.getElementById("viberImportForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void submitViberImport(false);
+  });
+  document.getElementById("viberConfigForm")?.addEventListener("submit", (e) => {
+    void saveViberConfig(e as SubmitEvent);
   });
 
   document.querySelectorAll<HTMLImageElement>("img.js-hero-img").forEach((img) => {
