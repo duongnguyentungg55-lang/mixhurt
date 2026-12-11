@@ -1,7 +1,18 @@
 """Cấu hình cho scraper giá sản phẩm bán buôn Ba Lan."""
 
 # TODO: thay bằng URL danh mục thực tế của trang bán buôn
-TARGET_URL = "https://wolka-centrum.eu/skarpetki.html"
+import os
+
+# URL gốc được ẩn: đặt trong file .env (không commit) hoặc biến môi trường TARGET_URL
+if os.path.exists(".env"):
+    for _l in open(".env", encoding="utf-8"):
+        if "=" in _l and not _l.startswith("#"):
+            _k, _v = _l.strip().split("=", 1)
+            os.environ.setdefault(_k, _v)
+TARGET_URL = os.environ.get("TARGET_URL", "")
+
+# Ẩn cột product_url (link gốc) khi xuất file
+EXPORT_PRODUCT_URL = False
 
 # Khoảng nghỉ ngẫu nhiên (giây) giữa các hành động
 DELAY_RANGE = (1.5, 4.0)

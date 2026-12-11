@@ -167,6 +167,8 @@ def export(rows):
     df = pd.DataFrame(rows, columns=COLUMNS)
     if df["product_url"].ne("").any():
         df = df.drop_duplicates(subset=["product_url"])
+    if not config.EXPORT_PRODUCT_URL:
+        df = df.drop(columns=["product_url"])
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     base = out / f"{config.OUTPUT_BASENAME}_{stamp}"
     df.to_csv(f"{base}.csv", index=False, encoding="utf-8-sig")
