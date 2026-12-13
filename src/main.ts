@@ -450,8 +450,10 @@ function updateContactLinks() {
   const wa = (state.settings.whatsapp || "48500123456").replace(/\D/g, "");
   const msg = (state.settings.messengerId || "61597170003642").trim();
   const fWa = document.getElementById("footerWaLink") as HTMLAnchorElement | null;
+  const floatWa = document.getElementById("floatingWaLink") as HTMLAnchorElement | null;
   const fMsg = document.getElementById("footerMsgLink") as HTMLAnchorElement | null;
   if (fWa) fWa.href = `https://wa.me/${wa}`;
+  if (floatWa) floatWa.href = `https://wa.me/${wa}`;
   if (fMsg) fMsg.href = `https://m.me/${encodeURIComponent(msg)}`;
 
   const ann = document.getElementById("announcementText");
