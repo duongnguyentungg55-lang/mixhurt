@@ -400,7 +400,11 @@
                 <option value="ALL">Tất cả danh mục</option>
               </select>
             </div>
-            <div id="liveCatalogPickerResults" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pt-1"></div>
+            <div id="liveCatalogPickerResults" onscroll="StoreCatalog.onPickerScroll()" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pt-1 pr-1"></div>
+            <div id="liveCatalogPickerMeta" class="hidden text-[10px] font-mono text-mhw-muted flex items-center justify-between pt-0.5">
+              <span id="liveCatalogPickerMetaText"></span>
+              <button type="button" onclick="StoreCatalog.loadMorePicker()" id="btnLoadMorePicker" class="hidden text-mhw-lime hover:underline font-bold">+ Xem thêm</button>
+            </div>
             <div id="fbSelectedProductsBar" class="hidden pt-2 border-t border-mhw-border/70 space-y-1.5">
               <div class="flex items-center justify-between gap-2 text-[11px]">
                 <span id="fbSelectedCountLabel" class="font-semibold text-emerald-400">Đã chọn 0/8 sản phẩm cho bài đăng</span>
@@ -2982,28 +2986,15 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         }
       };
 
-      const renderPicker = () => {
-        const q = document.getElementById('liveCatalogSearch')?.value.trim() || '';
-        const cat = document.getElementById('liveCatalogCatFilter')?.value || 'ALL';
-        const box = document.getElementById('liveCatalogPickerResults');
-        if (!box) return;
-        if (!q && cat === 'ALL') {
-          box.classList.add('hidden');
-          box.innerHTML = '';
-          return;
-        }
-        const items = findMatches(q, 12, cat);
-        box.classList.remove('hidden');
-        if (items.length === 0) {
-          box.innerHTML = `<div class="col-span-full text-center py-3 text-xs text-mhw-muted">Không tìm thấy sản phẩm nào khớp trong kho web.</div>`;
-          return;
-        }
-        const selectedIds = new Set(selectedForFb.map(x => x.id));
-        box.innerHTML = items.map(p => {
-          const isPicked = selectedIds.has(p.id);
-          return `
+      const PICKER_PAGE_SIZE = 24;
+      let pickerAllMatches = [];
+      let pickerShown = 0;
+
+      const renderPickerCard = (p, selectedIds) => {
+        const isPicked = selectedIds.has(p.id);
+        return `
           <div class="flex items-center gap-2.5 p-2 rounded-lg bg-mhw-surface border ${isPicked ? 'border-emerald-500/60' : 'border-mhw-border hover:border-mhw-lime/60'} transition">
-            <img src="${escapeHtml(p.imageUrl)}" class="w-12 h-12 rounded-md object-contain bg-white shrink-0 border border-mhw-border" />
+            <img src="${escapeHtml(p.imageUrl)}" loading="lazy" class="w-12 h-12 rounded-md object-contain bg-white shrink-0 border border-mhw-border" />
             <div class="min-w-0 flex-1">
               <div class="text-[11px] font-bold text-white truncate">${escapeHtml(p.name)}</div>
               <div class="text-[10px] font-mono text-mhw-muted truncate">${escapeHtml(p.sku || p.id)} • ${escapeHtml(p.category)}</div>
@@ -3014,7 +3005,82 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             </button>
           </div>
         `;
-        }).join('');
+      };
+
+      const updatePickerMeta = () => {
+        const meta = document.getElementById('liveCatalogPickerMeta');
+        const metaText = document.getElementById('liveCatalogPickerMetaText');
+        const btnMore = document.getElementById('btnLoadMorePicker');
+        if (!meta || !metaText) return;
+        if (pickerAllMatches.length === 0) {
+          meta.classList.add('hidden');
+          return;
+        }
+        meta.classList.remove('hidden');
+        const hasMore = pickerShown < pickerAllMatches.length;
+        metaText.textContent = hasMore
+          ? `Đang hiện ${pickerShown} / ${pickerAllMatches.length} sản phẩm — cuộn xuống để xem thêm`
+          : `Đã hiển thị tất cả ${pickerAllMatches.length} sản phẩm khớp`;
+        if (btnMore) btnMore.classList.toggle('hidden', !hasMore);
+      };
+
+      const renderPicker = (preserveCount = false) => {
+        const q = document.getElementById('liveCatalogSearch')?.value.trim() || '';
+        const cat = document.getElementById('liveCatalogCatFilter')?.value || 'ALL';
+        const box = document.getElementById('liveCatalogPickerResults');
+        const meta = document.getElementById('liveCatalogPickerMeta');
+        if (!box) return;
+        if (!q && cat === 'ALL') {
+          box.classList.add('hidden');
+          box.innerHTML = '';
+          if (meta) meta.classList.add('hidden');
+          pickerAllMatches = [];
+          pickerShown = 0;
+          return;
+        }
+
+        const prevScrollTop = preserveCount ? box.scrollTop : 0;
+        if (!preserveCount) {
+          pickerAllMatches = findMatches(q, products.length || 20000, cat);
+          pickerShown = Math.min(PICKER_PAGE_SIZE, pickerAllMatches.length);
+        } else {
+          pickerShown = Math.min(Math.max(pickerShown, PICKER_PAGE_SIZE), pickerAllMatches.length);
+        }
+
+        box.classList.remove('hidden');
+        if (pickerAllMatches.length === 0) {
+          box.innerHTML = `<div class="col-span-full text-center py-3 text-xs text-mhw-muted">Không tìm thấy sản phẩm nào khớp trong kho web.</div>`;
+          updatePickerMeta();
+          return;
+        }
+        const selectedIds = new Set(selectedForFb.map(x => x.id));
+        box.innerHTML = pickerAllMatches.slice(0, pickerShown).map(p => renderPickerCard(p, selectedIds)).join('');
+        if (preserveCount) {
+          box.scrollTop = prevScrollTop;
+        } else {
+          box.scrollTop = 0;
+        }
+        updatePickerMeta();
+      };
+
+      const loadMorePicker = () => {
+        if (pickerShown >= pickerAllMatches.length) return;
+        const box = document.getElementById('liveCatalogPickerResults');
+        if (!box) return;
+        const nextEnd = Math.min(pickerShown + PICKER_PAGE_SIZE, pickerAllMatches.length);
+        const selectedIds = new Set(selectedForFb.map(x => x.id));
+        const chunkHtml = pickerAllMatches.slice(pickerShown, nextEnd).map(p => renderPickerCard(p, selectedIds)).join('');
+        box.insertAdjacentHTML('beforeend', chunkHtml);
+        pickerShown = nextEnd;
+        updatePickerMeta();
+      };
+
+      const onPickerScroll = () => {
+        const box = document.getElementById('liveCatalogPickerResults');
+        if (!box || pickerShown >= pickerAllMatches.length) return;
+        if (box.scrollTop + box.clientHeight >= box.scrollHeight - 90) {
+          loadMorePicker();
+        }
       };
 
       const pickForFb = async (productId) => {
@@ -3030,7 +3096,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         }
         selectedForFb.push(p);
         syncFbSelectionUI();
-        renderPicker();
+        renderPicker(true);
 
         if (p.imageUrl) {
           try {
@@ -3051,7 +3117,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         if (idx === -1) return;
         selectedForFb.splice(idx, 1);
         syncFbSelectionUI();
-        renderPicker();
+        renderPicker(true);
         if (selectedForFb.length === 0) {
           const topicEl = document.getElementById('fbAiTopic');
           if (topicEl) topicEl.value = '';
@@ -3061,7 +3127,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
       const clearFbSelection = (skipImageClear = false) => {
         selectedForFb = [];
         syncFbSelectionUI();
-        renderPicker();
+        renderPicker(true);
         const topicEl = document.getElementById('fbAiTopic');
         if (topicEl) topicEl.value = '';
         if (!skipImageClear) {
@@ -3087,7 +3153,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         showToast(added > 0 ? `Đã nạp ${added} đơn hàng mới vào danh sách việc kho!` : 'Các đơn hàng mới đã có sẵn trong việc kho.', 'success');
       };
 
-      return { load, findMatches, findStrictMatches, getById, tokenizeMeaningful, renderPicker, pickForFb, removeFbProduct, clearFbSelection, importOrdersToTasks, getProducts: () => products };
+      return { load, findMatches, findStrictMatches, getById, tokenizeMeaningful, renderPicker, onPickerScroll, loadMorePicker, pickForFb, removeFbProduct, clearFbSelection, importOrdersToTasks, getProducts: () => products };
     })();
 
     /**
