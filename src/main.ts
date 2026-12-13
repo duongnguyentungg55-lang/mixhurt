@@ -462,9 +462,13 @@ function updateContactLinks() {
 
 function updateAdminUI() {
   const pill = document.getElementById("adminStatusPill");
-  if (!pill) return;
-  pill.classList.toggle("hidden", !state.isAdmin);
-  pill.classList.toggle("inline-flex", state.isAdmin);
+  if (pill) {
+    pill.classList.toggle("hidden", !state.isAdmin);
+    pill.classList.toggle("inline-flex", state.isAdmin);
+  }
+  if (state.products.length > 0) {
+    renderCatalog();
+  }
 }
 
 const UNIFIED_GROUP_RULES: Array<{ pattern: RegExp; label: string }> = [
@@ -839,6 +843,15 @@ function renderCatalog() {
                   ${isSoldOut ? "Wyprzedany" : "Dodaj do koszyka"}
                 </button>
               </div>
+              ${
+                state.isAdmin
+                  ? `<div class="mt-2.5 pt-2.5 border-t border-line/80 flex items-center gap-1.5">
+                      <button type="button" data-admin-quick-price="${escapeHtml(p.id)}" class="flex-1 py-1.5 px-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-500 text-amberbrand-600 hover:text-navy-900 text-[11px] font-bold transition cursor-pointer">💰 Zmień cenę</button>
+                      <button type="button" data-admin-open-edit="${escapeHtml(p.id)}" class="py-1.5 px-2.5 rounded-xl bg-surface hover:bg-navy-900 text-navy-900 hover:text-white text-[11px] font-bold transition cursor-pointer">Edytuj</button>
+                      <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-[11px] font-bold transition cursor-pointer">Usuń</button>
+                    </div>`
+                  : ""
+              }
             </div>
           </article>
         `;
@@ -1675,10 +1688,18 @@ function renderAdminProductList() {
     return;
   }
 
-  container.innerHTML = list
-    .map((p) => {
-      const imgSrc = safeImageSrc(p.imageUrl);
-      return `
+  const shown = list.slice(0, 60);
+  const headerNote =
+    list.length > shown.length
+      ? `<p class="text-[11px] text-slate-500 px-1 pb-1">Wyświetlono ${shown.length} z ${list.length} produktów — wpisz SKU lub nazwę w wyszukiwarce, aby szybko znaleźć produkt.</p>`
+      : `<p class="text-[11px] text-slate-500 px-1 pb-1">Znaleziono: ${list.length} produktów</p>`;
+
+  container.innerHTML =
+    headerNote +
+    shown
+      .map((p) => {
+        const imgSrc = safeImageSrc(p.imageUrl);
+        return `
         <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-2xl border border-line bg-white">
           <div class="flex items-center gap-3 min-w-0">
             <div class="w-14 h-12 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
@@ -1690,17 +1711,22 @@ function renderAdminProductList() {
               <p class="font-bold text-xs sm:text-sm text-navy-900 truncate">${escapeHtml(p.name)}</p>
               <p class="text-[11px] text-slate-500 font-mono">${escapeHtml(p.sku)} • ${escapeHtml(
                 p.category,
-              )} • ${formatPLN(p.packPrice)} (${p.packSize} szt.)</p>
+              )} • ${formatPLN(p.packPrice)} netto / ${formatGrossPLN(p.packPrice)} brutto</p>
             </div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0 ml-auto">
-            <button type="button" data-admin-edit="${escapeHtml(p.id)}" class="px-3 py-1.5 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 cursor-pointer">Edytuj</button>
-            <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white text-xs font-bold transition cursor-pointer">Usuń</button>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
+            <div class="flex items-center gap-1 bg-surface border border-line rounded-xl px-2 py-1">
+              <input id="admPrice-${escapeHtml(p.id)}" type="number" step="0.01" min="0.01" value="${p.packPrice.toFixed(2)}" aria-label="Cena netto zł" class="w-20 bg-transparent text-xs font-bold text-navy-900 focus:outline-none">
+              <span class="text-[10px] text-slate-400 font-semibold">zł</span>
+            </div>
+            <button type="button" data-admin-save-price="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 text-xs font-bold transition cursor-pointer">Zapisz cenę</button>
+            <button type="button" data-admin-edit="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 cursor-pointer">Edytuj</button>
+            <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white text-xs font-bold transition cursor-pointer">Usuń</button>
           </div>
         </div>
       `;
-    })
-    .join("");
+      })
+      .join("");
 
   container.querySelectorAll<HTMLImageElement>("img.js-adm-img").forEach((img) => {
     const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
@@ -1710,6 +1736,52 @@ function renderAdminProductList() {
       img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
     }
   });
+}
+
+async function updateAdminProductPrice(id: string, rawPrice: number) {
+  const prod = state.products.find((x) => x.id === id);
+  if (!prod) return;
+  if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+    showToast("Podaj poprawną cenę netto (większą od 0).", "error");
+    return;
+  }
+  try {
+    const res = await apiJson<{ product: Product }>(
+      `/api/admin/products/${encodeURIComponent(id)}/price`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ packPrice: Math.round(rawPrice * 100) / 100 }),
+      },
+    );
+    if (res.product) {
+      const idx = state.products.findIndex((x) => x.id === id);
+      if (idx >= 0) state.products[idx] = res.product;
+    }
+    renderCatalog();
+    renderAdminProductList();
+    updateCartBadges();
+    showToast(`Zaktualizowano cenę ${prod.sku}: ${formatPLN(rawPrice)} netto`);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Błąd aktualizacji ceny", "error");
+  }
+}
+
+function promptQuickPriceEdit(id: string) {
+  const prod = state.products.find((x) => x.id === id);
+  if (!prod) return;
+  const input = window.prompt(
+    `Nowa cena NETTO (bez VAT, zł) dla:\n${prod.name} [${prod.sku}]`,
+    prod.packPrice.toFixed(2),
+  );
+  if (input === null) return;
+  const parsed = Number(input.replace(",", ".").trim());
+  void updateAdminProductPrice(id, parsed);
+}
+
+async function openAdminEditFromStorefront(id: string) {
+  if (!state.isAdmin) return;
+  await openAdminPanel();
+  editAdminProduct(id);
 }
 
 function editAdminProduct(id: string) {
@@ -1747,6 +1819,9 @@ function editAdminProduct(id: string) {
 async function deleteAdminProduct(id: string) {
   const prod = state.products.find((x) => x.id === id);
   if (!prod) return;
+  if (!window.confirm(`Czy na pewno usunąć produkt "${prod.name}" [${prod.sku}]?`)) {
+    return;
+  }
   try {
     await apiJson(`/api/admin/products/${encodeURIComponent(id)}`, { method: "DELETE" });
     state.products = state.products.filter((x) => x.id !== id);
@@ -2724,6 +2799,27 @@ function bindEvents() {
     if (tabBtn?.dataset.adminTab) {
       const tab = tabBtn.dataset.adminTab as "orders" | "add" | "manage" | "settings" | "viber";
       switchAdminTab(tab);
+      return;
+    }
+
+    const savePriceBtn = target.closest<HTMLElement>("[data-admin-save-price]");
+    if (savePriceBtn?.dataset.adminSavePrice) {
+      const id = savePriceBtn.dataset.adminSavePrice;
+      const inp = document.getElementById(`admPrice-${id}`) as HTMLInputElement | null;
+      const val = Number((inp?.value || "").replace(",", ".").trim());
+      void updateAdminProductPrice(id, val);
+      return;
+    }
+
+    const quickPriceBtn = target.closest<HTMLElement>("[data-admin-quick-price]");
+    if (quickPriceBtn?.dataset.adminQuickPrice) {
+      promptQuickPriceEdit(quickPriceBtn.dataset.adminQuickPrice);
+      return;
+    }
+
+    const openEditBtn = target.closest<HTMLElement>("[data-admin-open-edit]");
+    if (openEditBtn?.dataset.adminOpenEdit) {
+      void openAdminEditFromStorefront(openEditBtn.dataset.adminOpenEdit);
       return;
     }
 

@@ -1370,6 +1370,44 @@ app.put("/api/admin/products/:id", async (c) => {
   return c.json({ product: updated ? serializeProduct(updated) : null });
 });
 
+app.patch("/api/admin/products/:id/price", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const id = c.req.param("id");
+  let body: { packPrice?: unknown };
+  try {
+    body = (await c.req.json()) as { packPrice?: unknown };
+  } catch {
+    return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+  }
+
+  const rawPrice = Number(body.packPrice);
+  if (!Number.isFinite(rawPrice) || rawPrice <= 0 || rawPrice > 1_000_000) {
+    return c.json({ error: "Podaj poprawną cenę netto (większą od 0)." }, 400);
+  }
+
+  const packPrice = Math.round(rawPrice * 100) / 100;
+  const now = Date.now();
+  const res = await c.env.DB.prepare(
+    "UPDATE products SET pack_price = ?, updated_at = ? WHERE id = ?",
+  )
+    .bind(packPrice, now, id)
+    .run();
+
+  if ((res.meta.changes ?? 0) === 0) {
+    return c.json({ error: "Nie znaleziono produktu." }, 404);
+  }
+
+  const updated = await c.env.DB.prepare(
+    "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products WHERE id = ?",
+  )
+    .bind(id)
+    .first<ProductRow>();
+
+  return c.json({ product: updated ? serializeProduct(updated) : null });
+});
+
 app.delete("/api/admin/products/:id", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;

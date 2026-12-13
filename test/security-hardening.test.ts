@@ -106,4 +106,75 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
     expect(lastOrderStatus).toBe(429);
     expect(Number(lastOrderRetry)).toBeGreaterThan(0);
   });
+
+  it("enforces admin auth on PATCH /api/admin/products/:id/price and DELETE /api/admin/products/:id", async () => {
+    const unauthPrice = await SELF.fetch("https://mixhurtwolka.shop/api/admin/products/p1/price", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ packPrice: 12.5 }),
+    });
+    expect(unauthPrice.status).toBe(401);
+
+    const unauthDelete = await SELF.fetch("https://mixhurtwolka.shop/api/admin/products/p1", {
+      method: "DELETE",
+    });
+    expect(unauthDelete.status).toBe(401);
+
+    const loginRes = await SELF.fetch("https://mixhurtwolka.shop/api/admin/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://mixhurtwolka.shop",
+      },
+      body: JSON.stringify({ username: "admin", password: "test-admin-password-123" }),
+    });
+    expect(loginRes.status).toBe(200);
+    const cookie = (loginRes.headers.get("Set-Cookie") || "").split(";")[0];
+
+    const createRes = await SELF.fetch("https://mixhurtwolka.shop/api/admin/products", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        Origin: "https://mixhurtwolka.shop",
+      },
+      body: JSON.stringify({
+        sku: "TEST-PRICE-01",
+        category: "Odzież",
+        name: "Test Produkt Cena",
+        packSize: 1,
+        packPrice: 10.0,
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { product: { id: string; packPrice: number } };
+
+    const patchRes = await SELF.fetch(
+      `https://mixhurtwolka.shop/api/admin/products/${created.product.id}/price`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: cookie,
+          Origin: "https://mixhurtwolka.shop",
+        },
+        body: JSON.stringify({ packPrice: 19.99 }),
+      },
+    );
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as { product: { packPrice: number } };
+    expect(patched.product.packPrice).toBe(19.99);
+
+    const delRes = await SELF.fetch(
+      `https://mixhurtwolka.shop/api/admin/products/${created.product.id}`,
+      {
+        method: "DELETE",
+        headers: {
+          Cookie: cookie,
+          Origin: "https://mixhurtwolka.shop",
+        },
+      },
+    );
+    expect(delRes.status).toBe(200);
+  });
 });
