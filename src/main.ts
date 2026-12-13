@@ -555,7 +555,7 @@ function getProductGroup(p: Product): string {
 }
 
 // Temporarily hide D1 /api/media/ products until the 00:05 UTC static-asset migration completes
-const HIDE_D1_MEDIA_UNTIL_MIGRATED = false;
+const HIDE_D1_MEDIA_UNTIL_MIGRATED = true;
 
 function isProductImageAvailable(p: Product): boolean {
   const src = safeImageSrc(p.imageUrl);
