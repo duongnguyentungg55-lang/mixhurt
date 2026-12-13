@@ -559,8 +559,17 @@ function getProductGroup(p: Product): string {
   return CATEGORY_GROUP_FALLBACK[p.category] || "Prezenty i Dekoracje";
 }
 
-// Temporarily hide D1 /api/media/ products until the 00:05 UTC static-asset migration completes
-const HIDE_D1_MEDIA_UNTIL_MIGRATED = true;
+// All D1 /api/media/ product images have been migrated to static /pimg/ assets
+const HIDE_D1_MEDIA_UNTIL_MIGRATED = false;
+let pimgManifestMap: Record<string, string> = {};
+
+function applyStaticImageManifest(p: Product): Product {
+  const mapped = pimgManifestMap[p.id];
+  if (mapped && (!p.imageUrl || !p.imageUrl.trim() || p.imageUrl.startsWith("/api/media/"))) {
+    return { ...p, imageUrl: mapped };
+  }
+  return p;
+}
 
 function isProductImageAvailable(p: Product): boolean {
   const src = safeImageSrc(p.imageUrl);
@@ -1744,7 +1753,7 @@ async function saveAdminProduct(e: SubmitEvent) {
       });
       if (res.product) {
         const idx = state.products.findIndex((p) => p.id === editId);
-        if (idx >= 0) state.products[idx] = res.product;
+        if (idx >= 0) state.products[idx] = applyStaticImageManifest(res.product);
       }
       showToast("Zaktualizowano produkt w bazie!");
     } else {
@@ -1853,7 +1862,7 @@ async function updateAdminProductPrice(id: string, rawPrice: number) {
     );
     if (res.product) {
       const idx = state.products.findIndex((x) => x.id === id);
-      if (idx >= 0) state.products[idx] = res.product;
+      if (idx >= 0) state.products[idx] = applyStaticImageManifest(res.product);
     }
     renderCatalog();
     renderAdminProductList();
@@ -3576,12 +3585,8 @@ async function init() {
       .catch((): Product[] => []),
   ]);
 
-  const dbProducts = (bootstrapRes?.products || []).map((p) => {
-    if ((!p.imageUrl || !p.imageUrl.trim()) && pimgManifest[p.id]) {
-      return { ...p, imageUrl: pimgManifest[p.id] };
-    }
-    return p;
-  });
+  pimgManifestMap = pimgManifest || {};
+  const dbProducts = (bootstrapRes?.products || []).map(applyStaticImageManifest);
 
   const seenIds = new Set(dbProducts.map((p) => p.id));
   const mergedExtras = (extraProducts || []).filter((p) => p && p.id && !seenIds.has(p.id));
