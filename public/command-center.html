@@ -1690,18 +1690,25 @@ KRYTYCZNE ZASADY BIZNESOWE:
             ? `\nDANE Z TABLICY FB / GRUP FACEBOOKA DO ANALIZY:\n"""\n${fbFeedText.slice(0, 3000)}\n"""\nWyciągnij z powyższych wpisów FB produkty o największym popycie hurtowym i dopasuj je do oferty hurtowni.`
             : '';
 
+          const liveCandidates = StoreCatalog.findMatches(keyword || category, 12);
+          const catalogContextBlock = liveCandidates.length > 0
+            ? `\nREALNE PRODUKTY DOSTĘPNE W MAGAZYNIE mixhurtwolka.shop (użyj "matchedProductId" TYLKO jeśli trendujący produkt dokładnie odpowiada poniższej pozycji; w przeciwnym razie zostaw "matchedProductId": ""):\n` +
+              liveCandidates.map(p => `- ID: "${p.id}" | SKU: "${p.sku}" | Kategoria: "${p.category}" | Nazwa: "${p.name}" | Cena netto: ${p.packPrice} PLN / ${p.packSize} szt.`).join('\n')
+            : '';
+
           const prompt = `${GeminiService.SYSTEM_RULES_PL}
 Przeanalizuj aktualne trendy sprzedażowe na rynku w Polsce dla kategorii: "${category}" ${keyword ? `(dodatkowe słowo kluczowe: "${keyword}")` : ''}.
-${streamInstruction}${fbContextBlock}
-KROK 1: Znajdź 3 produkty o najwyższym wzroście popytu w Polsce (w tym z postów i zapytań B2B na Bảng Tin &amp; Group FB).
-KROK 2: Sprawdź dostępność i ceny hurtowe tych produktów na stronie https://mixhurtwolka.shop — a jeśli danego produktu nie ma na mixhurtwolka.shop, wyszukaj jego odpowiednik i cenę hurtową na stronie zapasowej https://wolka-centrum.eu/.
+${streamInstruction}${fbContextBlock}${catalogContextBlock}
+KROK 1: Znajdź 3 produkty o najwyższym wzroście popytu w Polsce (w tym z postów i zapytań B2B na Bảng Tin & Group FB).
+KROK 2: Jeśli produkt znajduje się na liście mixhurtwolka.shop powyżej, podaj jego dokładne "matchedProductId" i prawdziwą cenę z listy. Jeśli nie ma go na liście, zostaw "matchedProductId": "" i podaj orientacyjną cenę hurtową w Wólce (np. z wolka-centrum.eu).
 Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o strukturze:
 {
   "items": [
     {
-      "productNamePl": "Nazwa produktu po polsku",
-      "imageQueryEn": "Short 2-4 word English product name for photo lookup (e.g. air fryer, electric kettle, remote control car)",
-      "sourceMatched": "FB Grupy / mixhurtwolka.shop lub wolka-centrum.eu",
+      "productNamePl": "Dokładna nazwa produktu po polsku",
+      "imageQueryEn": "Exact 2-4 word English noun for this physical product photo (e.g. air fryer, cordless vacuum cleaner, leather handbag)",
+      "matchedProductId": "Dokładne ID z listy mixhurtwolka.shop lub pusty ciąg \"\"",
+      "sourceMatched": "mixhurtwolka.shop lub Trend PL / wolka-centrum.eu",
       "trendScore": "96/100",
       "packagingPl": "Np. Karton 24 szt. / Paleta",
       "internalWholesalePln": "Cena hurtowa netto w Wólce (np. 18,50 PLN netto/szt.)",
@@ -1743,7 +1750,9 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
 
       const imageUrlToCompressed = (url) => new Promise((resolve, reject) => {
         const img = new Image();
-        img.crossOrigin = 'anonymous';
+        if (/^https?:\/\//i.test(url) && !url.startsWith(window.location.origin)) {
+          img.crossOrigin = 'anonymous';
+        }
         img.onload = () => {
           try {
             const scale = Math.min(1, 1024 / Math.max(img.width || 1, img.height || 1));
@@ -1766,33 +1775,73 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         img.src = url;
       });
 
+      const BAD_IMAGE_HINT = /\b(logo|icon|flag|map|diagram|chart|coat_of_arms|emblem|symbol|blank|placeholder|signature)\b/i;
+
+      const isRelevantImageMeta = (titleOrUrl, queryTokens) => {
+        const clean = String(titleOrUrl || '').toLowerCase();
+        if (!clean || /\.svg(\?|$)/i.test(clean) || BAD_IMAGE_HINT.test(clean)) return false;
+        if (queryTokens.length === 0) return true;
+        return queryTokens.some(t => clean.includes(t));
+      };
+
       const fetchProductImageUrl = async (queryText) => {
-        const q = encodeURIComponent((queryText || '').trim());
+        const raw = (queryText || '').trim();
+        const q = encodeURIComponent(raw);
         if (!q) return null;
+        const queryTokens = StoreCatalog.tokenizeMeaningful(raw);
+
+        // 1) Wikipedia exact/relevant title match first (prevents unrelated article thumbnails)
         try {
-          const wpUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+          const wpUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
           const wpRes = await fetch(wpUrl);
           if (wpRes.ok) {
             const wpData = await wpRes.json();
             const pages = Object.values(wpData?.query?.pages || {});
-            const found = pages.find(p => p?.thumbnail?.source);
+            const found = pages.find(p =>
+              p?.thumbnail?.source &&
+              isRelevantImageMeta(`${p.title || ''} ${p.thumbnail.source}`, queryTokens)
+            );
             if (found) return found.thumbnail.source;
           }
         } catch (e) {}
+
+        // 2) Wikimedia Commons bitmap photo search with filename relevance check
         try {
-          const cmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${q}&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`;
+          const cmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(raw + ' filetype:bitmap')}&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`;
           const cmRes = await fetch(cmUrl);
           if (cmRes.ok) {
             const cmData = await cmRes.json();
             const pages = Object.values(cmData?.query?.pages || {});
             const found = pages.find(p => {
               const info = p?.imageinfo?.[0];
-              return info?.thumburl && /image\/(jpeg|png|webp)/i.test(info?.mime || '');
+              return (
+                info?.thumburl &&
+                /image\/(jpeg|png|webp)/i.test(info?.mime || '') &&
+                isRelevantImageMeta(`${p.title || ''} ${info.thumburl}`, queryTokens)
+              );
             });
             if (found) return found.imageinfo[0].thumburl;
           }
         } catch (e) {}
         return null;
+      };
+
+      const resolveVerifiedLiveMatch = (item) => {
+        const queryTokens = StoreCatalog.tokenizeMeaningful(item.productNamePl || '');
+        if (item.matchedProductId) {
+          const byId = StoreCatalog.getById(String(item.matchedProductId).trim());
+          if (byId && byId.imageUrl) {
+            const nameTokens = StoreCatalog.tokenizeMeaningful(byId.name || '');
+            if (
+              queryTokens.length === 0 ||
+              queryTokens.some(t => nameTokens.some(nt => nt === t || (t.length >= 5 && nt.startsWith(t.slice(0, 5)))))
+            ) {
+              return byId;
+            }
+          }
+        }
+        const strict = StoreCatalog.findStrictMatches(item.productNamePl || '', 1);
+        return strict.length > 0 ? strict[0] : null;
       };
 
       const autoLoadImages = async (items) => {
@@ -1802,10 +1851,9 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           const searchShopUrl = `https://mixhurtwolka.shop/?szukaj=${encodeURIComponent(item.productNamePl || '')}`;
           const searchGoogleUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.productNamePl || query || '')}`;
 
-          // 1) First check REAL live mixhurtwolka.shop catalog for an in-stock HD image & real wholesale price!
-          const liveMatches = StoreCatalog.findMatches(item.productNamePl || query || '', 1);
-          if (liveMatches.length > 0 && liveMatches[0].imageUrl) {
-            const mp = liveMatches[0];
+          // 1) Verified live mixhurtwolka.shop match ONLY (strict >=55% word overlap or verified ID)
+          const mp = resolveVerifiedLiveMatch(item);
+          if (mp && mp.imageUrl) {
             try {
               const compressed = await imageUrlToCompressed(mp.imageUrl);
               if (!trendImages[idx]) trendImages[idx] = [];
@@ -1826,6 +1874,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             } catch (e) {}
           }
 
+          // 2) Verified external photo lookup (never show unrelated thumbnails)
           const imgUrl = await fetchProductImageUrl(query);
           if (imgUrl) {
             try {
@@ -1835,10 +1884,10 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
               renderTrendImages(idx);
               if (heroBox) {
                 heroBox.innerHTML = `
-                  <img src="${compressed.dataUrl}" class="w-full h-full object-cover" />
-                  <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-mhw-lime border border-mhw-lime/40">✓ Đã tải ảnh tự động</span>
+                  <img src="${compressed.dataUrl}" class="w-full h-full object-contain bg-white" />
+                  <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-mhw-lime border border-mhw-lime/40">✓ Ảnh tham khảo thị trường PL</span>
                   <div class="absolute bottom-1.5 right-1.5 flex gap-1">
-                    <a href="${searchShopUrl}" target="_blank" rel="noopener" class="px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white hover:text-mhw-lime">Shop</a>
+                    <a href="${searchShopUrl}" target="_blank" rel="noopener" class="px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white hover:text-mhw-lime">Tìm Shop</a>
                     <a href="${searchGoogleUrl}" target="_blank" rel="noopener" class="px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white hover:text-mhw-lime">Google Ảnh</a>
                   </div>
                 `;
@@ -1846,10 +1895,11 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
               return;
             } catch (e) {}
           }
+
           if (heroBox) {
             heroBox.innerHTML = `
               <div class="text-center px-3 space-y-1.5">
-                <div class="text-[11px] text-mhw-muted">Chưa tìm thấy ảnh tự động cho sản phẩm này</div>
+                <div class="text-[11px] text-mhw-muted">Sản phẩm chưa có sẵn ảnh khớp 100% trong kho</div>
                 <div class="flex items-center justify-center gap-2 text-[11px]">
                   <a href="${searchShopUrl}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-mhw-lime border border-mhw-border">Tìm trên Shop</a>
                   <a href="${searchGoogleUrl}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-sky-400 border border-mhw-border">Tìm Google Ảnh</a>
@@ -2126,7 +2176,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           document.getElementById('visionOutputContainer').classList.remove('hidden');
 
           // Cross-match live mixhurtwolka.shop catalog
-          const matchedLive = StoreCatalog.findMatches(`${data.polishSeoTitle || ''} ${internalNote || ''}`, 4);
+          const matchedLive = StoreCatalog.findStrictMatches(`${data.polishSeoTitle || ''} ${internalNote || ''}`, 4);
           const matchBox = document.getElementById('visionLiveMatchesBox');
           const matchList = document.getElementById('visionLiveMatchesList');
           const matchCnt = document.getElementById('visionLiveMatchCount');
@@ -2789,23 +2839,88 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         }
       };
 
+      const STOPWORDS = new Set([
+        'do', 'na', 'ze', 'od', 'dla', 'po', 'za', 'pod', 'nad', 'bez', 'oraz', 'lub', 'jak', 'przy',
+        'zestaw', 'komplet', 'pack', 'pakiet', 'szt', 'sztuk', 'pln', 'netto', 'brutto', 'nowy', 'nowa',
+        'nowe', 'hit', 'bestseller', 'damski', 'damska', 'damskie', 'meski', 'meska', 'meskie',
+        'dzieciecy', 'dziecieca', 'dzieciece', 'unisex', 'mix', 'kolor', 'kolory', 'rozmiar', 'rozmiary',
+        'wolka', 'kosowska', 'hurtownia', 'hurt', 'the', 'and', 'for', 'with', 'set', 'pro', 'max', 'mini'
+      ]);
+
+      const tokenizeMeaningful = (text) => {
+        return norm(text)
+          .split(/[^a-z0-9]+/)
+          .filter(t => t.length >= 3 && !STOPWORDS.has(t) && !/^\d+$/.test(t));
+      };
+
+      const stemToken = (t) => (t.length >= 6 ? t.slice(0, 5) : t);
+
+      const scoreProduct = (p, tokens) => {
+        const skuNorm = norm(p.sku || '');
+        const nameWords = norm(p.name || '').split(/[^a-z0-9]+/).filter(Boolean);
+        const catWords = norm(p.category || '').split(/[^a-z0-9]+/).filter(Boolean);
+        let score = 0;
+        let nameMatches = 0;
+        let skuExact = false;
+
+        for (const t of tokens) {
+          if (skuNorm && (skuNorm === t || skuNorm.includes(t) && t.length >= 4)) {
+            score += 12;
+            skuExact = true;
+            nameMatches++;
+            continue;
+          }
+          const tStem = stemToken(t);
+          if (nameWords.includes(t)) {
+            score += 5;
+            nameMatches++;
+          } else if (t.length >= 5 && nameWords.some(w => w.startsWith(tStem) || t.startsWith(stemToken(w)) && w.length >= 5)) {
+            score += 3;
+            nameMatches++;
+          } else if (catWords.includes(t)) {
+            score += 1;
+          }
+        }
+        return { score, nameMatches, skuExact };
+      };
+
       const findMatches = (query, limit = 6, categoryFilter = 'ALL') => {
-        const tokens = norm(query).split(/[^a-z0-9]+/).filter(t => t.length >= 2);
-        let pool = categoryFilter !== 'ALL' ? products.filter(p => p.category === categoryFilter) : products;
-        if (tokens.length === 0) return pool.slice(0, limit);
+        const rawTokens = norm(query).split(/[^a-z0-9]+/).filter(t => t.length >= 2);
+        const pool = categoryFilter !== 'ALL' ? products.filter(p => p.category === categoryFilter) : products;
+        if (rawTokens.length === 0) return pool.slice(0, limit);
+
+        const tokens = rawTokens.filter(t => !STOPWORDS.has(t));
+        const effectiveTokens = tokens.length ? tokens : rawTokens;
 
         const scored = [];
         for (const p of pool) {
-          const hay = norm(`${p.sku || ''} ${p.name || ''} ${p.category || ''} ${p.variant || ''}`);
-          let s = 0;
-          for (const t of tokens) {
-            if (hay.includes(t)) s += (norm(p.sku || '').includes(t) ? 5 : 2);
+          const { score, nameMatches } = scoreProduct(p, effectiveTokens);
+          if (nameMatches > 0 || score >= 3) {
+            scored.push({ p, score, nameMatches });
           }
-          if (s > 0) scored.push({ p, s });
         }
-        scored.sort((a, b) => b.s - a.s);
+        scored.sort((a, b) => (b.nameMatches - a.nameMatches) || (b.score - a.score));
         return scored.slice(0, limit).map(x => x.p);
       };
+
+      const findStrictMatches = (query, limit = 4, categoryFilter = 'ALL') => {
+        const tokens = tokenizeMeaningful(query);
+        if (tokens.length === 0) return [];
+        const pool = categoryFilter !== 'ALL' ? products.filter(p => p.category === categoryFilter) : products;
+        const minRequired = tokens.length === 1 ? 1 : Math.max(2, Math.ceil(tokens.length * 0.55));
+
+        const scored = [];
+        for (const p of pool) {
+          const { score, nameMatches, skuExact } = scoreProduct(p, tokens);
+          if (skuExact || (nameMatches >= minRequired && (nameMatches / tokens.length) >= 0.55)) {
+            scored.push({ p, score, nameMatches });
+          }
+        }
+        scored.sort((a, b) => (b.nameMatches - a.nameMatches) || (b.score - a.score));
+        return scored.slice(0, limit).map(x => x.p);
+      };
+
+      const getById = (id) => products.find(p => p.id === id) || null;
 
       const renderPicker = () => {
         const q = document.getElementById('liveCatalogSearch')?.value.trim() || '';
@@ -2878,7 +2993,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         showToast(added > 0 ? `Đã nạp ${added} đơn hàng mới vào danh sách việc kho!` : 'Các đơn hàng mới đã có sẵn trong việc kho.', 'success');
       };
 
-      return { load, findMatches, renderPicker, pickForFb, importOrdersToTasks, getProducts: () => products };
+      return { load, findMatches, findStrictMatches, getById, tokenizeMeaningful, renderPicker, pickForFb, importOrdersToTasks, getProducts: () => products };
     })();
 
     /**
