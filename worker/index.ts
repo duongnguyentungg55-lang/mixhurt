@@ -590,10 +590,10 @@ app.get("/api/bootstrap", async (c) => {
     try {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
-        const res = new Response(cached.body, cached);
-        res.headers.set("Cache-Control", "public, max-age=60, s-maxage=300");
-        res.headers.set("X-Cache", "HIT");
-        return res;
+        const headers = new Headers(cached.headers);
+        headers.set("Cache-Control", "public, max-age=60, s-maxage=300");
+        headers.set("X-Cache", "HIT");
+        return new Response(cached.body, { status: cached.status, headers });
       }
     } catch {
       // Ignore cache API errors in local/test environments
@@ -771,7 +771,12 @@ app.get("/api/media/:id", async (c) => {
   if (edgeCache) {
     try {
       const cached = await edgeCache.match(cacheKey);
-      if (cached) return cached;
+      if (cached) {
+        return new Response(cached.body, {
+          status: cached.status,
+          headers: new Headers(cached.headers),
+        });
+      }
     } catch {
       // Ignore cache API errors in local/test environments
     }
@@ -793,26 +798,25 @@ app.get("/api/media/:id", async (c) => {
     bytes[i] = binStr.charCodeAt(i);
   }
 
-  const res = new Response(bytes, {
-    status: 200,
-    headers: {
-      "Content-Type": row.content_type,
-      "Content-Length": String(bytes.byteLength),
-      "Cache-Control": "public, max-age=31536000, immutable",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'",
-    },
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": row.content_type,
+    "Content-Length": String(bytes.byteLength),
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'",
+  };
 
   if (edgeCache) {
     try {
-      c.executionCtx.waitUntil(edgeCache.put(cacheKey, res.clone()));
+      c.executionCtx.waitUntil(
+        edgeCache.put(cacheKey, new Response(bytes, { status: 200, headers })),
+      );
     } catch {
       // Ignore cache API errors in local/test environments
     }
   }
 
-  return res;
+  return new Response(bytes, { status: 200, headers });
 });
 
 // Submit wholesale order (authoritative server-side price & discount calculation)
