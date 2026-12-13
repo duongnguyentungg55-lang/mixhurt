@@ -13,6 +13,9 @@
 /pimg/manifest.json
   Cache-Control: public, max-age=300
 
+/pimg/extra-products.json
+  Cache-Control: public, max-age=300
+
 /pimg/*
   Cache-Control: public, max-age=31536000, immutable
 

@@ -3285,27 +3285,38 @@ async function init() {
   renderBrandLogos();
   bindEvents();
 
-  try {
-    const [data, pimgManifest] = await Promise.all([
-      apiJson<{
-        products: Product[];
-        settings: StoreSettings;
-        authenticated: boolean;
-      }>("/api/bootstrap"),
-      fetch("/pimg/manifest.json")
-        .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
-        .catch((): Record<string, string> => ({})),
-    ]);
-    state.products = (data.products || []).map((p) => {
-      if ((!p.imageUrl || !p.imageUrl.trim()) && pimgManifest[p.id]) {
-        return { ...p, imageUrl: pimgManifest[p.id] };
-      }
-      return p;
-    });
-    state.settings = { ...state.settings, ...(data.settings || {}) };
-    state.isAdmin = Boolean(data.authenticated);
-  } catch (err) {
-    console.error("Bootstrap error:", err);
+  const [bootstrapRes, pimgManifest, extraProducts] = await Promise.all([
+    apiJson<{
+      products: Product[];
+      settings: StoreSettings;
+      authenticated: boolean;
+    }>("/api/bootstrap").catch((err) => {
+      console.error("Bootstrap error:", err);
+      return null;
+    }),
+    fetch("/pimg/manifest.json")
+      .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
+      .catch((): Record<string, string> => ({})),
+    fetch("/pimg/extra-products.json")
+      .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
+      .catch((): Product[] => []),
+  ]);
+
+  const dbProducts = (bootstrapRes?.products || []).map((p) => {
+    if ((!p.imageUrl || !p.imageUrl.trim()) && pimgManifest[p.id]) {
+      return { ...p, imageUrl: pimgManifest[p.id] };
+    }
+    return p;
+  });
+
+  const seenIds = new Set(dbProducts.map((p) => p.id));
+  const mergedExtras = (extraProducts || []).filter((p) => p && p.id && !seenIds.has(p.id));
+  state.products = [...mergedExtras, ...dbProducts];
+
+  if (bootstrapRes) {
+    state.settings = { ...state.settings, ...(bootstrapRes.settings || {}) };
+    state.isAdmin = Boolean(bootstrapRes.authenticated);
+  } else if (state.products.length === 0) {
     showToast("Nie udało się połączyć z bazą produktów.", "error");
   }
 
