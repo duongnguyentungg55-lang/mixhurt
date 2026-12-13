@@ -588,6 +588,12 @@ function getFilteredProducts(): Product[] {
         (state.imageSearch.scoreById[b.id]?.score || 0) -
         (state.imageSearch.scoreById[a.id]?.score || 0),
     );
+  } else {
+    list.sort((a, b) => {
+      const aStatic = (a.imageUrl || "").startsWith("/pimg/") ? 0 : 1;
+      const bStatic = (b.imageUrl || "").startsWith("/pimg/") ? 0 : 1;
+      return aStatic - bStatic;
+    });
   }
   return list;
 }
