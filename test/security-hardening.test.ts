@@ -177,4 +177,26 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
     );
     expect(delRes.status).toBe(200);
   });
+
+  it("enforces admin auth and CSRF protection on POST /api/admin/gemini", async () => {
+    const crossOrigin = await SELF.fetch("https://mixhurtwolka.shop/api/admin/gemini", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example",
+      },
+      body: JSON.stringify({ model: "gemini-3-flash-preview", payload: {} }),
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    const unauth = await SELF.fetch("https://mixhurtwolka.shop/api/admin/gemini", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://mixhurtwolka.shop",
+      },
+      body: JSON.stringify({ model: "gemini-3-flash-preview", payload: {} }),
+    });
+    expect(unauth.status).toBe(401);
+  });
 });

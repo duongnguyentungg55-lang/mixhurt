@@ -1,0 +1,2912 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Mix Hurt Wolka — Enterprise B2B AI Command Center v3.0</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('mhw_theme') || 'dark';
+        document.documentElement.classList.remove('dark', 'light');
+        document.documentElement.classList.add(t);
+      } catch (e) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            mhw: {
+              bg: 'var(--mhw-bg)',
+              surface: 'var(--mhw-surface)',
+              elevated: 'var(--mhw-elevated)',
+              border: 'var(--mhw-border)',
+              lime: 'var(--mhw-lime)',
+              limeHover: 'var(--mhw-lime-hover)',
+              limeDim: 'var(--mhw-lime-dim)',
+              text: 'var(--mhw-text)',
+              muted: 'var(--mhw-muted)',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --mhw-bg: #0F1115;
+      --mhw-surface: #161920;
+      --mhw-elevated: #1E222B;
+      --mhw-border: #2B303C;
+      --mhw-lime: #9CD400;
+      --mhw-lime-hover: #8BC000;
+      --mhw-lime-dim: rgba(156, 212, 0, 0.12);
+      --mhw-text: #F3F4F6;
+      --mhw-muted: #9CA3AF;
+      --mhw-glass: rgba(22, 25, 32, 0.94);
+    }
+    html.light {
+      --mhw-bg: #F1F5F9;
+      --mhw-surface: #FFFFFF;
+      --mhw-elevated: #E2E8F0;
+      --mhw-border: #CBD5E1;
+      --mhw-lime: #65A30D;
+      --mhw-lime-hover: #4D7C0F;
+      --mhw-lime-dim: rgba(101, 163, 13, 0.13);
+      --mhw-text: #0F172A;
+      --mhw-muted: #475569;
+      --mhw-glass: rgba(255, 255, 255, 0.94);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--mhw-bg); }
+    ::-webkit-scrollbar-thumb { background: var(--mhw-border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--mhw-lime); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .glass-panel { background: var(--mhw-glass); backdrop-filter: blur(12px); }
+    .tab-active { background: var(--mhw-lime); color: #0F1115; font-weight: 700; }
+    html.light .tab-active { color: #FFFFFF; }
+    .tab-inactive { color: var(--mhw-muted); }
+    .tab-inactive:hover { color: var(--mhw-text); background: var(--mhw-elevated); }
+
+    /* Light mode contrast refinements */
+    html.light .text-white { color: #0F172A; }
+    html.light .text-gray-200,
+    html.light .text-gray-300 { color: #334155; }
+    html.light .bg-mhw-lime,
+    html.light .bg-blue-600,
+    html.light .bg-emerald-600,
+    html.light .bg-rose-600,
+    html.light .bg-indigo-600,
+    html.light .bg-violet-600,
+    html.light .bg-amber-600 { color: #FFFFFF !important; }
+    html.light .bg-mhw-lime *,
+    html.light .bg-blue-600 *,
+    html.light .bg-emerald-600 *,
+    html.light .bg-rose-600 *,
+    html.light .bg-indigo-600 *,
+    html.light .bg-violet-600 *,
+    html.light .bg-amber-600 *,
+    html.light .bg-\[\#242526\] .text-white { color: #FFFFFF !important; }
+    html.light .shadow-xl { box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -6px rgba(15, 23, 42, 0.05); }
+
+    @media (max-width: 640px) {
+      input, select, textarea { font-size: 14px !important; }
+      button, [role="button"] { min-height: 38px; }
+    }
+    @keyframes pulseLime {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(156, 212, 0, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(156, 212, 0, 0); }
+    }
+    .live-dot { animation: pulseLime 2s infinite; }
+  </style>
+</head>
+<body class="bg-mhw-bg text-mhw-text font-sans antialiased selection:bg-mhw-lime selection:text-mhw-bg min-h-screen flex flex-col">
+
+  <!-- ADMIN AUTHENTICATION GATE (Backed by /api/admin/me & /api/admin/login) -->
+  <div id="adminAuthGate" class="fixed inset-0 z-[100] bg-mhw-bg/98 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-mhw-surface border border-mhw-border rounded-2xl p-6 shadow-2xl space-y-5">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-mhw-lime text-mhw-bg font-extrabold text-lg flex items-center justify-center shadow-lg shadow-mhw-lime/20">
+          MHW
+        </div>
+        <div>
+          <h1 class="font-extrabold text-lg text-white">MIX HURT WOLKA</h1>
+          <p class="text-xs text-mhw-muted">Enterprise B2B AI Command Center • Khu vực Admin</p>
+        </div>
+      </div>
+
+      <div id="adminAuthChecking" class="py-6 text-center text-xs font-mono text-mhw-lime">
+        ⏳ Đang xác thực phiên đăng nhập Admin...
+      </div>
+
+      <form id="adminGateForm" onsubmit="AdminAuth.login(event)" class="hidden space-y-3.5">
+        <p class="text-xs text-mhw-muted leading-relaxed">
+          Đăng nhập bằng tài khoản <strong class="text-white">Admin mixhurtwolka.shop</strong> để truy cập dữ liệu sản phẩm thật, đơn hàng D1 và công cụ AI.
+        </p>
+        <div>
+          <label class="block text-[11px] font-semibold text-mhw-muted mb-1">Tài khoản Admin</label>
+          <input id="ccAdminUser" type="text" value="admin" required autocomplete="username" class="w-full bg-mhw-bg border border-mhw-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-mhw-lime" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-mhw-muted mb-1">Mật khẩu Admin</label>
+          <input id="ccAdminPass" type="password" required autocomplete="current-password" placeholder="Nhập mật khẩu quản trị..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-mhw-lime" />
+        </div>
+        <div id="ccAdminErr" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2"></div>
+        <button id="btnCcAdminLogin" type="submit" class="w-full py-2.5 rounded-xl bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-xs uppercase tracking-wider transition">
+          Đăng Nhập Command Center
+        </button>
+        <div class="text-center pt-1">
+          <a href="/" class="text-xs text-mhw-muted hover:text-mhw-lime transition">← Quay lại trang bán hàng mixhurtwolka.shop</a>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- TOP COMMAND BAR -->
+  <header class="sticky top-0 z-40 border-b border-mhw-border glass-panel px-3 sm:px-4 lg:px-6 py-2.5 lg:py-3">
+    <div class="max-w-[1640px] mx-auto flex flex-wrap items-center justify-between gap-2.5 lg:gap-3">
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <div class="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-mhw-lime flex items-center justify-center text-mhw-bg font-extrabold text-base sm:text-lg shadow-lg shadow-mhw-lime/20">
+          MHW
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <h1 class="font-extrabold text-sm sm:text-base lg:text-lg tracking-tight text-white truncate">MIX HURT WOLKA</h1>
+            <span class="px-1.5 sm:px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider rounded bg-mhw-limeDim text-mhw-lime border border-mhw-lime/30 shrink-0">
+              Enterprise v3.0
+            </span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-mhw-muted flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span class="hidden sm:inline">Wólka Kosowska • +48 880 659 992</span>
+            <span class="inline-flex items-center gap-1 text-mhw-lime">
+              <span class="w-2 h-2 rounded-full bg-mhw-lime live-dot"></span>
+              <span id="activeModelBadge" class="font-mono text-[10px] sm:text-[11px]">gemini-3-flash-preview</span>
+            </span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Global Actions & Status (Ordered before nav on mobile for clean 2-row layout) -->
+      <div class="flex items-center gap-1.5 sm:gap-2 lg:order-3">
+        <a href="/" target="_blank" rel="noopener" class="px-2.5 py-2 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-xs font-semibold text-mhw-lime flex items-center gap-1.5 transition" title="Mở trang bán hàng mixhurtwolka.shop">
+          <i data-lucide="store" class="w-3.5 h-3.5"></i>
+          <span class="hidden xl:inline">Web Shop</span>
+        </a>
+        <button onclick="AdminAuth.logout()" class="px-2.5 py-2 rounded-lg bg-mhw-elevated hover:bg-rose-600/80 border border-mhw-border text-xs font-semibold text-mhw-muted hover:text-white transition" title="Đăng xuất Admin">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+        </button>
+        <button onclick="ThemeManager.toggle()" id="btnThemeToggle" class="p-2 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-mhw-muted hover:text-white transition" title="Chuyển chế độ Sáng / Tối (Light/Dark)">
+          <i id="themeIconSun" data-lucide="sun" class="w-4 h-4 hidden"></i>
+          <i id="themeIconMoon" data-lucide="moon" class="w-4 h-4"></i>
+        </button>
+        <button onclick="UI.openModal('apiModal')" id="btnApiStatus" class="px-2.5 sm:px-3 py-2 rounded-lg text-xs font-medium bg-mhw-elevated hover:bg-mhw-border border border-mhw-border flex items-center gap-1.5 sm:gap-2 transition">
+          <span id="geminiStatusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="hidden sm:inline">Cấu hình API</span>
+          <span class="sm:hidden">API</span>
+        </button>
+        <button onclick="UI.openModal('logsModal')" class="p-2 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-mhw-muted hover:text-white transition" title="Nhật ký hệ thống (Logs)">
+          <i data-lucide="terminal" class="w-4 h-4"></i>
+        </button>
+        <button onclick="DataIO.exportJSON()" class="hidden sm:inline-flex p-2 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-mhw-muted hover:text-white transition" title="Sao lưu dữ liệu JSON">
+          <i data-lucide="download" class="w-4 h-4"></i>
+        </button>
+        <label class="hidden sm:inline-flex p-2 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-mhw-muted hover:text-white transition cursor-pointer" title="Khôi phục dữ liệu JSON">
+          <i data-lucide="upload" class="w-4 h-4"></i>
+          <input type="file" accept=".json" class="hidden" onchange="DataIO.importJSON(event)" />
+        </label>
+      </div>
+
+      <!-- Navigation Tabs (Swipeable single row on mobile) -->
+      <nav class="w-full lg:w-auto lg:order-2 flex items-center gap-1 bg-mhw-bg p-1 rounded-xl border border-mhw-border overflow-x-auto no-scrollbar flex-nowrap">
+        <button onclick="UI.switchTab('workspace')" id="tab-workspace" class="tab-active px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+          <span>Kho & Fanpage FB</span>
+        </button>
+        <button onclick="UI.switchTab('trends')" id="tab-trends" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+          <i data-lucide="trending-up" class="w-4 h-4"></i>
+          <span>AI Săn Trend PL</span>
+        </button>
+        <button onclick="UI.switchTab('vision')" id="tab-vision" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+          <i data-lucide="scan-search" class="w-4 h-4"></i>
+          <span>AI Đọc Ảnh & Web</span>
+        </button>
+        <button onclick="UI.switchTab('autopilot')" id="tab-autopilot" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+          <i data-lucide="bot" class="w-4 h-4"></i>
+          <span>Tự Động Hóa 06:00 & 12:00</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT AREA -->
+  <main class="flex-1 max-w-[1640px] w-full mx-auto p-4 lg:p-6">
+
+    <!-- LIVE MIXHURTWOLKA.SHOP TELEMETRY STRIP -->
+    <div id="liveStoreBar" class="mb-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-mhw-surface border border-mhw-border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-mono uppercase text-mhw-muted">Sản phẩm live trên Web</div>
+          <div id="kpiLiveProducts" class="text-base sm:text-lg font-extrabold text-white font-mono">—</div>
+        </div>
+        <span class="px-2 py-0.5 rounded bg-mhw-limeDim text-mhw-lime text-[10px] font-mono font-bold">HD WebP</span>
+      </div>
+      <div class="bg-mhw-surface border border-mhw-border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-mono uppercase text-mhw-muted">Danh mục hoạt động</div>
+          <div id="kpiLiveCategories" class="text-base sm:text-lg font-extrabold text-white font-mono">—</div>
+        </div>
+        <span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 text-[10px] font-mono font-bold">LIVE</span>
+      </div>
+      <div class="bg-mhw-surface border border-mhw-border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-mono uppercase text-mhw-muted">Đơn hàng D1 (Mới / Tổng)</div>
+          <div id="kpiLiveOrders" class="text-base sm:text-lg font-extrabold text-mhw-lime font-mono">—</div>
+        </div>
+        <button type="button" onclick="StoreCatalog.importOrdersToTasks()" class="px-2 py-1 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-[10px] font-bold text-white transition" title="Chuyển đơn hàng mới sang danh sách việc kho">
+          + Việc kho
+        </button>
+      </div>
+      <div class="bg-mhw-surface border border-mhw-border rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[10px] font-mono uppercase text-mhw-muted">Đồng bộ dữ liệu thực</div>
+          <div id="kpiSyncStatus" class="text-xs font-semibold text-emerald-400 truncate">Đang kết nối mixhurtwolka.shop...</div>
+        </div>
+        <button type="button" onclick="StoreCatalog.load(true)" class="p-1.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-mhw-lime transition" title="Đồng bộ lại từ web">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+
+
+    <!-- ==================== TAB 1: KHO & FANPAGE FB ==================== -->
+    <section id="view-workspace" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- Left Column: Warehouse & Page Task Manager (4 cols) -->
+      <div class="lg:col-span-4 flex flex-col gap-4">
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 lg:p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="font-bold text-base text-white flex items-center gap-2">
+                <i data-lucide="check-square" class="w-4 h-4 text-mhw-lime"></i>
+                Quản Lý Công Việc Kho & Page
+              </h2>
+              <p class="text-xs text-mhw-muted mt-0.5">Nhặt hàng Wólka, đóng kiện DPD/InPost & lịch đăng</p>
+            </div>
+            <span id="taskCounterBadge" class="px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-mhw-limeDim text-mhw-lime">
+              0/0
+            </span>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="w-full h-2 bg-mhw-bg rounded-full overflow-hidden mb-4 border border-mhw-border">
+            <div id="taskProgressBar" class="h-full bg-mhw-lime transition-all duration-300" style="width: 0%"></div>
+          </div>
+
+          <!-- Add Task Form -->
+          <form onsubmit="TaskManager.addTask(event)" class="bg-mhw-bg p-3 rounded-xl border border-mhw-border mb-4 space-y-2.5">
+            <input id="taskTitle" type="text" required placeholder="VD: Đóng 10 thùng gia dụng AGD gửi DPD / Đăng bài trưa..." class="w-full bg-mhw-surface border border-mhw-border rounded-lg px-3 py-2 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime" />
+            <div class="grid grid-cols-3 gap-1.5">
+              <select id="taskCategory" class="bg-mhw-surface border border-mhw-border rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none focus:border-mhw-lime">
+                <option value="Nhặt hàng Wólka">Nhặt hàng Wólka</option>
+                <option value="Đăng bài FB">Đăng bài FB</option>
+                <option value="Đóng gói DPD/InPost">Đóng gói DPD</option>
+                <option value="Cập nhật Web Shop">Cập nhật Web</option>
+                <option value="Báo giá WhatsApp">Báo giá Sỉ</option>
+              </select>
+              <select id="taskPriority" class="bg-mhw-surface border border-mhw-border rounded-lg px-2 py-1.5 text-[11px] text-white focus:outline-none focus:border-mhw-lime">
+                <option value="high">Ưu tiên: Cao</option>
+                <option value="medium" selected>Ưu tiên: Vừa</option>
+                <option value="low">Ưu tiên: Thấp</option>
+              </select>
+              <input id="taskDue" type="datetime-local" class="bg-mhw-surface border border-mhw-border rounded-lg px-1.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-mhw-lime" />
+            </div>
+            <button type="submit" class="w-full py-2 rounded-lg bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-1.5">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              Thêm Công Việc
+            </button>
+          </form>
+
+          <!-- Filter Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex gap-1 text-xs">
+              <button onclick="TaskManager.setFilter('all')" data-filter="all" class="task-filter-btn px-2 py-1 rounded-md bg-mhw-elevated text-white font-medium">Tất cả</button>
+              <button onclick="TaskManager.setFilter('pending')" data-filter="pending" class="task-filter-btn px-2 py-1 rounded-md text-mhw-muted hover:text-white">Đang làm</button>
+              <button onclick="TaskManager.setFilter('done')" data-filter="done" class="task-filter-btn px-2 py-1 rounded-md text-mhw-muted hover:text-white">Đã xong</button>
+            </div>
+            <select id="taskCategoryFilter" onchange="TaskManager.render()" class="bg-mhw-bg border border-mhw-border rounded-md px-2 py-1 text-[11px] text-mhw-muted focus:outline-none">
+              <option value="ALL">Mọi danh mục</option>
+              <option value="Nhặt hàng Wólka">Nhặt hàng Wólka</option>
+              <option value="Đăng bài FB">Đăng bài FB</option>
+              <option value="Đóng gói DPD/InPost">Đóng gói DPD</option>
+              <option value="Cập nhật Web Shop">Cập nhật Web</option>
+              <option value="Báo giá WhatsApp">Báo giá Sỉ</option>
+            </select>
+          </div>
+
+          <!-- Task List -->
+          <div id="taskList" class="space-y-2 max-h-[540px] overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <!-- Right Column: Facebook B2B Composer & Group Cross-Share (8 cols) -->
+      <div class="lg:col-span-8 flex flex-col gap-4">
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 lg:p-5 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="font-bold text-base text-white flex items-center gap-2">
+                <i data-lucide="share-2" class="w-4 h-4 text-mhw-lime"></i>
+                Trình Soạn & Đăng Bài Fanpage Hurtownia MixHurt Wólka
+              </h2>
+              <p class="text-xs text-mhw-muted mt-0.5">100% Język Polski B2B • Ẩn giá công khai • Hotline +48 880 659 992 & CTA Messenger/WhatsApp</p>
+            </div>
+            <a href="https://www.facebook.com/mixhurtwolka" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[#1877F2]/15 hover:bg-[#1877F2]/25 text-[#4599FF] border border-[#1877F2]/30 text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+              fb.com/mixhurtwolka
+            </a>
+          </div>
+
+          <!-- Quick B2B Polish Templates -->
+          <div class="mb-4">
+            <label class="block text-[11px] font-mono uppercase tracking-wider text-mhw-muted mb-1.5">
+              Mẫu bài sỉ tiếng Ba Lan chuẩn B2B (Nhấp để nạp):
+            </label>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button type="button" onclick="FBComposer.applyTemplate('official_intro')" class="p-2 rounded-lg bg-mhw-bg hover:bg-mhw-elevated border border-mhw-border text-left transition group">
+                <div class="text-xs font-bold text-mhw-lime group-hover:underline">Profil Hurtowni</div>
+                <div class="text-[11px] text-mhw-muted truncate">Giới thiệu kho tổng hợp</div>
+              </button>
+              <button type="button" onclick="FBComposer.applyTemplate('new_arrival')" class="p-2 rounded-lg bg-mhw-bg hover:bg-mhw-elevated border border-mhw-border text-left transition group">
+                <div class="text-xs font-bold text-mhw-lime group-hover:underline">Nowa Dostawa AGD</div>
+                <div class="text-[11px] text-mhw-muted truncate">Hàng gia dụng & quà tặng</div>
+              </button>
+              <button type="button" onclick="FBComposer.applyTemplate('toys_seasonal')" class="p-2 rounded-lg bg-mhw-bg hover:bg-mhw-elevated border border-mhw-border text-left transition group">
+                <div class="text-xs font-bold text-mhw-lime group-hover:underline">Zabawki & Prezenty</div>
+                <div class="text-[11px] text-mhw-muted truncate">Đồ chơi & bộ quà tặng</div>
+              </button>
+              <button type="button" onclick="FBComposer.applyTemplate('clearance')" class="p-2 rounded-lg bg-mhw-bg hover:bg-mhw-elevated border border-mhw-border text-left transition group">
+                <div class="text-xs font-bold text-mhw-lime group-hover:underline">Kartony & Palety</div>
+                <div class="text-[11px] text-mhw-muted truncate">Xả lô nguyên thùng/pallet</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- LIVE WAREHOUSE PRODUCT PICKER (mixhurtwolka.shop) -->
+          <div class="bg-mhw-bg p-3 rounded-xl border border-mhw-lime/30 mb-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-bold text-mhw-lime flex items-center gap-1.5">
+                <i data-lucide="database" class="w-3.5 h-3.5"></i>
+                Chọn sản phẩm thật từ kho mixhurtwolka.shop (Tự lấy ảnh HD &amp; thông số cho bài FB)
+              </span>
+              <span id="pickerCatalogBadge" class="text-[10px] font-mono text-mhw-muted">Đang tải kho...</span>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="liveCatalogSearch" type="text" oninput="StoreCatalog.renderPicker()" placeholder="Tìm theo tên, SKU (Admin) hoặc danh mục: botki, rękawiczki, piżama, torebki, HW-..." class="flex-1 bg-mhw-surface border border-mhw-border rounded-lg px-3 py-2 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime" />
+              <select id="liveCatalogCatFilter" onchange="StoreCatalog.renderPicker()" class="bg-mhw-surface border border-mhw-border rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-mhw-lime">
+                <option value="ALL">Tất cả danh mục</option>
+              </select>
+            </div>
+            <div id="liveCatalogPickerResults" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pt-1"></div>
+          </div>
+
+          <!-- AI Prompt Bar for Polish B2B Caption -->
+          <div class="bg-mhw-bg p-3 rounded-xl border border-mhw-border mb-4">
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="fbAiTopic" type="text" placeholder="Nhập tên hàng (VD: Máy xay sinh tố cầm tay mini, 20 cái/thùng, sẵn kho mixhurtwolka.shop)..." class="flex-1 bg-mhw-surface border border-mhw-border rounded-lg px-3 py-2 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime" />
+              <button type="button" id="btnGenFbAi" onclick="FBComposer.generateWithAI()" class="px-4 py-2 rounded-lg bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-bold text-xs flex items-center justify-center gap-1.5 transition shrink-0">
+                <i data-lucide="sparkles" class="w-4 h-4"></i>
+                <span>AI Viết Bài Tiếng Ba Lan</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <!-- Editor Side (7 cols) -->
+            <div class="xl:col-span-7 space-y-3">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-xs font-medium text-mhw-muted">Nội dung bài đăng (100% Język Polski):</span>
+                  <span id="fbCharCount" class="text-[11px] font-mono text-mhw-muted">0 ký tự</span>
+                </div>
+                <textarea id="fbPostText" rows="10" oninput="FBComposer.updatePreview()" placeholder="Treść posta po polsku pojawi się tutaj..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-mhw-lime"></textarea>
+              </div>
+
+              <!-- Quick Snippets -->
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="FBComposer.insertSnippet('\n💬 Napisz do nas na Messengerze lub WhatsApp — zapytaj o cenę hurtową!\n📞 Telefon: +48 880 659 992')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-mhw-lime border border-mhw-border">
+                  + CTA & SĐT +48 880 659 992
+                </button>
+                <button type="button" onclick="FBComposer.insertSnippet('\n📦 Sprzedaż hurtowa – całe kartony oraz palety.')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-gray-300 border border-mhw-border">
+                  + Kartony & Palety
+                </button>
+                <button type="button" onclick="FBComposer.insertSnippet('\n🚚 Wysyłka w 24h na terenie Polski i UE (DPD, InPost, COD).')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-gray-300 border border-mhw-border">
+                  + Ship 24h PL & UE
+                </button>
+                <button type="button" onclick="FBComposer.insertSnippet('\n🌐 Katalog online: https://mixhurtwolka.shop\n#WólkaKosowska #MixHurtWolka #HurtowniaWielobranżowa #SprzedażHurtowa')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-gray-300 border border-mhw-border">
+                  + Web & Hashtags
+                </button>
+              </div>
+
+              <!-- Image Uploader (up to 4 images) -->
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-xs font-medium text-mhw-muted">Hình ảnh sản phẩm (Tối đa 8 ảnh, tự động nén):</span>
+                  <button type="button" onclick="FBComposer.clearImages()" class="text-[11px] text-rose-400 hover:underline">Xóa ảnh</button>
+                </div>
+                <label class="flex items-center justify-center gap-2 p-2.5 border border-dashed border-mhw-border hover:border-mhw-lime rounded-xl bg-mhw-bg cursor-pointer transition">
+                  <i data-lucide="image-plus" class="w-4 h-4 text-mhw-lime"></i>
+                  <span class="text-xs text-mhw-muted">Chọn ảnh hàng hóa (PNG/JPG/WebP)</span>
+                  <input type="file" accept="image/*" multiple class="hidden" onchange="FBComposer.handleImageUpload(event)" />
+                </label>
+                <div id="fbThumbnails" class="grid grid-cols-4 gap-2 mt-2"></div>
+              </div>
+
+              <!-- Publish Buttons -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+                <button type="button" id="btnPublishGraph" onclick="FBComposer.publishDirect()" class="py-2.5 px-4 rounded-xl bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-mhw-lime/15">
+                  <i data-lucide="send" class="w-4 h-4"></i>
+                  <span>Đăng Thẳng Lên Page API</span>
+                </button>
+                <button type="button" onclick="FBComposer.copyAndOpenPage()" class="py-2.5 px-4 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition">
+                  <i data-lucide="copy" class="w-4 h-4"></i>
+                  <span>Copy & Mở Page Thủ Công</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Facebook Preview Side (5 cols) -->
+            <div class="xl:col-span-5 space-y-3">
+              <div>
+                <div class="text-[11px] font-mono uppercase tracking-wider text-mhw-muted mb-1.5">
+                  Xem trước hiển thị Facebook B2B:
+                </div>
+                <div class="bg-[#242526] border border-[#3E4042] rounded-xl overflow-hidden text-[#E4E6EB] shadow-lg">
+                  <div class="p-3 flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-full bg-mhw-lime text-mhw-bg font-extrabold text-xs flex items-center justify-center shrink-0">
+                      MHW
+                    </div>
+                    <div class="min-w-0">
+                      <div class="font-bold text-xs text-white flex items-center gap-1">
+                        <span>Hurtownia MixHurt Wólka</span>
+                        <span class="w-3.5 h-3.5 rounded-full bg-[#1877F2] text-white inline-flex items-center justify-center text-[9px]">✓</span>
+                      </div>
+                      <div class="text-[11px] text-[#B0B3B8] flex items-center gap-1">
+                        <span>Wólka Kosowska • Teraz</span>
+                        <span>• 🌐</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="fbPreviewBody" class="px-3 pb-2.5 text-xs whitespace-pre-line leading-relaxed text-[#E4E6EB] min-h-[90px]"></div>
+                  <div id="fbPreviewImages" class="bg-[#18191A] border-y border-[#3E4042] hidden"></div>
+                  <div class="bg-[#3A3B3C] px-3 py-2 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-[10px] uppercase text-[#B0B3B8] truncate">MIXHURTWOLKA.SHOP</div>
+                      <div class="text-xs font-bold text-white truncate">Hurtownia Wólka Kosowska B2B</div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded bg-[#4E4F50] text-[11px] font-semibold text-white shrink-0">
+                      Wyślij wiadomość
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Cross-Share to 6 B2B Groups -->
+              <div class="bg-mhw-bg border border-mhw-border rounded-xl p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-bold uppercase text-mhw-lime flex items-center gap-1.5">
+                    <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                    Chia sẻ nhanh sang 6 Nhóm B2B
+                  </span>
+                  <button onclick="GroupSharer.resetToday()" class="text-[10px] text-mhw-muted hover:text-white">Reset</button>
+                </div>
+                <p class="text-[11px] text-mhw-muted mb-2">Bấm vào từng nhóm để tự động copy bài và mở tab nhóm:</p>
+                <div id="groupLinksGrid" class="grid grid-cols-2 gap-1.5"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: AI SĂN TREND PL/EU ==================== -->
+    <section id="view-trends" class="hidden space-y-6">
+      <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-5 shadow-xl">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-mhw-border">
+          <div>
+            <h2 class="font-bold text-lg text-white flex items-center gap-2">
+              <i data-lucide="radar" class="w-5 h-5 text-mhw-lime"></i>
+              AI Săn Sản Phẩm Lên Xu Hướng Toàn Thị Trường Ba Lan
+            </h2>
+            <p class="text-xs text-mhw-muted mt-1">
+              Luồng dữ liệu chuẩn: <strong>Google Trends PL / Allegro / Empik / Ceneo</strong> + <strong>Bảng Tin &amp; Group FB Sỉ</strong> &rarr; Ưu tiên kho <strong>mixhurtwolka.shop</strong> &rarr; Dự phòng <strong>wolka-centrum.eu</strong>. Xuất bài 100% tiếng Ba Lan (ẩn giá công khai).
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="trendSourceStream" class="bg-mhw-bg border border-mhw-border rounded-xl px-3 py-2.5 text-xs font-medium text-mhw-lime focus:outline-none focus:border-mhw-lime">
+              <option value="all">Luồng: Tất cả (Trends PL + Bảng Tin &amp; Group FB)</option>
+              <option value="fb_groups">Luồng: Bảng Tin &amp; Group FB Sỉ (Wólka / Hurt PL)</option>
+              <option value="market_pl">Luồng: Google Trends PL / Allegro / Empik / Ceneo</option>
+            </select>
+            <select id="trendCategory" class="bg-mhw-bg border border-mhw-border rounded-xl px-3.5 py-2.5 text-xs font-medium text-white focus:outline-none focus:border-mhw-lime">
+              <option value="AGD, wyposażenie domu i gadżety kuchenne (Gia dụng & Tiện ích nhà cửa)">Gia dụng AGD & Nhà cửa</option>
+              <option value="Zabawki, modele autek i zestawy prezentowe (Đồ chơi & Quà tặng)">Đồ chơi & Bộ quà tặng</option>
+              <option value="Artykuły dekoracyjne, oświetlenie LED i prezenty sezonowe (Đồ trang trí & Đèn LED)">Đồ trang trí & Đèn decor</option>
+              <option value="Odzież, skarpety i akcesoria sezonowe (Quần áo, tất & phụ kiện)">Quần áo, tất & phụ kiện</option>
+            </select>
+            <input id="trendKeyword" type="text" placeholder="Từ khóa bổ sung (VD: blender przenośny, kubek termiczny...)" class="bg-mhw-bg border border-mhw-border rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime w-full sm:w-64" />
+            <button id="btnRunTrend" onclick="TrendHunter.scan()" class="px-5 py-2.5 rounded-xl bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-xs uppercase tracking-wider flex items-center gap-2 transition shadow-lg shadow-mhw-lime/15">
+              <i data-lucide="search" class="w-4 h-4"></i>
+              <span>Quét Xu Hướng Ba Lan</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Facebook News Feed & Group FB Data Stream Panel -->
+        <div class="mt-4 bg-mhw-bg border border-mhw-border rounded-xl p-3.5 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded bg-[#1877F2]/15 text-[#4599FF] border border-[#1877F2]/30 text-[10px] font-mono font-bold uppercase">FB Stream</span>
+              <span class="text-xs font-semibold text-white">Luồng Dữ Liệu Bảng Tin &amp; Group FB (tùy chọn dán nội dung để AI phân tích)</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <a href="https://www.facebook.com/" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-mhw-surface hover:bg-mhw-elevated border border-mhw-border text-[11px] text-[#4599FF] font-medium transition">
+                Mở Bảng Tin FB ↗
+              </a>
+              <button type="button" onclick="TrendHunter.fetchPageFeed()" class="px-2.5 py-1 rounded-lg bg-mhw-surface hover:bg-mhw-elevated border border-mhw-border text-[11px] text-mhw-lime font-medium transition">
+                Lấy bài Fanpage Feed (API)
+              </button>
+              <button type="button" onclick="TrendHunter.toggleFbStream()" class="px-2.5 py-1 rounded-lg bg-mhw-elevated hover:bg-mhw-border text-[11px] text-mhw-muted hover:text-white transition">
+                Ẩn/Hiện
+              </button>
+            </div>
+          </div>
+          <div id="fbStreamBody" class="space-y-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span class="text-mhw-muted">Mở nhanh 6 Group Sỉ:</span>
+              <a href="https://www.facebook.com/groups/990734925293253" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-mhw-surface border border-mhw-border text-gray-300 hover:border-mhw-lime">Wólka B2B ↗</a>
+              <a href="https://www.facebook.com/groups/1562297925185450" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-mhw-surface border border-mhw-border text-gray-300 hover:border-mhw-lime">Hurt PL ↗</a>
+              <a href="https://www.facebook.com/groups/1085527646439751" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-mhw-surface border border-mhw-border text-gray-300 hover:border-mhw-lime">Agd/Zabawki ↗</a>
+              <a href="https://www.facebook.com/groups/2798493750491367" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-mhw-surface border border-mhw-border text-gray-300 hover:border-mhw-lime">Handel B2B ↗</a>
+              <a href="https://www.facebook.com/groups/1839599866332014" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-mhw-surface border border-mhw-border text-gray-300 hover:border-mhw-lime">Sklepy PL ↗</a>
+              <a href="https://www.facebook.com/groups/659133361663892" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-mhw-surface border border-mhw-border text-gray-300 hover:border-mhw-lime">Hurtownia ↗</a>
+            </div>
+            <textarea id="trendFbFeedInput" rows="2" placeholder="Dán các bài đăng hot, nhu cầu hỏi mua sỉ ('Szukam...', 'Kto ma na stanie...') từ Bảng Tin hoặc Group FB tại đây để AI bắt đúng trend & đối chiếu kho Wólka..." class="w-full bg-mhw-surface border border-mhw-border rounded-lg p-2.5 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime"></textarea>
+          </div>
+        </div>
+
+        <!-- Trend Results Grid -->
+        <div id="trendResults" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 pt-5">
+          <div class="col-span-full text-center py-12 text-mhw-muted">
+            <i data-lucide="sparkles" class="w-10 h-10 mx-auto mb-3 text-mhw-lime/50"></i>
+            <p class="text-sm font-medium text-white">Chọn ngành hàng và nhấn "Quét Xu Hướng Ba Lan"</p>
+            <p class="text-xs mt-1">AI sẽ quét sức mua trên Google Trends PL, Allegro, Ceneo, đối chiếu nguồn hàng tại mixhurtwolka.shop (hoặc wolka-centrum.eu) và soạn sẵn bài B2B.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: AI ĐỌC ẢNH & ĐỐI CHIẾU WEB ==================== -->
+    <section id="view-vision" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Input Panel (5 cols) -->
+        <div class="lg:col-span-5 bg-mhw-surface border border-mhw-border rounded-2xl p-5 shadow-xl space-y-4">
+          <div>
+            <h2 class="font-bold text-base text-white flex items-center gap-2">
+              <i data-lucide="camera" class="w-4 h-4 text-mhw-lime"></i>
+              AI Nhận Diện Ảnh Hàng & Đối Chiếu Giá Web
+            </h2>
+            <p class="text-xs text-mhw-muted mt-1">
+              Tải ảnh thực tế tại kho Wólka (tự động bỏ qua watermark quầy ngoài) và nhập link đối chiếu từ <strong>mixhurtwolka.shop</strong> hoặc <strong>wolka-centrum.eu</strong>.
+            </p>
+          </div>
+
+          <!-- Upload Zone -->
+          <div>
+            <label class="block text-xs font-semibold text-white mb-1.5">1. Ảnh sản phẩm thực tế (Tối đa 4 ảnh):</label>
+            <label class="flex flex-col items-center justify-center p-6 border-2 border-dashed border-mhw-border hover:border-mhw-lime rounded-xl bg-mhw-bg cursor-pointer transition text-center">
+              <i data-lucide="upload-cloud" class="w-8 h-8 text-mhw-lime mb-2"></i>
+              <span class="text-xs font-semibold text-white">Chọn ảnh từ máy tính hoặc điện thoại</span>
+              <span class="text-[11px] text-mhw-muted mt-1">Tự động nén chuẩn JPEG giữ nét chi tiết tem nhãn</span>
+              <input type="file" accept="image/*" multiple class="hidden" onchange="VisionAnalyzer.handleFiles(event)" />
+            </label>
+            <div id="visionPreviewGrid" class="grid grid-cols-4 gap-2 mt-2.5"></div>
+          </div>
+
+          <!-- Reference URL & Notes -->
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-white mb-1">2. Link đối chiếu sản phẩm (mixhurtwolka.shop / wolka-centrum.eu):</label>
+              <input id="visionRefUrl" type="url" placeholder="https://mixhurtwolka.shop/... hoặc https://wolka-centrum.eu/..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl px-3 py-2 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-white mb-1">3. Ghi chú nhập kho nội bộ (Giá nhập / số lượng thùng):</label>
+              <input id="visionInternalNote" type="text" placeholder="VD: Giá nhập 18 PLN netto/cái, 1 thùng 24 cái..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl px-3 py-2 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime" />
+            </div>
+          </div>
+
+          <button id="btnAnalyzeVision" onclick="VisionAnalyzer.analyze()" class="w-full py-3 rounded-xl bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-mhw-lime/15">
+            <i data-lucide="cpu" class="w-4 h-4"></i>
+            <span>Phân Tích Ảnh, Đối Chiếu Giá & Viết Mô Tả PL</span>
+          </button>
+        </div>
+
+        <!-- Output Panel (7 cols) -->
+        <div class="lg:col-span-7 bg-mhw-surface border border-mhw-border rounded-2xl p-5 shadow-xl">
+          <div id="visionEmptyState" class="h-full flex flex-col items-center justify-center py-16 text-center text-mhw-muted">
+            <i data-lucide="file-spreadsheet" class="w-12 h-12 text-mhw-lime/40 mb-3"></i>
+            <p class="text-sm font-semibold text-white">Chưa có dữ liệu phân tích</p>
+            <p class="text-xs max-w-md mt-1">
+              Tải ảnh hoặc dán link sản phẩm bên trái. Hệ thống sẽ trả về bảng phân tích giá nội bộ (Netto/Brutto VAT 23%) và mô tả chuẩn SEO 100% tiếng Ba Lan (không lộ giá) cho website & Facebook.
+            </p>
+          </div>
+
+          <div id="visionOutputContainer" class="hidden space-y-4">
+            <div class="bg-mhw-bg border border-amber-500/30 rounded-xl p-4">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-mono font-bold uppercase text-amber-400 flex items-center gap-1.5">
+                  <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                  Dữ Liệu Đối Chiếu Giá Nội Bộ Chủ Kho (Không Xuất Ra Bài Đăng)
+                </span>
+                <span id="visPackagingBadge" class="px-2 py-0.5 rounded bg-mhw-elevated text-[11px] font-mono text-mhw-lime"></span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div class="bg-mhw-surface p-2.5 rounded-lg border border-mhw-border">
+                  <div class="text-mhw-muted text-[11px]">Giá sỉ đề xuất (Netto / Brutto 23%)</div>
+                  <div id="visWholesalePrice" class="font-mono font-bold text-white mt-0.5">—</div>
+                </div>
+                <div class="bg-mhw-surface p-2.5 rounded-lg border border-mhw-border">
+                  <div class="text-mhw-muted text-[11px]">Giá thị trường PL (Allegro / Web)</div>
+                  <div id="visMarketPrice" class="font-mono font-bold text-mhw-lime mt-0.5">—</div>
+                </div>
+                <div class="bg-mhw-surface p-2.5 rounded-lg border border-mhw-border">
+                  <div class="text-mhw-muted text-[11px]">Đánh giá biên lợi nhuận & sức mua</div>
+                  <div id="visMarginNote" class="font-semibold text-emerald-400 mt-0.5">—</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- REAL LIVE CATALOG CROSS-MATCH -->
+            <div id="visionLiveMatchesBox" class="hidden bg-mhw-bg border border-emerald-500/35 rounded-xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-mono font-bold uppercase text-emerald-400 flex items-center gap-1.5">
+                  <i data-lucide="package-check" class="w-3.5 h-3.5"></i>
+                  Đối Chiếu Sản Phẩm Có Sẵn Trên mixhurtwolka.shop
+                </span>
+                <span id="visionLiveMatchCount" class="text-[10px] font-mono text-mhw-muted"></span>
+              </div>
+              <div id="visionLiveMatchesList" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+            </div>
+
+            <div class="bg-mhw-bg border border-mhw-border rounded-xl p-4 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-mhw-lime uppercase tracking-wider">
+                  Mô Tả Sản Phẩm Chuẩn SEO Web (100% Język Polski • Ẩn Giá)
+                </span>
+                <button onclick="VisionAnalyzer.copyWebDescription()" class="px-2.5 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-xs text-white flex items-center gap-1 transition">
+                  <i data-lucide="copy" class="w-3.5 h-3.5 text-mhw-lime"></i>
+                  Copy Mô Tả Web
+                </button>
+              </div>
+              <input id="visPolishTitle" type="text" class="w-full bg-mhw-surface border border-mhw-border rounded-lg px-3 py-2 text-sm font-bold text-white" />
+              <textarea id="visPolishWebDesc" rows="7" class="w-full bg-mhw-surface border border-mhw-border rounded-lg p-3 text-xs text-gray-200 leading-relaxed"></textarea>
+              <div class="pt-2.5 mt-2 border-t border-mhw-border/70 space-y-2">
+                <div class="text-[11px] font-bold text-white flex items-center gap-1.5">
+                  <i data-lucide="upload-cloud" class="w-3.5 h-3.5 text-mhw-lime"></i>
+                  Đăng Trực Tiếp Lên Cửa Hàng mixhurtwolka.shop (D1 Live)
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <input id="visPubSku" type="text" placeholder="Mã SKU (tự tạo nếu trống)" class="bg-mhw-surface border border-mhw-border rounded-lg px-2.5 py-1.5 text-xs text-white font-mono" />
+                  <select id="visPubCat" class="bg-mhw-surface border border-mhw-border rounded-lg px-2 py-1.5 text-xs text-white">
+                    <option value="Odzież">🧥 Odzież</option>
+                    <option value="Piżamy i Bielizna">🌙 Piżamy i Bielizna</option>
+                    <option value="Obuwie">🥾 Obuwie</option>
+                    <option value="Torebki i Plecaki">👜 Torebki i Plecaki</option>
+                    <option value="Biżuteria">💍 Biżuteria</option>
+                    <option value="Rękawiczki">🧤 Rękawiczki</option>
+                    <option value="Skarpety">🧦 Skarpety</option>
+                    <option value="Akcesoria">🧣 Akcesoria</option>
+                    <option value="Perfumy, Kosmetyki i Zapachy">🧴 Perfumy</option>
+                    <option value="AGD">🏠 AGD</option>
+                    <option value="Zabawki">🧸 Zabawki</option>
+                    <option value="Prezenty">🎁 Prezenty</option>
+                    <option value="Kolekcja Świąteczna">🎄 Święta</option>
+                  </select>
+                  <input id="visPubPrice" type="number" step="0.01" min="0.01" placeholder="Giá netto (PLN)" class="bg-mhw-surface border border-mhw-border rounded-lg px-2.5 py-1.5 text-xs text-white font-mono" />
+                  <input id="visPubPack" type="number" min="1" value="6" placeholder="Số szt./pak." class="bg-mhw-surface border border-mhw-border rounded-lg px-2.5 py-1.5 text-xs text-white font-mono" />
+                </div>
+                <button type="button" id="btnVisPublishWeb" onclick="VisionAnalyzer.publishToStorefront()" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="globe" class="w-3.5 h-3.5"></i>
+                  <span>Đăng Sản Phẩm Lên mixhurtwolka.shop Ngay</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="bg-mhw-bg border border-mhw-border rounded-xl p-4 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-bold text-[#4599FF] uppercase tracking-wider">
+                  Caption Đăng Fanpage Facebook (100% Język Polski • CTA Messenger)
+                </span>
+                <button onclick="VisionAnalyzer.pushToFacebookComposer()" class="px-3 py-1.5 rounded-lg bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-xs flex items-center gap-1.5 transition">
+                  <i data-lucide="arrow-right-circle" class="w-4 h-4"></i>
+                  Đẩy Ảnh & Bài Sang Trình Đăng FB
+                </button>
+              </div>
+              <textarea id="visPolishFbCaption" rows="6" class="w-full bg-mhw-surface border border-mhw-border rounded-lg p-3 text-xs text-gray-200 leading-relaxed"></textarea>
+              <div class="pt-2 border-t border-mhw-border space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold text-white">Ảnh sản phẩm đăng kèm bài FB (tối đa 8 ảnh):</span>
+                  <label class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-[11px] font-semibold text-mhw-lime cursor-pointer flex items-center gap-1.5 transition">
+                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                    <span>Tải thêm ảnh SP</span>
+                    <input type="file" accept="image/*" multiple class="hidden" onchange="VisionAnalyzer.handleFiles(event)" />
+                  </label>
+                </div>
+                <div id="visionPostImagesGrid" class="grid grid-cols-4 sm:grid-cols-6 gap-2"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: TỰ ĐỘNG HÓA 06:00 & 12:00 ==================== -->
+    <section id="view-autopilot" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left: Browser Auto-Pilot (5 cols) -->
+        <div class="lg:col-span-5 bg-mhw-surface border border-mhw-border rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-bold text-base text-white flex items-center gap-2">
+                <i data-lucide="clock" class="w-4 h-4 text-mhw-lime"></i>
+                Auto-Pilot Trực Tiếp Trên Trình Duyệt
+              </h2>
+              <p class="text-xs text-mhw-muted mt-0.5">Tự động chạy khi tab này đang mở trên máy tính kho</p>
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input id="autoPilotToggle" type="checkbox" onchange="AutoPilot.toggle(this.checked)" class="accent-[#9CD400] w-4 h-4" />
+              <span id="autoPilotStatusText" class="text-xs font-bold text-mhw-muted">Đang tắt</span>
+            </label>
+          </div>
+
+          <div class="bg-mhw-bg border border-mhw-border rounded-xl p-3.5 space-y-3 text-xs">
+            <div class="flex items-center justify-between border-b border-mhw-border pb-2.5">
+              <div>
+                <div class="font-bold text-white">Ca Sáng: 06:00 Hàng Ngày</div>
+                <div class="text-[11px] text-mhw-muted">Săn trend Gia dụng AGD & Đồ trang trí nhà cửa</div>
+              </div>
+              <button onclick="AutoPilot.executeCycle('morning')" class="px-3 py-1.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border text-mhw-lime font-bold text-[11px] border border-mhw-border transition">
+                Chạy thử Ca Sáng
+              </button>
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="font-bold text-white">Ca Trưa: 12:00 Hàng Ngày</div>
+                <div class="text-[11px] text-mhw-muted">Săn trend Đồ chơi & Bộ quà tặng mùa vụ</div>
+              </div>
+              <button onclick="AutoPilot.executeCycle('noon')" class="px-3 py-1.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border text-mhw-lime font-bold text-[11px] border border-mhw-border transition">
+                Chạy thử Ca Trưa
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-mhw-bg border border-mhw-border rounded-xl p-3.5 text-xs space-y-1.5">
+            <div class="font-mono text-[11px] text-mhw-lime uppercase">Lần chạy tự động gần nhất:</div>
+            <div id="autoPilotLastRun" class="text-white font-mono">Chưa có lượt chạy nào trong phiên này.</div>
+            <p class="text-[11px] text-mhw-muted pt-1">
+              *Lưu ý: Nếu bạn tắt máy tính hoặc đóng trình duyệt, hãy dùng bộ mã <strong>Google Apps Script 24/7</strong> ở khung bên phải để Google tự chạy ngầm trên đám mây.
+            </p>
+          </div>
+        </div>
+
+        <!-- Right: 24/7 Cloud Google Apps Script Generator (7 cols) -->
+        <div class="lg:col-span-7 bg-mhw-surface border border-mhw-border rounded-2xl p-5 shadow-xl space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-bold text-base text-white flex items-center gap-2">
+                <i data-lucide="cloud-cog" class="w-4 h-4 text-mhw-lime"></i>
+                Mã Chạy Ngầm 24/7 Trên Google Apps Script (Đã Sửa Lỗi Model 404)
+              </h2>
+              <p class="text-xs text-mhw-muted mt-0.5">
+                Tự động điền sẵn Key & Page ID của bạn từ phần Cấu hình • Dùng model <code class="text-mhw-lime">gemini-3-flash-preview</code> mới nhất
+              </p>
+            </div>
+            <button onclick="AutoPilot.copyCloudScript()" class="px-4 py-2 rounded-xl bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-xs flex items-center gap-1.5 transition">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span>Copy Toàn Bộ Mã Google Script</span>
+            </button>
+          </div>
+
+          <pre id="cloudScriptCode" class="bg-mhw-bg border border-mhw-border rounded-xl p-3.5 font-mono text-[11px] text-gray-200 overflow-x-auto max-h-[340px] leading-relaxed"></pre>
+
+          <div class="bg-mhw-bg border border-sky-500/30 rounded-xl p-3 text-xs text-gray-300 space-y-1">
+            <div class="font-bold text-sky-400">Hướng dẫn kích hoạt chạy ngầm 24/7 (miễn phí 100%):</div>
+            <ol class="list-decimal list-inside space-y-1 text-[11px] text-mhw-muted">
+              <li>Mở <a href="https://script.google.com" target="_blank" rel="noopener" class="text-mhw-lime underline">script.google.com</a> &rarr; <strong>Dự án mới (New project)</strong> &rarr; dán đè toàn bộ đoạn mã trên.</li>
+              <li>Đảm bảo <strong>Page Access Token</strong> là chuỗi dài bắt đầu bằng <code class="text-white">EAA...</code> lấy từ Graph API Explorer (không dùng App Secret 64 ký tự).</li>
+              <li>Vào biểu tượng đồng hồ <strong>Triggers (Trình kích hoạt)</strong> &rarr; tạo 2 lịch chạy hàng ngày (<strong>Day timer</strong>): <strong>06:00–07:00</strong> và <strong>12:00–13:00</strong>.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODAL: API CONFIGURATION ==================== -->
+  <div id="apiModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-mhw-surface border border-mhw-border rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-mhw-border pb-3">
+        <h3 class="font-bold text-base text-white flex items-center gap-2">
+          <i data-lucide="key" class="w-4 h-4 text-mhw-lime"></i>
+          Cấu Hình & Kiểm Tra Kết Nối API
+        </h3>
+        <button onclick="UI.closeModal('apiModal')" class="text-mhw-muted hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-white mb-1">Google Gemini API Key <span class="text-[10px] font-normal text-mhw-muted">(hỗ trợ AQ. &amp; AIzaSy)</span>:</label>
+            <input id="cfgGeminiKey" type="password" placeholder="Để trống = dùng GEMINI_API_KEY máy chủ" class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime" />
+            <p class="text-[10px] text-emerald-400/90 mt-1">✓ Nếu để trống, Command Center tự động gọi Gemini qua Server Proxy bảo mật của mixhurtwolka.shop.</p>
+          </div>
+          <div>
+            <label class="block font-semibold text-white mb-1">Model AI:</label>
+            <select id="cfgGeminiModel" class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-2.5 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime">
+              <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+              <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-mhw-border">
+          <label class="block font-semibold text-white mb-1">Facebook Page ID (Hurtownia MixHurt Wólka):</label>
+          <input id="cfgFbPageId" type="text" placeholder="1487853314410075" class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime" />
+        </div>
+
+        <div>
+          <label class="block font-semibold text-white mb-1">Facebook Page Access Token (Bắt đầu bằng EAA...):</label>
+          <textarea id="cfgFbToken" rows="3" placeholder="EAA..." class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime"></textarea>
+          <p id="tokenWarningText" class="text-[11px] text-amber-400 mt-1 hidden">
+            ⚠️ Cảnh báo: Mã của bạn không bắt đầu bằng "EAA...". Hãy kiểm tra lại để tránh nhập nhầm App Secret!
+          </p>
+        </div>
+
+        <div id="apiTestResult" class="hidden bg-mhw-bg border border-mhw-border rounded-lg p-2.5 font-mono text-[11px]"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <button type="button" onclick="ConfigManager.testConnections()" class="px-3.5 py-2 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-xs text-mhw-lime font-semibold">
+          Kiểm tra kết nối API
+        </button>
+        <div class="flex gap-2">
+          <button onclick="UI.closeModal('apiModal')" class="px-4 py-2 rounded-lg bg-mhw-elevated text-xs text-white">Đóng</button>
+          <button onclick="ConfigManager.save()" class="px-4 py-2 rounded-lg bg-mhw-lime text-mhw-bg font-bold text-xs">Lưu Cấu Hình</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: SYSTEM LOGS ==================== -->
+  <div id="logsModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-mhw-surface border border-mhw-border rounded-2xl max-w-2xl w-full p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-mhw-border pb-3">
+        <h3 class="font-bold text-sm font-mono text-mhw-lime flex items-center gap-2">
+          <i data-lucide="terminal" class="w-4 h-4"></i>
+          SYSTEM TELEMETRY & EXECUTION LOGS
+        </h3>
+        <div class="flex items-center gap-2">
+          <button onclick="Logger.clear()" class="text-xs text-rose-400 hover:underline">Xóa Log</button>
+          <button onclick="UI.closeModal('logsModal')" class="text-mhw-muted hover:text-white">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+      <div id="systemLogViewer" class="bg-mhw-bg border border-mhw-border rounded-xl p-3 h-72 overflow-y-auto font-mono text-[11px] space-y-1.5 text-gray-300"></div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- ==================== CORE APPLICATION ARCHITECTURE ==================== -->
+  <script>
+    /**
+     * 1. SYSTEM LOGGER & TELEMETRY
+     */
+    const Logger = (() => {
+      const logs = [];
+      const push = (level, module, message) => {
+        logs.unshift({
+          ts: new Date().toLocaleTimeString('pl-PL'),
+          level,
+          module,
+          message
+        });
+        if (logs.length > 120) logs.pop();
+        render();
+      };
+      const render = () => {
+        const el = document.getElementById('systemLogViewer');
+        if (!el) return;
+        el.innerHTML = logs.map(l => {
+          const color = l.level === 'ERROR' ? 'text-rose-400' : l.level === 'WARN' ? 'text-amber-400' : 'text-mhw-lime';
+          return `<div class="border-b border-mhw-border/50 pb-1">
+            <span class="text-mhw-muted">[${l.ts}]</span>
+            <span class="${color} font-bold">[${l.level}]</span>
+            <span class="text-sky-400">[${l.module}]</span>
+            <span>${escapeHtml(l.message)}</span>
+          </div>`;
+        }).join('');
+      };
+      const clear = () => { logs.length = 0; render(); };
+      return { push, clear };
+    })();
+
+    /**
+     * 2. SECURITY & SANITIZATION HELPERS
+     */
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      const styles = {
+        success: 'bg-mhw-surface border-mhw-lime text-white',
+        error: 'bg-mhw-surface border-rose-500 text-rose-200',
+        info: 'bg-mhw-surface border-sky-500 text-white'
+      };
+      toast.className = `px-4 py-3 rounded-xl border-l-4 shadow-2xl text-xs font-medium flex items-center gap-2.5 transition-all ${styles[type] || styles.info}`;
+      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => toast.remove(), 300);
+      }, 3600);
+    }
+
+    /**
+     * 3. DEBOUNCED STATE STORE (localStorage Persistence)
+     */
+    const Store = (() => {
+      const STORAGE_KEY = 'mhw_enterprise_command_v4';
+      let state = {
+        config: {
+          geminiKey: '',
+          geminiModel: 'gemini-3-flash-preview',
+          fbPageId: '1487853314410075',
+          fbToken: ''
+        },
+        autoPilot: {
+          enabled: false,
+          lastMorningDate: '',
+          lastNoonDate: '',
+          lastRunLog: ''
+        },
+        sharedGroupsToday: [],
+        tasks: [
+          {
+            id: 't_init_1',
+            title: 'Sprawdzić dostawę AGD i zabawek w magazynie Wólka Kosowska (wysyłka DPD/InPost 24h)',
+            category: 'Nhặt hàng Wólka',
+            priority: 'high',
+            due: '',
+            done: false
+          },
+          {
+            id: 't_init_2',
+            title: 'Opublikować post B2B na Hurtownia MixHurt Wólka (06:00 AGD / 12:00 Zabawki)',
+            category: 'Đăng bài FB',
+            priority: 'medium',
+            due: '',
+            done: false
+          }
+        ],
+        draftPost: ''
+      };
+
+      let saveTimer = null;
+      const load = () => {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            state = {
+              ...state,
+              ...parsed,
+              config: { ...state.config, ...(parsed.config || {}) },
+              autoPilot: { ...state.autoPilot, ...(parsed.autoPilot || {}) }
+            };
+          }
+          // Migrate old deprecated models if stored
+          if (state.config.geminiModel === 'gemini-2.5-flash') {
+            state.config.geminiModel = 'gemini-3-flash-preview';
+          } else if (state.config.geminiModel === 'gemini-3-pro-preview') {
+            state.config.geminiModel = 'gemini-3.1-pro-preview';
+          } else if (state.config.geminiModel === 'gemini-2.5-pro') {
+            state.config.geminiModel = 'gemini-3.8-flash';
+          }
+          Logger.push('INFO', 'Store', 'Załadowano stan aplikacji z pamięci lokalnej.');
+        } catch (err) {
+          Logger.push('ERROR', 'Store', 'Błąd odczytu localStorage: ' + err.message);
+        }
+      };
+
+      const save = () => {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          } catch (err) {
+            Logger.push('ERROR', 'Store', 'Przekroczono limit localStorage: ' + err.message);
+          }
+        }, 250);
+      };
+
+      return {
+        get: () => state,
+        set: (updater) => {
+          updater(state);
+          save();
+        },
+        load,
+        saveNow: () => localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      };
+    })();
+
+    /**
+     * 4. IMAGE COMPRESSION & OPTIMIZATION PIPELINE
+     */
+    const ImagePipeline = (() => {
+      const compressFile = (file, maxWidth = 1280, quality = 0.82) => {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const img = new Image();
+            img.onload = () => {
+              let { width, height } = img;
+              if (width > maxWidth) {
+                height = Math.round((height * maxWidth) / width);
+                width = maxWidth;
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, width, height);
+              const dataUrl = canvas.toDataURL('image/jpeg', quality);
+              const base64 = dataUrl.split(',')[1];
+              Logger.push('INFO', 'ImagePipeline', `Skompresowano obraz ${file.name} (${width}x${height})`);
+              resolve({ dataUrl, base64, mimeType: 'image/jpeg', name: file.name });
+            };
+            img.onerror = reject;
+            img.src = e.target.result;
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      };
+
+      const dataUrlToBlob = (dataUrl) => {
+        const [header, base64] = dataUrl.split(',');
+        const mime = header.match(/:(.*?);/)[1];
+        const bin = atob(base64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return new Blob([arr], { type: mime });
+      };
+
+      return { compressFile, dataUrlToBlob };
+    })();
+
+    /**
+     * 5. GEMINI AI SERVICE (Updated to gemini-3-flash-preview + Fallback + Polish B2B Rules)
+     */
+    const GeminiService = (() => {
+      const FALLBACK_MODELS = ['gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3.5-flash-lite'];
+
+      const SYSTEM_RULES_PL = `
+Jesteś głównym strategiem e-commerce B2B oraz copywriterem dla hurtowni Hurtownia MixHurt Wólka (Wólka Kosowska, Polska, strona główna: https://mixhurtwolka.shop, źródło zapasowe: https://wolka-centrum.eu/, telefon/WhatsApp: +48 880 659 992, Facebook: https://www.facebook.com/mixhurtwolka).
+KRYTYCZNE ZASADY BIZNESOWE:
+1. WSZYSTKIE opisy produktów, tytuły, posty na Facebooka, hashtagi i wezwania do działania (CTA) MUSZĄ być napisane w 100% w naturalnym, profesjonalnym języku polskim handlowym B2B. Zero języka wietnamskiego lub angielskiego w treściach dla klienta.
+2. ZAKAZ PODAWANIA CEN PUBLICZNYCH w postach na Facebooka oraz w opisach SEO na stronę internetową! Zamiast ceny zawsze kieruj klienta na Messenger lub telefon/WhatsApp (+48 880 659 992): "Zapytaj o cenę hurtową na Messengerze lub WhatsApp (+48 880 659 992)".
+3. Podkreślaj sprzedaż hurtową (całe kartony oraz palety), szybką wysyłkę w 24h na terenie Polski i UE (kurier DPD, InPost oraz przesyłki za pobraniem – COD) oraz odbiór osobisty w Wólce Kosowskiej.
+4. Jeśli analizujesz zdjęcia z hurtowni, ignoruj znaki wodne obcych boksów i opisuj wyłącznie sam towar pod marką Hurtownia MixHurt Wólka.
+`;
+
+      async function callSingleModel(modelName, apiKey, payload) {
+        const endpoints = [
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`
+        ];
+        if (apiKey.startsWith('AQ.')) {
+          endpoints.push(`https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(modelName)}:generateContent`);
+        }
+
+        let lastErr = null;
+        for (let i = 0; i < endpoints.length; i++) {
+          const response = await fetch(endpoints[i], {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey
+            },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            const errMsg = errData?.error?.message || `HTTP ${response.status}`;
+            const err = new Error(errMsg);
+            err.status = response.status;
+            lastErr = err;
+            // If AQ. key fails auth on AI Studio, try Vertex AI Express endpoint
+            if (i === 0 && endpoints.length > 1 && (response.status === 401 || response.status === 403)) {
+              continue;
+            }
+            throw err;
+          }
+
+          const data = await response.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!text) throw new Error('Pusta odpowiedź z modelu Gemini.');
+          return text;
+        }
+        throw lastErr;
+      }
+
+      async function callServerProxyModel(modelName, payload) {
+        const response = await fetch('/api/admin/gemini', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: modelName, payload })
+        });
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          const err = new Error(errData?.error?.message || errData?.error || `HTTP ${response.status}`);
+          err.status = response.status;
+          throw err;
+        }
+        const data = await response.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) throw new Error('Pusta odpowiedź z serwera Gemini.');
+        return text;
+      }
+
+      async function callWithRetry(payload) {
+        const cfg = Store.get().config;
+        const apiKey = cfg.geminiKey.trim();
+        const useServerProxy = !apiKey;
+
+        const primaryModel = cfg.geminiModel || 'gemini-3-flash-preview';
+        const modelsToTry = [primaryModel, ...FALLBACK_MODELS.filter(m => m !== primaryModel)];
+
+        let lastError = null;
+        for (const model of modelsToTry) {
+          try {
+            Logger.push('INFO', 'GeminiService', `Wywołanie modelu: ${model} (${useServerProxy ? 'Server Proxy' : 'Browser Key'})`);
+            return useServerProxy
+              ? await callServerProxyModel(model, payload)
+              : await callSingleModel(model, apiKey, payload);
+          } catch (err) {
+            lastError = err;
+            Logger.push('WARN', 'GeminiService', `Model ${model} zwrócił błąd (${err.status || 'ERR'}): ${err.message}`);
+            if (payload?.tools && (err.status === 429 || err.status === 400)) {
+              try {
+                Logger.push('INFO', 'GeminiService', `Ponawiam ${model} bez narzędzia Google Search...`);
+                const { tools, ...payloadWithoutTools } = payload;
+                return useServerProxy
+                  ? await callServerProxyModel(model, payloadWithoutTools)
+                  : await callSingleModel(model, apiKey, payloadWithoutTools);
+              } catch (err2) {
+                lastError = err2;
+                Logger.push('WARN', 'GeminiService', `Model ${model} (bez search) błąd (${err2.status || 'ERR'}): ${err2.message}`);
+              }
+            }
+            if (err.status === 400 || err.status === 401 || err.status === 403) break;
+          }
+        }
+        if (useServerProxy) {
+          UI.openModal('apiModal');
+          throw new Error((lastError?.message || 'Chưa cấu hình GEMINI_API_KEY') + ' — Vui lòng nhập Gemini API Key trong Cấu hình API.');
+        }
+        throw new Error(lastError?.message || 'Không thể kết nối tới Gemini API.');
+      }
+
+      function extractJson(rawText) {
+        const cleaned = rawText.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+        const firstBrace = cleaned.indexOf('{');
+        const lastBrace = cleaned.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace !== -1) {
+          return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+        }
+        return JSON.parse(cleaned);
+      }
+
+      return { callWithRetry, extractJson, SYSTEM_RULES_PL };
+    })();
+
+    /**
+     * 6. META GRAPH API SERVICE (Direct Multi-Photo & Text Publishing)
+     */
+    const MetaGraphService = (() => {
+      const API_VER = 'v21.0';
+
+      async function publishPost(message, images = []) {
+        const { fbPageId, fbToken } = Store.get().config;
+        if (!fbPageId || !fbToken) {
+          UI.openModal('apiModal');
+          throw new Error('Chưa cấu hình Facebook Page ID hoặc Page Access Token.');
+        }
+        if (!fbToken.startsWith('EAA')) {
+          throw new Error('Token Facebook không hợp lệ! Page Access Token chuẩn phải bắt đầu bằng "EAA..." (không dùng App Secret).');
+        }
+
+        if (images.length === 0) {
+          const res = await fetch(`https://graph.facebook.com/${API_VER}/${encodeURIComponent(fbPageId)}/feed`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message, access_token: fbToken })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error?.message || 'Lỗi Graph API khi đăng bài.');
+          return data;
+        }
+
+        const attachedMedia = [];
+        for (const img of images) {
+          const blob = ImagePipeline.dataUrlToBlob(img.dataUrl);
+          const formData = new FormData();
+          formData.append('source', blob, img.name || 'product.jpg');
+          formData.append('published', 'false');
+          formData.append('access_token', fbToken);
+
+          const upRes = await fetch(`https://graph.facebook.com/${API_VER}/${encodeURIComponent(fbPageId)}/photos`, {
+            method: 'POST',
+            body: formData
+          });
+          const upData = await upRes.json();
+          if (!upRes.ok) throw new Error(upData?.error?.message || 'Lỗi tải ảnh lên Graph API.');
+          attachedMedia.push({ media_fbid: upData.id });
+        }
+
+        const postRes = await fetch(`https://graph.facebook.com/${API_VER}/${encodeURIComponent(fbPageId)}/feed`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message,
+            attached_media: attachedMedia,
+            access_token: fbToken
+          })
+        });
+        const postData = await postRes.json();
+        if (!postRes.ok) throw new Error(postData?.error?.message || 'Lỗi tạo bài đăng đa ảnh.');
+        return postData;
+      }
+
+      return { publishPost };
+    })();
+
+    /**
+     * 7. TASK MANAGER MODULE
+     */
+    const TaskManager = (() => {
+      let currentFilter = 'all';
+
+      const addTask = (e) => {
+        e.preventDefault();
+        const title = document.getElementById('taskTitle').value.trim();
+        if (!title) return;
+        const category = document.getElementById('taskCategory').value;
+        const priority = document.getElementById('taskPriority').value;
+        const due = document.getElementById('taskDue').value;
+
+        Store.set(s => {
+          s.tasks.unshift({
+            id: 't_' + Date.now(),
+            title,
+            category,
+            priority,
+            due,
+            done: false
+          });
+        });
+
+        document.getElementById('taskTitle').value = '';
+        document.getElementById('taskDue').value = '';
+        render();
+        showToast('Đã thêm công việc mới!', 'success');
+      };
+
+      const addProgrammaticTask = (title, category = 'Đăng bài FB', due = '') => {
+        Store.set(s => {
+          s.tasks.unshift({
+            id: 't_' + Date.now(),
+            title,
+            category,
+            priority: 'high',
+            due,
+            done: false
+          });
+        });
+        render();
+      };
+
+      const toggleTask = (id) => {
+        Store.set(s => {
+          const item = s.tasks.find(t => t.id === id);
+          if (item) item.done = !item.done;
+        });
+        render();
+      };
+
+      const deleteTask = (id) => {
+        Store.set(s => {
+          s.tasks = s.tasks.filter(t => t.id !== id);
+        });
+        render();
+      };
+
+      const setFilter = (f) => {
+        currentFilter = f;
+        document.querySelectorAll('.task-filter-btn').forEach(btn => {
+          btn.className = btn.dataset.filter === f
+            ? 'task-filter-btn px-2 py-1 rounded-md bg-mhw-elevated text-white font-medium'
+            : 'task-filter-btn px-2 py-1 rounded-md text-mhw-muted hover:text-white';
+        });
+        render();
+      };
+
+      const render = () => {
+        const listEl = document.getElementById('taskList');
+        const catFilter = document.getElementById('taskCategoryFilter').value;
+        const allTasks = Store.get().tasks;
+
+        const doneCount = allTasks.filter(t => t.done).length;
+        const totalCount = allTasks.length;
+        const pct = totalCount === 0 ? 0 : Math.round((doneCount / totalCount) * 100);
+
+        document.getElementById('taskCounterBadge').textContent = `${doneCount}/${totalCount}`;
+        document.getElementById('taskProgressBar').style.width = `${pct}%`;
+
+        const filtered = allTasks.filter(t => {
+          if (currentFilter === 'pending' && t.done) return false;
+          if (currentFilter === 'done' && !t.done) return false;
+          if (catFilter !== 'ALL' && t.category !== catFilter) return false;
+          return true;
+        });
+
+        if (filtered.length === 0) {
+          listEl.innerHTML = `<div class="text-center py-8 text-xs text-mhw-muted">Không có công việc nào phù hợp bộ lọc.</div>`;
+          return;
+        }
+
+        const prioColors = {
+          high: 'border-l-rose-500',
+          medium: 'border-l-mhw-lime',
+          low: 'border-l-sky-500'
+        };
+
+        listEl.innerHTML = filtered.map(t => {
+          const isOverdue = t.due && !t.done && new Date(t.due) < new Date();
+          return `
+            <div class="bg-mhw-bg border border-mhw-border border-l-4 ${prioColors[t.priority] || ''} rounded-xl p-3 flex items-start justify-between gap-2.5 transition hover:border-mhw-lime/40">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <input type="checkbox" ${t.done ? 'checked' : ''} onchange="TaskManager.toggleTask('${t.id}')" class="mt-1 accent-[#9CD400] w-4 h-4 rounded cursor-pointer shrink-0" />
+                <div class="min-w-0">
+                  <div class="text-xs font-medium ${t.done ? 'line-through text-mhw-muted' : 'text-white'} break-words">
+                    ${escapeHtml(t.title)}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                    <span class="px-2 py-0.5 rounded bg-mhw-surface text-[10px] font-mono text-mhw-lime border border-mhw-border">
+                      ${escapeHtml(t.category)}
+                    </span>
+                    ${t.due ? `<span class="text-[10px] font-mono ${isOverdue ? 'text-rose-400 font-bold' : 'text-mhw-muted'}">
+                      ⏰ ${new Date(t.due).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                    </span>` : ''}
+                  </div>
+                </div>
+              </div>
+              <button onclick="TaskManager.deleteTask('${t.id}')" class="text-mhw-muted hover:text-rose-400 p-1 shrink-0">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          `;
+        }).join('');
+        lucide.createIcons();
+      };
+
+      return { addTask, addProgrammaticTask, toggleTask, deleteTask, setFilter, render };
+    })();
+
+    /**
+     * 8. FACEBOOK B2B COMPOSER MODULE (100% Polish Output, No Public Prices)
+     */
+    const FBComposer = (() => {
+      let attachedImages = [];
+
+      const TEMPLATES = {
+        official_intro: `🇵🇱 WITAMY NA OFICJALNYM PROFILU HURTOWNI MIXHURT WÓLKA! 📦\n\nSzukasz sprawdzonego dostawcy w Wólce Kosowskiej z szybką wysyłką i szerokim asortymentem na sezon? Zapraszamy do współpracy hurtowej!\n\n🔹 CO OFERUJEMY?\n✅ AGD i wyposażenie domu\n✅ Zabawki (m.in. modele autek, zestawy prezentowe)\n✅ Artykuły dekoracyjne, kubki i pomysły na prezenty\n✅ KOLEKCJA SEZONOWA – ozdoby, świecące domki i zestawy upominkowe ✨\n\n🔹 ZASADY WSPÓŁPRACY (B2B):\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i UE (kurier DPD, InPost oraz przesyłki za pobraniem – COD)\n📍 Lokalizacja: Wólka Kosowska\n\n🔹 JAK ZAMÓWIĆ LUB OTRZYMAĆ KATALOG?\n💬 Napisz do nas bezpośrednio na Messengerze lub WhatsApp (zapytaj o cenę hurtową!)\n📞 Telefon: +48 880 659 992\n🌐 Katalog: https://mixhurtwolka.shop\n\n#WólkaKosowska #MixHurtWolka #HurtowniaWielobranżowa #HurtowniaAGD #HurtowniaZabawek #SprzedażHurtowa #Kartony #Palety #ZaopatrzenieSklepów #HurtPolska`,
+        new_arrival: `🔥 NOWA DOSTAWA AGD I WYPOSAŻENIA DOMU W HURTOWNI MIXHURT WÓLKA! 🔥\n\nŚwieża partia hitów sprzedażowych już dostępna od ręki w naszym magazynie w Wólce Kosowskiej! Wysoka jakość, atrakcyjne opakowania detaliczne i wysoka marża dla Twojego sklepu.\n\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i UE (kurier DPD, InPost, COD)\n📍 Odbiór osobisty: Wólka Kosowska\n\n💬 Zapytaj o cenę hurtową i pełny katalog na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop\n\n#MixHurtWolka #WólkaKosowska #HurtowniaAGD #WyposażenieDomu #NowaDostawa #B2BPolska #Kartony #Palety`,
+        toys_seasonal: `🎁 HIT SEZONU: ZABAWKI I ZESTAWY PREZENTOWE W HURTOWNI MIXHURT WÓLKA! 🚗✨\n\nZatowaruj swój sklep w najlepiej rotujące modele autek, zabawki edukacyjne, kubki oraz gotowe zestawy upominkowe poszukiwane przez klientów w całej Polsce i UE!\n\n📦 Sprzedaż wyłącznie hurtowa: pełne kartony i palety\n🚚 Ekspresowa wysyłka w 24h (DPD / InPost / Przesyłka pobraniowa COD)\n🧾 Wystawiamy faktury VAT\n\n💬 Napisz na Messengerze lub WhatsApp — zapytaj o cenę hurtową!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop\n\n#HurtowniaZabawek #ZestawyPrezentowe #MixHurtWolka #WólkaKosowska #SprzedażHurtowa #ZaopatrzenieSklepów #HurtPolska`,
+        clearance: `⚡ ZATOWAROWANIE B2B — PEŁNE KARTONY I PALETY GOTOWE DO WYSYŁKI W 24H! ⚡\n\nSzukasz stałego dostawcy AGD, zabawek i artykułów dekoracyjnych prosto z Wólki Kosowskiej? W MixHurt Wólka realizujemy zamówienia hurtowe tego samego dnia!\n\n✅ Towar dostępny od ręki w magazynie\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i całej Unii Europejskiej (DPD, InPost, COD)\n\n💬 Zapytaj o cenę hurtową na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop\n\n#MixHurtWolka #WólkaKosowska #HurtowniaWielobranżowa #Kartony #Palety #B2BEU #DostawcaB2B`
+      };
+
+      const applyTemplate = (key) => {
+        const text = TEMPLATES[key] || '';
+        document.getElementById('fbPostText').value = text;
+        updatePreview();
+        showToast('Đã nạp mẫu bài sỉ tiếng Ba Lan!', 'info');
+      };
+
+      const insertSnippet = (snippet) => {
+        const ta = document.getElementById('fbPostText');
+        ta.value += snippet;
+        updatePreview();
+      };
+
+      const updatePreview = () => {
+        const text = document.getElementById('fbPostText').value;
+        document.getElementById('fbCharCount').textContent = `${text.length} ký tự`;
+        document.getElementById('fbPreviewBody').textContent = text || 'Treść posta po polsku pojawi się tutaj...';
+        Store.set(s => { s.draftPost = text; });
+        renderImageGrids();
+      };
+
+      const handleImageUpload = async (e) => {
+        const files = Array.from(e.target.files || []).slice(0, 8 - attachedImages.length);
+        for (const file of files) {
+          const compressed = await ImagePipeline.compressFile(file);
+          attachedImages.push(compressed);
+        }
+        e.target.value = '';
+        renderImageGrids();
+      };
+
+      const setImagesDirectly = (imgs) => {
+        attachedImages = imgs.slice(0, 8);
+        renderImageGrids();
+      };
+
+      const clearImages = () => {
+        attachedImages = [];
+        renderImageGrids();
+      };
+
+      const renderImageGrids = () => {
+        const thumbEl = document.getElementById('fbThumbnails');
+        const prevEl = document.getElementById('fbPreviewImages');
+
+        thumbEl.innerHTML = attachedImages.map((img, idx) => `
+          <div class="relative aspect-square rounded-lg overflow-hidden border border-mhw-border bg-mhw-bg">
+            <img src="${img.dataUrl}" class="w-full h-full object-cover" />
+            <span class="absolute bottom-1 right-1 bg-black/70 text-[10px] px-1.5 rounded text-white">${idx + 1}</span>
+          </div>
+        `).join('');
+
+        if (attachedImages.length === 0) {
+          prevEl.classList.add('hidden');
+          prevEl.innerHTML = '';
+          return;
+        }
+
+        prevEl.classList.remove('hidden');
+        const cols = attachedImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2';
+        prevEl.className = `grid ${cols} gap-0.5 bg-[#18191A] border-y border-[#3E4042]`;
+        prevEl.innerHTML = attachedImages.map(img => `
+          <img src="${img.dataUrl}" class="w-full h-44 object-cover" />
+        `).join('');
+      };
+
+      const generateWithAI = async () => {
+        const topic = document.getElementById('fbAiTopic').value.trim();
+        if (!topic) {
+          showToast('Hãy nhập tên sản phẩm hoặc mô tả ngắn để AI viết bài!', 'error');
+          return;
+        }
+
+        const btn = document.getElementById('btnGenFbAi');
+        btn.disabled = true;
+        btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang viết bài PL...</span>`;
+
+        try {
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie na https://mixhurtwolka.shop (a jeśli tam nie ma, sprawdź na https://wolka-centrum.eu/) dla tematu:\n"${topic}"\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n- ZERO cen publicznych w treści posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Zakończ CTA: "💬 Zapytaj o cenę hurtową na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop" oraz polskimi hashtagami B2B.\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
+
+          const result = await GeminiService.callWithRetry({
+            contents: [{ parts: [{ text: prompt }] }],
+            tools: [{ google_search: {} }]
+          });
+
+          document.getElementById('fbPostText').value = result.trim();
+          updatePreview();
+          Logger.push('INFO', 'FBComposer', 'Wygenerowano post B2B po polsku.');
+          showToast('Đã tạo bài đăng tiếng Ba Lan chuẩn B2B!', 'success');
+        } catch (err) {
+          Logger.push('ERROR', 'FBComposer', err.message);
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4"></i><span>AI Viết Bài Tiếng Ba Lan</span>`;
+          lucide.createIcons();
+        }
+      };
+
+      const publishDirect = async () => {
+        const text = document.getElementById('fbPostText').value.trim();
+        if (!text) {
+          showToast('Vui lòng nhập nội dung bài đăng trước!', 'error');
+          return;
+        }
+        const btn = document.getElementById('btnPublishGraph');
+        btn.disabled = true;
+        btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang đăng lên Page...</span>`;
+
+        try {
+          const res = await MetaGraphService.publishPost(text, attachedImages);
+          Logger.push('INFO', 'MetaGraph', `Opublikowano post ID: ${res.id}`);
+          showToast(`Đăng bài thành công lên Hurtownia MixHurt Wólka! (ID: ${res.id})`, 'success');
+        } catch (err) {
+          Logger.push('ERROR', 'MetaGraph', err.message);
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i><span>Đăng Thẳng Lên Page API</span>`;
+          lucide.createIcons();
+        }
+      };
+
+      const copyAndOpenPage = async () => {
+        const text = document.getElementById('fbPostText').value.trim();
+        if (!text) {
+          showToast('Chưa có nội dung để sao chép!', 'error');
+          return;
+        }
+        await navigator.clipboard.writeText(text);
+        showToast('Đã copy bài tiếng Ba Lan! Đang mở Fanpage MixHurt Wólka...', 'success');
+        window.open('https://www.facebook.com/mixhurtwolka', '_blank', 'noopener');
+      };
+
+      return {
+        applyTemplate,
+        insertSnippet,
+        updatePreview,
+        handleImageUpload,
+        setImagesDirectly,
+        clearImages,
+        generateWithAI,
+        publishDirect,
+        copyAndOpenPage
+      };
+    })();
+
+    /**
+     * 9. GROUP CROSS-SHARER (6 B2B Groups from User History)
+     */
+    const GroupSharer = (() => {
+      const GROUPS = [
+        { id: '990734925293253', label: 'Nhóm Sỉ #1 (Wólka B2B)' },
+        { id: '1562297925185450', label: 'Nhóm Sỉ #2 (Hurt PL)' },
+        { id: '1085527646439751', label: 'Nhóm Sỉ #3 (Agd/Zabawki)' },
+        { id: '2798493750491367', label: 'Nhóm Sỉ #4 (Handel B2B)' },
+        { id: '1839599866332014', label: 'Nhóm Sỉ #5 (Sklepy PL)' },
+        { id: '659133361663892', label: 'Nhóm Sỉ #6 (Hurtownia)' }
+      ];
+
+      const shareToGroup = async (groupId) => {
+        const text = document.getElementById('fbPostText').value.trim();
+        if (text) {
+          await navigator.clipboard.writeText(text);
+        }
+        Store.set(s => {
+          if (!s.sharedGroupsToday.includes(groupId)) {
+            s.sharedGroupsToday.push(groupId);
+          }
+        });
+        render();
+        showToast('Đã copy bài! Dán (Ctrl+V) vào nhóm vừa mở.', 'success');
+        window.open(`https://www.facebook.com/groups/${groupId}`, '_blank', 'noopener');
+      };
+
+      const resetToday = () => {
+        Store.set(s => { s.sharedGroupsToday = []; });
+        render();
+      };
+
+      const render = () => {
+        const grid = document.getElementById('groupLinksGrid');
+        if (!grid) return;
+        const shared = Store.get().sharedGroupsToday || [];
+        grid.innerHTML = GROUPS.map(g => {
+          const isDone = shared.includes(g.id);
+          return `
+            <button onclick="GroupSharer.shareToGroup('${g.id}')" class="px-2.5 py-1.5 rounded-lg border text-left text-[11px] flex items-center justify-between transition ${isDone ? 'bg-mhw-limeDim border-mhw-lime/40 text-mhw-lime' : 'bg-mhw-surface border-mhw-border text-gray-300 hover:border-mhw-lime'}">
+              <span class="truncate">${escapeHtml(g.label)}</span>
+              <span>${isDone ? '✓' : '↗'}</span>
+            </button>
+          `;
+        }).join('');
+      };
+
+      return { shareToGroup, resetToday, render };
+    })();
+
+    /**
+     * 10. TRENDING HUNTER MODULE (Poland Market -> mixhurtwolka.shop -> wolka-centrum.eu)
+     */
+    const TrendHunter = (() => {
+      let cachedTrends = [];
+      let trendImages = {};
+
+      const scan = async (overrideCategory = null) => {
+        const category = overrideCategory || document.getElementById('trendCategory').value;
+        const keyword = document.getElementById('trendKeyword').value.trim();
+        const sourceStream = document.getElementById('trendSourceStream')?.value || 'all';
+        const fbFeedText = document.getElementById('trendFbFeedInput')?.value.trim() || '';
+        const btn = document.getElementById('btnRunTrend');
+        const container = document.getElementById('trendResults');
+
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang quét thị trường PL &amp; FB...</span>`;
+        }
+        if (container) {
+          container.innerHTML = `<div class="col-span-full text-center py-12 text-xs text-mhw-lime font-mono">Đang quét xu hướng Google Trends PL, Allegro, Bảng Tin &amp; Group FB &amp; đối chiếu mixhurtwolka.shop / wolka-centrum.eu...</div>`;
+        }
+
+        try {
+          const streamInstruction = sourceStream === 'fb_groups'
+            ? 'PRIORYTET ŹRÓDŁA: Skup się na aktualnych postach popytowych na Facebook News Feed (Tablica FB) oraz polskich grupach hurtowych B2B (Wólka Kosowska B2B, Hurt PL, Agd/Zabawki, Handel B2B, Sklepy PL, Hurtownia).'
+            : sourceStream === 'market_pl'
+              ? 'PRIORYTET ŹRÓDŁA: Skup się na Google Trends Polska, Allegro, Empik i Ceneo.'
+              : 'ŹRÓDŁA DANYCH: Połącz analizę Google Trends Polska, Allegro, Empik, Ceneo ORAZ trendy z Facebook News Feed (Bảng Tin FB) i polskich grup hurtowych B2B (Wólka Kosowska / Hurt PL).';
+
+          const fbContextBlock = fbFeedText
+            ? `\nDANE Z TABLICY FB / GRUP FACEBOOKA DO ANALIZY:\n"""\n${fbFeedText.slice(0, 3000)}\n"""\nWyciągnij z powyższych wpisów FB produkty o największym popycie hurtowym i dopasuj je do oferty hurtowni.`
+            : '';
+
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}
+Przeanalizuj aktualne trendy sprzedażowe na rynku w Polsce dla kategorii: "${category}" ${keyword ? `(dodatkowe słowo kluczowe: "${keyword}")` : ''}.
+${streamInstruction}${fbContextBlock}
+KROK 1: Znajdź 3 produkty o najwyższym wzroście popytu w Polsce (w tym z postów i zapytań B2B na Bảng Tin &amp; Group FB).
+KROK 2: Sprawdź dostępność i ceny hurtowe tych produktów na stronie https://mixhurtwolka.shop — a jeśli danego produktu nie ma na mixhurtwolka.shop, wyszukaj jego odpowiednik i cenę hurtową na stronie zapasowej https://wolka-centrum.eu/.
+Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o strukturze:
+{
+  "items": [
+    {
+      "productNamePl": "Nazwa produktu po polsku",
+      "imageQueryEn": "Short 2-4 word English product name for photo lookup (e.g. air fryer, electric kettle, remote control car)",
+      "sourceMatched": "FB Grupy / mixhurtwolka.shop lub wolka-centrum.eu",
+      "trendScore": "96/100",
+      "packagingPl": "Np. Karton 24 szt. / Paleta",
+      "internalWholesalePln": "Cena hurtowa netto w Wólce (np. 18,50 PLN netto/szt.)",
+      "internalRetailPln": "Cena detaliczna na Allegro/Empik (np. 49,99 PLN brutto)",
+      "trendReasonPl": "Krótkie uzasadnienie trendu na rynku PL i w grupach FB po polsku (2 zdania)",
+      "fbPostPl": "Gotowy, pełny post sprzedażowy B2B na Facebooka po polsku dla Hurtownia MixHurt Wólka (BEZ PODAWANIA CEN, całe kartony/palety, wysyłka 24h DPD/InPost/COD, CTA Messenger + tel. +48 880 659 992, link https://mixhurtwolka.shop)"
+    }
+  ]
+}`;
+
+          const rawText = await GeminiService.callWithRetry({
+            contents: [{ parts: [{ text: prompt }] }],
+            tools: [{ google_search: {} }]
+          });
+
+          const parsed = GeminiService.extractJson(rawText);
+          cachedTrends = parsed.items || [];
+          trendImages = {};
+          render(cachedTrends);
+          autoLoadImages(cachedTrends);
+          Logger.push('INFO', 'TrendHunter', `Znaleziono ${cachedTrends.length} produktów trendowych PL.`);
+          showToast(`Đã tìm thấy ${cachedTrends.length} sản phẩm hot trên thị trường Ba Lan!`, 'success');
+          return cachedTrends;
+        } catch (err) {
+          Logger.push('ERROR', 'TrendHunter', err.message);
+          if (container) {
+            container.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-rose-400">Lỗi phân tích xu hướng: ${escapeHtml(err.message)}</div>`;
+          }
+          showToast(err.message, 'error');
+          throw err;
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<i data-lucide="search" class="w-4 h-4"></i><span>Quét Xu Hướng Ba Lan</span>`;
+            lucide.createIcons();
+          }
+        }
+      };
+
+      const imageUrlToCompressed = (url) => new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          try {
+            const scale = Math.min(1, 1024 / Math.max(img.width || 1, img.height || 1));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((img.width || 600) * scale));
+            canvas.height = Math.max(1, Math.round((img.height || 400) * scale));
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            resolve({
+              name: 'trend-product.jpg',
+              mimeType: 'image/jpeg',
+              dataUrl,
+              base64: dataUrl.split(',')[1]
+            });
+          } catch (e) {
+            reject(e);
+          }
+        };
+        img.onerror = () => reject(new Error('Không tải được ảnh'));
+        img.src = url;
+      });
+
+      const fetchProductImageUrl = async (queryText) => {
+        const q = encodeURIComponent((queryText || '').trim());
+        if (!q) return null;
+        try {
+          const wpUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${q}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json&origin=*`;
+          const wpRes = await fetch(wpUrl);
+          if (wpRes.ok) {
+            const wpData = await wpRes.json();
+            const pages = Object.values(wpData?.query?.pages || {});
+            const found = pages.find(p => p?.thumbnail?.source);
+            if (found) return found.thumbnail.source;
+          }
+        } catch (e) {}
+        try {
+          const cmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${q}&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`;
+          const cmRes = await fetch(cmUrl);
+          if (cmRes.ok) {
+            const cmData = await cmRes.json();
+            const pages = Object.values(cmData?.query?.pages || {});
+            const found = pages.find(p => {
+              const info = p?.imageinfo?.[0];
+              return info?.thumburl && /image\/(jpeg|png|webp)/i.test(info?.mime || '');
+            });
+            if (found) return found.imageinfo[0].thumburl;
+          }
+        } catch (e) {}
+        return null;
+      };
+
+      const autoLoadImages = async (items) => {
+        await Promise.all(items.map(async (item, idx) => {
+          const heroBox = document.getElementById(`trendHeroBox-${idx}`);
+          const query = item.imageQueryEn || item.productNamePl;
+          const searchShopUrl = `https://mixhurtwolka.shop/?szukaj=${encodeURIComponent(item.productNamePl || '')}`;
+          const searchGoogleUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(item.productNamePl || query || '')}`;
+
+          // 1) First check REAL live mixhurtwolka.shop catalog for an in-stock HD image & real wholesale price!
+          const liveMatches = StoreCatalog.findMatches(item.productNamePl || query || '', 1);
+          if (liveMatches.length > 0 && liveMatches[0].imageUrl) {
+            const mp = liveMatches[0];
+            try {
+              const compressed = await imageUrlToCompressed(mp.imageUrl);
+              if (!trendImages[idx]) trendImages[idx] = [];
+              trendImages[idx].unshift(compressed);
+              renderTrendImages(idx);
+              if (heroBox) {
+                const prodLink = `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(mp.id)}`;
+                heroBox.innerHTML = `
+                  <img src="${compressed.dataUrl}" class="w-full h-full object-contain bg-white" />
+                  <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-emerald-600/90 text-[10px] font-mono text-white font-bold">✓ Có sẵn kho Web (${escapeHtml(mp.sku || mp.id)})</span>
+                  <div class="absolute bottom-1.5 right-1.5 flex gap-1">
+                    <a href="${prodLink}" target="_blank" rel="noopener" class="px-1.5 py-0.5 rounded bg-black/80 text-[10px] text-mhw-lime hover:underline">Mở SP (${mp.packPrice} zł)</a>
+                    <a href="${searchShopUrl}" target="_blank" rel="noopener" class="px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white hover:text-mhw-lime">Tìm thêm</a>
+                  </div>
+                `;
+              }
+              return;
+            } catch (e) {}
+          }
+
+          const imgUrl = await fetchProductImageUrl(query);
+          if (imgUrl) {
+            try {
+              const compressed = await imageUrlToCompressed(imgUrl);
+              if (!trendImages[idx]) trendImages[idx] = [];
+              trendImages[idx].unshift(compressed);
+              renderTrendImages(idx);
+              if (heroBox) {
+                heroBox.innerHTML = `
+                  <img src="${compressed.dataUrl}" class="w-full h-full object-cover" />
+                  <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-black/75 text-[10px] font-mono text-mhw-lime border border-mhw-lime/40">✓ Đã tải ảnh tự động</span>
+                  <div class="absolute bottom-1.5 right-1.5 flex gap-1">
+                    <a href="${searchShopUrl}" target="_blank" rel="noopener" class="px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white hover:text-mhw-lime">Shop</a>
+                    <a href="${searchGoogleUrl}" target="_blank" rel="noopener" class="px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white hover:text-mhw-lime">Google Ảnh</a>
+                  </div>
+                `;
+              }
+              return;
+            } catch (e) {}
+          }
+          if (heroBox) {
+            heroBox.innerHTML = `
+              <div class="text-center px-3 space-y-1.5">
+                <div class="text-[11px] text-mhw-muted">Chưa tìm thấy ảnh tự động cho sản phẩm này</div>
+                <div class="flex items-center justify-center gap-2 text-[11px]">
+                  <a href="${searchShopUrl}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-mhw-lime border border-mhw-border">Tìm trên Shop</a>
+                  <a href="${searchGoogleUrl}" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-sky-400 border border-mhw-border">Tìm Google Ảnh</a>
+                </div>
+              </div>
+            `;
+          }
+        }));
+      };
+
+      const renderTrendImages = (idx) => {
+        const grid = document.getElementById(`trendImgGrid-${idx}`);
+        const countEl = document.getElementById(`trendImgCount-${idx}`);
+        const imgs = trendImages[idx] || [];
+        if (countEl) countEl.textContent = `(${imgs.length}/8)`;
+        if (!grid) return;
+        grid.innerHTML = imgs.map((img, i) => `
+          <div class="relative aspect-square rounded-lg overflow-hidden border border-mhw-border bg-mhw-surface">
+            <img src="${img.dataUrl}" class="w-full h-full object-cover" />
+            <button type="button" onclick="TrendHunter.removeImage(${idx}, ${i})" class="absolute top-0.5 right-0.5 bg-black/75 text-rose-400 rounded-full p-0.5">
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          </div>
+        `).join('');
+        lucide.createIcons();
+      };
+
+      const handleImages = async (idx, e) => {
+        if (!trendImages[idx]) trendImages[idx] = [];
+        const files = Array.from(e.target.files || []).slice(0, 8 - trendImages[idx].length);
+        for (const file of files) {
+          const compressed = await ImagePipeline.compressFile(file);
+          trendImages[idx].push(compressed);
+        }
+        e.target.value = '';
+        renderTrendImages(idx);
+        showToast(`Đã tải ${trendImages[idx].length} ảnh sản phẩm cho bài đăng!`, 'success');
+      };
+
+      const removeImage = (idx, imgIdx) => {
+        if (!trendImages[idx]) return;
+        trendImages[idx].splice(imgIdx, 1);
+        renderTrendImages(idx);
+      };
+
+      const render = (items) => {
+        const container = document.getElementById('trendResults');
+        if (!container) return;
+        if (!items.length) {
+          container.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-mhw-muted">Không tìm thấy dữ liệu xu hướng.</div>`;
+          return;
+        }
+
+        container.innerHTML = items.map((item, idx) => `
+          <div class="bg-mhw-bg border border-mhw-border rounded-xl p-4 flex flex-col justify-between gap-3 hover:border-mhw-lime/50 transition">
+            <div class="space-y-2.5">
+              <div id="trendHeroBox-${idx}" class="relative w-full h-36 rounded-lg overflow-hidden border border-mhw-border bg-mhw-surface flex items-center justify-center">
+                <span class="text-[11px] font-mono text-mhw-lime animate-pulse">⏳ Đang tải ảnh sản phẩm...</span>
+              </div>
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="font-bold text-sm text-white leading-snug">${escapeHtml(item.productNamePl)}</h3>
+                <span class="px-2 py-0.5 rounded bg-mhw-limeDim text-mhw-lime font-mono text-[11px] font-bold shrink-0">
+                  🔥 ${escapeHtml(item.trendScore)}
+                </span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                <span class="text-sky-400 bg-mhw-surface px-2 py-0.5 rounded border border-mhw-border">
+                  📦 ${escapeHtml(item.packagingPl)}
+                </span>
+                <span class="text-emerald-400 bg-mhw-surface px-2 py-0.5 rounded border border-mhw-border">
+                  🌐 ${escapeHtml(item.sourceMatched || 'mixhurtwolka.shop')}
+                </span>
+              </div>
+
+              <p class="text-xs text-gray-300 leading-relaxed">${escapeHtml(item.trendReasonPl)}</p>
+
+              <!-- Internal Owner Price Comparison -->
+              <div class="bg-mhw-surface border border-amber-500/25 rounded-lg p-2.5 text-[11px] space-y-1">
+                <div class="text-amber-400 font-mono font-semibold flex items-center gap-1">
+                  <i data-lucide="lock" class="w-3 h-3"></i> Giá nội bộ chủ kho (Ẩn trên bài đăng):
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-mhw-muted">Giá sỉ tham chiếu:</span>
+                  <span class="font-mono font-bold text-white">${escapeHtml(item.internalWholesalePln)}</span>
+                </div>
+                <div class="flex justify-between">
+                  <span class="text-mhw-muted">Giá bán lẻ PL:</span>
+                  <span class="font-mono font-bold text-mhw-lime">${escapeHtml(item.internalRetailPln)}</span>
+                </div>
+              </div>
+
+              <!-- Post-Scan Product Image Uploader -->
+              <div class="bg-mhw-surface border border-mhw-border rounded-lg p-2.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold text-white">Ảnh SP đăng kèm <span id="trendImgCount-${idx}" class="text-mhw-muted font-mono">(0/8)</span></span>
+                  <label class="px-2 py-1 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-[11px] font-semibold text-mhw-lime cursor-pointer flex items-center gap-1 transition">
+                    <i data-lucide="image-plus" class="w-3 h-3"></i>
+                    <span>Tải ảnh SP</span>
+                    <input type="file" accept="image/*" multiple class="hidden" onchange="TrendHunter.handleImages(${idx}, event)" />
+                  </label>
+                </div>
+                <div id="trendImgGrid-${idx}" class="grid grid-cols-4 gap-1.5"></div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-2 border-t border-mhw-border">
+              <button onclick="TrendHunter.pushToFb(${idx})" class="py-2 px-2.5 rounded-lg bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-bold text-[11px] flex items-center justify-center gap-1 transition">
+                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                Đẩy sang Đăng FB
+              </button>
+              <button onclick="TrendHunter.addToPickTask(${idx})" class="py-2 px-2.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border text-white font-medium text-[11px] flex items-center justify-center gap-1 transition">
+                <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-mhw-lime"></i>
+                Thêm việc kho
+              </button>
+            </div>
+          </div>
+        `).join('');
+        lucide.createIcons();
+      };
+
+      const pushToFb = (idx) => {
+        const item = cachedTrends[idx];
+        if (!item) return;
+        document.getElementById('fbPostText').value = item.fbPostPl;
+        const imgs = trendImages[idx] || [];
+        if (imgs.length > 0) {
+          FBComposer.setImagesDirectly(imgs);
+        }
+        FBComposer.updatePreview();
+        UI.switchTab('workspace');
+        showToast(
+          imgs.length > 0
+            ? `Đã chuyển bài tiếng Ba Lan + ${imgs.length} ảnh sang trình đăng Facebook!`
+            : 'Đã chuyển bài tiếng Ba Lan sang trình đăng Facebook!',
+          'success'
+        );
+      };
+
+      const addToPickTask = (idx) => {
+        const item = cachedTrends[idx];
+        if (!item) return;
+        TaskManager.addProgrammaticTask(`Przygotować partię B2B: ${item.productNamePl} (${item.packagingPl})`, 'Nhặt hàng Wólka');
+        showToast('Đã thêm đầu việc vào danh sách quản lý kho!', 'success');
+      };
+
+      const toggleFbStream = () => {
+        const body = document.getElementById('fbStreamBody');
+        if (body) body.classList.toggle('hidden');
+      };
+
+      const fetchPageFeed = async () => {
+        const { fbPageId, fbToken } = Store.get().config;
+        if (!fbPageId || !fbToken) {
+          UI.openModal('apiModal');
+          showToast('Vui lòng cấu hình Facebook Page ID & Token để lấy bài từ Fanpage Feed!', 'warning');
+          return;
+        }
+        try {
+          const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(fbPageId)}/feed?fields=message,created_time&limit=8&access_token=${encodeURIComponent(fbToken)}`;
+          const res = await fetch(url);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+          const msgs = (data.data || []).map(p => p.message).filter(Boolean);
+          if (!msgs.length) {
+            showToast('Không có bài viết gần đây trên Fanpage Feed.', 'info');
+            return;
+          }
+          const box = document.getElementById('trendFbFeedInput');
+          if (box) box.value = msgs.join('\n---\n');
+          document.getElementById('fbStreamBody')?.classList.remove('hidden');
+          showToast(`Đã tải ${msgs.length} bài gần nhất từ Fanpage Feed để AI phân tích!`, 'success');
+        } catch (err) {
+          showToast('Lỗi lấy Fanpage Feed: ' + err.message, 'error');
+        }
+      };
+
+      return { scan, handleImages, removeImage, pushToFb, addToPickTask, toggleFbStream, fetchPageFeed };
+    })();
+
+    /**
+     * 11. VISION & WEB PRICE COMPARATOR MODULE
+     */
+    const VisionAnalyzer = (() => {
+      let visionImages = [];
+
+      const handleFiles = async (e) => {
+        const files = Array.from(e.target.files || []).slice(0, 8 - visionImages.length);
+        for (const file of files) {
+          const compressed = await ImagePipeline.compressFile(file);
+          visionImages.push(compressed);
+        }
+        e.target.value = '';
+        renderThumbnails();
+      };
+
+      const renderThumbnails = () => {
+        const markup = visionImages.map((img, idx) => `
+          <div class="relative aspect-square rounded-lg overflow-hidden border border-mhw-border bg-mhw-bg">
+            <img src="${img.dataUrl}" class="w-full h-full object-cover" />
+            <button type="button" onclick="VisionAnalyzer.removeImage(${idx})" class="absolute top-1 right-1 bg-black/75 text-rose-400 rounded-full p-0.5">
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          </div>
+        `).join('');
+        const grid = document.getElementById('visionPreviewGrid');
+        if (grid) grid.innerHTML = markup;
+        const postGrid = document.getElementById('visionPostImagesGrid');
+        if (postGrid) postGrid.innerHTML = markup;
+        lucide.createIcons();
+      };
+
+      const removeImage = (idx) => {
+        visionImages.splice(idx, 1);
+        renderThumbnails();
+      };
+
+      const analyze = async () => {
+        const refUrl = document.getElementById('visionRefUrl').value.trim();
+        const internalNote = document.getElementById('visionInternalNote').value.trim();
+
+        if (visionImages.length === 0 && !refUrl) {
+          showToast('Vui lòng tải lên ít nhất 1 ảnh sản phẩm hoặc nhập link tham chiếu!', 'error');
+          return;
+        }
+
+        const btn = document.getElementById('btnAnalyzeVision');
+        btn.disabled = true;
+        btn.innerHTML = `<span class="animate-spin">⏳</span><span>AI đang đọc ảnh & đối chiếu web...</span>`;
+
+        try {
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}
+Przeanalizuj dostarczone zdjęcia produktu z hurtowni oraz dane referencyjne:
+- Link referencyjny: ${refUrl || 'Sprawdź dopasowanie na https://mixhurtwolka.shop lub https://wolka-centrum.eu/'}
+- Notatka wewnętrzna magazynu: ${internalNote || 'Brak dodatkowej notatki'}
+
+Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o strukturze:
+{
+  "packagingPl": "Specyfikacja pakowania po polsku (np. Karton 24 szt. / Paleta)",
+  "internalWholesalePln": "Cena hurtowa netto i brutto z VAT 23% (np. 25,00 PLN netto / 30,75 PLN brutto)",
+  "internalMarketPln": "Porównanie z rynkiem PL / Allegro / mixhurtwolka.shop",
+  "marginAssessment": "Krótka ocena marży i potencjału rotacji (dla właściciela)",
+  "polishSeoTitle": "Tytuł produktu na stronę mixhurtwolka.shop po polsku (BEZ CENY)",
+  "polishWebDescription": "Profesjonalny opis produktu B2B na stronę internetową mixhurtwolka.shop w 100% po polsku (cechy produktu, pakowanie karton/paleta, wysyłka 24h DPD/InPost/COD, CTA Messenger + tel. +48 880 659 992 — BEZ PODAWANIA CEN)",
+  "polishFbCaption": "Gotowy post sprzedażowy B2B na Facebooka Hurtownia MixHurt Wólka w 100% po polsku (BEZ PODAWANIA CEN, CTA Messenger + tel. +48 880 659 992, link https://mixhurtwolka.shop, hashtagi)"
+}`;
+
+          const parts = [{ text: prompt }];
+          for (const img of visionImages) {
+            parts.push({
+              inline_data: {
+                mime_type: img.mimeType,
+                data: img.base64
+              }
+            });
+          }
+
+          const rawText = await GeminiService.callWithRetry({
+            contents: [{ parts }],
+            tools: [{ google_search: {} }]
+          });
+
+          const data = GeminiService.extractJson(rawText);
+
+          document.getElementById('visPackagingBadge').textContent = data.packagingPl || 'Karton hurtowy';
+          document.getElementById('visWholesalePrice').textContent = data.internalWholesalePln || '—';
+          document.getElementById('visMarketPrice').textContent = data.internalMarketPln || '—';
+          document.getElementById('visMarginNote').textContent = data.marginAssessment || '—';
+          document.getElementById('visPolishTitle').value = data.polishSeoTitle || '';
+          document.getElementById('visPolishWebDesc').value = data.polishWebDescription || '';
+          document.getElementById('visPolishFbCaption').value = data.polishFbCaption || '';
+
+          document.getElementById('visionEmptyState').classList.add('hidden');
+          document.getElementById('visionOutputContainer').classList.remove('hidden');
+
+          // Cross-match live mixhurtwolka.shop catalog
+          const matchedLive = StoreCatalog.findMatches(`${data.polishSeoTitle || ''} ${internalNote || ''}`, 4);
+          const matchBox = document.getElementById('visionLiveMatchesBox');
+          const matchList = document.getElementById('visionLiveMatchesList');
+          const matchCnt = document.getElementById('visionLiveMatchCount');
+          if (matchBox && matchList) {
+            if (matchedLive.length > 0) {
+              matchBox.classList.remove('hidden');
+              if (matchCnt) matchCnt.textContent = `${matchedLive.length} SP sẵn kho`;
+              matchList.innerHTML = matchedLive.map(mp => `
+                <a href="/?produkt=${encodeURIComponent(mp.id)}" target="_blank" rel="noopener" class="flex items-center gap-2.5 p-2 rounded-lg bg-mhw-surface border border-mhw-border hover:border-mhw-lime transition">
+                  <img src="${escapeHtml(mp.imageUrl)}" class="w-12 h-12 rounded-md object-contain bg-white shrink-0 border border-mhw-border" />
+                  <div class="min-w-0 flex-1 text-[11px]">
+                    <div class="font-bold text-white truncate">${escapeHtml(mp.name)}</div>
+                    <div class="text-mhw-muted font-mono truncate">${escapeHtml(mp.sku)} • ${escapeHtml(mp.category)}</div>
+                    <div class="text-mhw-lime font-mono font-bold">${Number(mp.packPrice || 0).toFixed(2)} zł netto • ${mp.packSize || 1} szt./pak.</div>
+                  </div>
+                </a>
+              `).join('');
+            } else {
+              matchBox.classList.add('hidden');
+            }
+          }
+
+          // Prefill publish-to-web inputs if price/pack numbers are detectable
+          const numPrice = String(data.internalWholesalePln || internalNote || '').match(/(\d+[.,]\d+|\d+)/);
+          if (numPrice && document.getElementById('visPubPrice') && !document.getElementById('visPubPrice').value) {
+            document.getElementById('visPubPrice').value = numPrice[1].replace(',', '.');
+          }
+          const numPack = String(data.packagingPl || internalNote || '').match(/(\d+)\s*szt/i);
+          if (numPack && document.getElementById('visPubPack')) {
+            document.getElementById('visPubPack').value = numPack[1];
+          }
+
+          Logger.push('INFO', 'VisionAnalyzer', `Przeanalizowano produkt: ${data.polishSeoTitle}`);
+          showToast('Đã phân tích ảnh, đối chiếu giá & tạo mô tả tiếng Ba Lan!', 'success');
+        } catch (err) {
+          Logger.push('ERROR', 'VisionAnalyzer', err.message);
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = `<i data-lucide="cpu" class="w-4 h-4"></i><span>Phân Tích Ảnh, Đối Chiếu Giá & Viết Mô Tả PL</span>`;
+          lucide.createIcons();
+        }
+      };
+
+      const copyWebDescription = async () => {
+        const title = document.getElementById('visPolishTitle').value.trim();
+        const desc = document.getElementById('visPolishWebDesc').value.trim();
+        await navigator.clipboard.writeText(`${title}\n\n${desc}`);
+        showToast('Đã copy tiêu đề & mô tả SEO tiếng Ba Lan cho mixhurtwolka.shop!', 'success');
+      };
+
+      const pushToFacebookComposer = () => {
+        const caption = document.getElementById('visPolishFbCaption').value.trim();
+        document.getElementById('fbPostText').value = caption;
+        if (visionImages.length > 0) {
+          FBComposer.setImagesDirectly(visionImages);
+        }
+        FBComposer.updatePreview();
+        UI.switchTab('workspace');
+        showToast('Đã chuyển ảnh và bài viết tiếng Ba Lan sang trình đăng Facebook!', 'success');
+      };
+
+      const publishToStorefront = async () => {
+        const name = document.getElementById('visPolishTitle')?.value.trim() || '';
+        const desc = document.getElementById('visPolishWebDesc')?.value.trim() || '';
+        const category = document.getElementById('visPubCat')?.value || 'Odzież';
+        const packPrice = parseFloat(document.getElementById('visPubPrice')?.value || '0');
+        const packSize = parseInt(document.getElementById('visPubPack')?.value || '6', 10) || 6;
+        let sku = (document.getElementById('visPubSku')?.value || '').trim().toUpperCase();
+        if (!name || !packPrice || packPrice <= 0) {
+          showToast('Vui lòng nhập Tên sản phẩm và Giá netto (PLN) trước khi đăng lên web!', 'error');
+          return;
+        }
+        if (!sku) {
+          sku = `MHW-CC-${Math.floor(10000 + Math.random() * 89999)}`;
+        }
+        const btn = document.getElementById('btnVisPublishWeb');
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang đăng lên mixhurtwolka.shop...</span>`;
+        }
+        try {
+          let imageUrl = '';
+          if (visionImages.length > 0) {
+            const upRes = await fetch('/api/admin/media', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ dataUrl: visionImages[0].dataUrl })
+            });
+            const upData = await upRes.json();
+            if (!upRes.ok) throw new Error(upData?.error || 'Lỗi tải ảnh lên máy chủ');
+            imageUrl = upData.url || '';
+          }
+          const prodRes = await fetch('/api/admin/products', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sku,
+              category,
+              name,
+              packSize,
+              packPrice,
+              variant: `Pakiet ${packSize} szt. • ${category}`,
+              badge: 'NOWOŚĆ',
+              stock: 'Dostępny',
+              imageUrl,
+              desc
+            })
+          });
+          const prodData = await prodRes.json();
+          if (!prodRes.ok) throw new Error(prodData?.error || 'Lỗi đăng sản phẩm vào D1');
+          Logger.push('INFO', 'Storefront', `Opublikowano produkt ${sku} na mixhurtwolka.shop!`);
+          showToast(`🚀 Đã đăng thành công "${name}" (SKU: ${sku}) lên mixhurtwolka.shop!`, 'success');
+          StoreCatalog.load(true);
+        } catch (err) {
+          Logger.push('ERROR', 'Storefront', err.message);
+          showToast(err.message, 'error');
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<i data-lucide="globe" class="w-3.5 h-3.5"></i><span>Đăng Sản Phẩm Lên mixhurtwolka.shop Ngay</span>`;
+            lucide.createIcons();
+          }
+        }
+      };
+
+      return {
+        handleFiles,
+        removeImage,
+        analyze,
+        copyWebDescription,
+        pushToFacebookComposer,
+        publishToStorefront
+      };
+    })();
+
+    /**
+     * 12. AUTO-PILOT SCHEDULER (06:00 & 12:00) + GOOGLE APPS SCRIPT GENERATOR
+     */
+    const AutoPilot = (() => {
+      let intervalId = null;
+
+      const toggle = (enabled) => {
+        Store.set(s => { s.autoPilot.enabled = enabled; });
+        syncUI();
+        if (enabled) {
+          startWatcher();
+          showToast('Đã bật Auto-Pilot tự động săn trend & đăng bài lúc 06:00 và 12:00!', 'success');
+        } else {
+          stopWatcher();
+          showToast('Đã tạm dừng Auto-Pilot trên trình duyệt.', 'info');
+        }
+      };
+
+      const startWatcher = () => {
+        if (intervalId) clearInterval(intervalId);
+        intervalId = setInterval(checkClock, 30000);
+      };
+
+      const stopWatcher = () => {
+        if (intervalId) clearInterval(intervalId);
+        intervalId = null;
+      };
+
+      const checkClock = () => {
+        const state = Store.get();
+        if (!state.autoPilot.enabled) return;
+
+        const now = new Date();
+        const todayStr = now.toISOString().slice(0, 10);
+        const h = now.getHours();
+        const m = now.getMinutes();
+
+        if (h === 6 && m === 0 && state.autoPilot.lastMorningDate !== todayStr) {
+          Store.set(s => { s.autoPilot.lastMorningDate = todayStr; });
+          executeCycle('morning');
+        } else if (h === 12 && m === 0 && state.autoPilot.lastNoonDate !== todayStr) {
+          Store.set(s => { s.autoPilot.lastNoonDate = todayStr; });
+          executeCycle('noon');
+        }
+      };
+
+      const executeCycle = async (slot) => {
+        const category = slot === 'morning'
+          ? 'AGD, wyposażenie domu i gadżety kuchenne (Gia dụng & Tiện ích nhà cửa)'
+          : 'Zabawki, modele autek i zestawy prezentowe (Đồ chơi & Quà tặng)';
+
+        Logger.push('INFO', 'AutoPilot', `Uruchomiono cykl automatyczny (${slot})...`);
+        showToast(`Đang chạy Auto-Pilot (${slot === 'morning' ? 'Ca Sáng AGD' : 'Ca Trưa Đồ Chơi'})...`, 'info');
+
+        try {
+          const items = await TrendHunter.scan(category);
+          if (items && items.length > 0) {
+            const topPost = items[0].fbPostPl;
+            document.getElementById('fbPostText').value = topPost;
+            FBComposer.updatePreview();
+
+            const cfg = Store.get().config;
+            let statusMsg = `Đã soạn bài ${slot} lúc ${new Date().toLocaleTimeString('vi-VN')}`;
+            if (cfg.fbPageId && cfg.fbToken && cfg.fbToken.startsWith('EAA')) {
+              const pub = await MetaGraphService.publishPost(topPost, []);
+              statusMsg += ` & ĐĂNG LÊN PAGE (ID: ${pub.id})`;
+              showToast('Auto-Pilot đã tự động đăng bài lên Fanpage thành công!', 'success');
+            } else {
+              statusMsg += ` (Chưa có Token EAA... nên đã lưu sẵn vào trình soạn thảo)`;
+              showToast('Auto-Pilot đã soạn xong bài! Hãy nhập Token EAA... để tự đăng.', 'info');
+            }
+            Store.set(s => { s.autoPilot.lastRunLog = statusMsg; });
+            syncUI();
+          }
+        } catch (err) {
+          Logger.push('ERROR', 'AutoPilot', err.message);
+        }
+      };
+
+      const renderCloudScript = () => {
+        const cfg = Store.get().config;
+        const keyVal = cfg.geminiKey || 'DIEN_GEMINI_API_KEY_MOI_CUA_BAN';
+        const pageVal = cfg.fbPageId || '1487853314410075';
+        const tokenVal = (cfg.fbToken && cfg.fbToken.startsWith('EAA')) ? cfg.fbToken : 'DIEN_PAGE_ACCESS_TOKEN_BAT_DAU_BANG_EAA';
+        const modelVal = cfg.geminiModel || 'gemini-3-flash-preview';
+
+        const code = `function autoPostMixHurtWolka() {
+  // 1. THÔNG SỐ CẤU HÌNH CỦA BẠN (Chạy ngầm 24/7 trên Google Cloud)
+  var GEMINI_API_KEY = "${keyVal}";
+  var PAGE_ID = "${pageVal}";
+  var PAGE_ACCESS_TOKEN = "${tokenVal}";
+
+  // Phân chia nhóm sản phẩm Ca Sáng (06:00) & Ca Trưa (12:00)
+  var currentHour = new Date().getHours();
+  var sessionFocus = (currentHour < 10)
+    ? "Priorytet: AGD, wyposażenie domu oraz artykuły dekoracyjne."
+    : "Priorytet: Zabawki (modele autek, zestawy prezentowe) oraz kolekcja sezonowa.";
+
+  // 2. GỌI GEMINI AI (${modelVal}) SĂN XU HƯỚNG BA LAN -> ĐỐI CHIẾU WEB -> VIẾT BÀI TIẾNG BA LAN
+  var prompt = "Jesteś copywriterem B2B hurtowni Hurtownia MixHurt Wólka (Wólka Kosowska). "
+    + "KROK 1: Wyszukaj produkty będące obecnie na topie (hot trend) na całym rynku w Polsce (Google Trends Polska, Allegro, Empik, Ceneo). " + sessionFocus + " "
+    + "KROK 2: Sprawdź dopasowanie i ofertę na stronie https://mixhurtwolka.shop (jeśli danego produktu nie ma na mixhurtwolka.shop, wyszukaj go na stronie zapasowej https://wolka-centrum.eu/). "
+    + "KROK 3: Napisz JEDEN gotowy post sprzedażowy B2B na Facebooka w 100% po polsku. "
+    + "ZASADY: ZERO cen publicznych w poście! Podkreśl sprzedaż hurtową (całe kartony oraz palety), wysyłkę w 24h na terenie Polski i UE (DPD, InPost, COD). "
+    + "Zakończ CTA: '💬 Napisz do nas na Messengerze lub WhatsApp — zapytaj o cenę hurtową! 📞 Telefon: +48 880 659 992 🌐 https://mixhurtwolka.shop' oraz hashtagami #WólkaKosowska #MixHurtWolka #SprzedażHurtowa. "
+    + "Zwróć wyłącznie treść posta bez żadnego wstępu.";
+
+  var geminiUrl = "https://generativelanguage.googleapis.com/v1beta/models/${modelVal}:generateContent";
+  var geminiPayload = {
+    "contents": [{ "parts": [{ "text": prompt }] }],
+    "tools": [{ "google_search": {} }]
+  };
+
+  var geminiResponse = UrlFetchApp.fetch(geminiUrl, {
+    "method": "post",
+    "contentType": "application/json",
+    "headers": { "x-goog-api-key": GEMINI_API_KEY },
+    "payload": JSON.stringify(geminiPayload),
+    "muteHttpExceptions": true
+  });
+
+  var geminiData = JSON.parse(geminiResponse.getContentText());
+  if (geminiData.error) {
+    Logger.log("Lỗi Gemini API: " + JSON.stringify(geminiData.error));
+    return;
+  }
+
+  var postContent = geminiData.candidates[0].content.parts[0].text;
+
+  // 3. TỰ ĐỘNG ĐĂNG THẲNG LÊN FANPAGE FACEBOOK QUA GRAPH API v21.0
+  var fbUrl = "https://graph.facebook.com/v21.0/" + PAGE_ID + "/feed";
+  var fbResponse = UrlFetchApp.fetch(fbUrl, {
+    "method": "post",
+    "payload": {
+      "message": postContent,
+      "access_token": PAGE_ACCESS_TOKEN
+    },
+    "muteHttpExceptions": true
+  });
+
+  Logger.log("Kết quả đăng Facebook: " + fbResponse.getContentText());
+}`;
+        const el = document.getElementById('cloudScriptCode');
+        if (el) el.textContent = code;
+      };
+
+      const copyCloudScript = async () => {
+        const text = document.getElementById('cloudScriptCode').textContent;
+        await navigator.clipboard.writeText(text);
+        showToast('Đã copy mã Google Apps Script 24/7! Hãy dán vào script.google.com.', 'success');
+      };
+
+      const syncUI = () => {
+        const ap = Store.get().autoPilot;
+        const toggleEl = document.getElementById('autoPilotToggle');
+        const statusEl = document.getElementById('autoPilotStatusText');
+        const logEl = document.getElementById('autoPilotLastRun');
+
+        if (toggleEl) toggleEl.checked = !!ap.enabled;
+        if (statusEl) {
+          statusEl.textContent = ap.enabled ? 'Đang chạy tự động' : 'Đang tắt';
+          statusEl.className = ap.enabled ? 'text-xs font-bold text-mhw-lime' : 'text-xs font-bold text-mhw-muted';
+        }
+        if (logEl && ap.lastRunLog) {
+          logEl.textContent = ap.lastRunLog;
+        }
+        renderCloudScript();
+      };
+
+      return { toggle, startWatcher, executeCycle, copyCloudScript, syncUI };
+    })();
+
+    /**
+     * 13. UI NAVIGATION & CONFIG MANAGER
+     */
+    const UI = (() => {
+      const switchTab = (tabName) => {
+        ['workspace', 'trends', 'vision', 'autopilot'].forEach(t => {
+          document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
+          const btn = document.getElementById(`tab-${t}`);
+          btn.className = t === tabName
+            ? 'tab-active px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition'
+            : 'tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition';
+        });
+        if (tabName === 'autopilot') AutoPilot.syncUI();
+      };
+
+      const openModal = (id) => document.getElementById(id).classList.remove('hidden');
+      const closeModal = (id) => document.getElementById(id).classList.add('hidden');
+
+      return { switchTab, openModal, closeModal };
+    })();
+
+    const ConfigManager = (() => {
+      const syncUI = () => {
+        const { geminiKey, geminiModel, fbPageId, fbToken } = Store.get().config;
+        document.getElementById('cfgGeminiKey').value = geminiKey || '';
+        document.getElementById('cfgGeminiModel').value = geminiModel || 'gemini-3-flash-preview';
+        document.getElementById('cfgFbPageId').value = fbPageId || '';
+        document.getElementById('cfgFbToken').value = fbToken || '';
+
+        const badge = document.getElementById('activeModelBadge');
+        if (badge) badge.textContent = geminiModel || 'gemini-3-flash-preview';
+
+        const dot = document.getElementById('geminiStatusDot');
+        dot.className = geminiKey
+          ? 'w-2 h-2 rounded-full bg-mhw-lime live-dot'
+          : 'w-2 h-2 rounded-full bg-emerald-400';
+
+        const warn = document.getElementById('tokenWarningText');
+        if (warn) {
+          warn.classList.toggle('hidden', !fbToken || fbToken.startsWith('EAA'));
+        }
+        AutoPilot.renderCloudScript();
+      };
+
+      const save = () => {
+        Store.set(s => {
+          s.config.geminiKey = document.getElementById('cfgGeminiKey').value.trim();
+          s.config.geminiModel = document.getElementById('cfgGeminiModel').value;
+          s.config.fbPageId = document.getElementById('cfgFbPageId').value.trim();
+          s.config.fbToken = document.getElementById('cfgFbToken').value.trim();
+        });
+        Store.saveNow();
+        syncUI();
+        UI.closeModal('apiModal');
+        Logger.push('INFO', 'Config', 'Zaktualizowano klucze API i model AI.');
+        showToast('Đã lưu cấu hình API thành công!', 'success');
+      };
+
+      const testConnections = async () => {
+        const resBox = document.getElementById('apiTestResult');
+        resBox.classList.remove('hidden');
+        resBox.innerHTML = `<span class="text-sky-400">⏳ Đang kiểm tra kết nối Gemini AI và Facebook Graph API...</span>`;
+
+        const key = document.getElementById('cfgGeminiKey').value.trim();
+        const model = document.getElementById('cfgGeminiModel').value;
+        const pageId = document.getElementById('cfgFbPageId').value.trim();
+        const token = document.getElementById('cfgFbToken').value.trim();
+
+        let geminiStatus = '❌ Chưa nhập Gemini Key';
+        if (!key) {
+          try {
+            const r = await fetch('/api/admin/gemini', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ model, payload: { contents: [{ parts: [{ text: 'OK' }] }] } })
+            });
+            const d = await r.json().catch(() => ({}));
+            geminiStatus = r.ok
+              ? `✅ Gemini (${model} • Server Proxy): Kết nối tốt!`
+              : `⚠️ Server Proxy (${r.status}): ${d?.error?.message || d?.error || 'Chưa có GEMINI_API_KEY trên server — có thể nhập key riêng bên trên'}`;
+          } catch (e) {
+            geminiStatus = `❌ Gemini Server Proxy lỗi mạng: ${e.message}`;
+          }
+        } else {
+          try {
+            const studioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+            let r = await fetch(studioUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': key
+              },
+              body: JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }] })
+            });
+            let d = await r.json().catch(() => ({}));
+            let endpointLabel = 'AI Studio';
+            if (!r.ok && key.startsWith('AQ.') && (r.status === 401 || r.status === 403)) {
+              const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+              r = await fetch(vertexUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': key
+                },
+                body: JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }] })
+              });
+              d = await r.json().catch(() => ({}));
+              endpointLabel = 'Vertex Express';
+            }
+            geminiStatus = r.ok
+              ? `✅ Gemini (${model} • ${endpointLabel}): Kết nối tốt!`
+              : `❌ Gemini Lỗi: ${d?.error?.message || r.status}`;
+          } catch (e) {
+            geminiStatus = `❌ Gemini Lỗi mạng: ${e.message}`;
+          }
+        }
+
+        let fbStatus = '⚠️ Chưa nhập Facebook Token';
+        if (token) {
+          if (!token.startsWith('EAA')) {
+            fbStatus = '❌ Facebook Token sai định dạng (phải bắt đầu bằng EAA..., không dùng App Secret).';
+          } else {
+            try {
+              const r = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(pageId || 'me')}?fields=name,id&access_token=${encodeURIComponent(token)}`);
+              const d = await r.json();
+              fbStatus = r.ok ? `✅ Facebook Page: ${d.name} (ID: ${d.id})` : `❌ Facebook Lỗi: ${d?.error?.message || r.status}`;
+            } catch (e) {
+              fbStatus = `❌ Facebook Lỗi mạng: ${e.message}`;
+            }
+          }
+        }
+
+        resBox.innerHTML = `<div class="space-y-1 text-white"><div>${escapeHtml(geminiStatus)}</div><div>${escapeHtml(fbStatus)}</div></div>`;
+      };
+
+      return { syncUI, save, testConnections };
+    })();
+
+    /**
+     * 14. JSON BACKUP & RESTORE
+     */
+    const DataIO = (() => {
+      const exportJSON = () => {
+        const blob = new Blob([JSON.stringify(Store.get(), null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `mixhurtwolka-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Đã xuất tệp sao lưu dữ liệu JSON!', 'success');
+      };
+
+      const importJSON = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            Store.set(s => Object.assign(s, parsed));
+            Store.saveNow();
+            ConfigManager.syncUI();
+            TaskManager.render();
+            GroupSharer.render();
+            AutoPilot.syncUI();
+            if (parsed.draftPost) {
+              document.getElementById('fbPostText').value = parsed.draftPost;
+              FBComposer.updatePreview();
+            }
+            showToast('Đã khôi phục dữ liệu thành công!', 'success');
+          } catch (err) {
+            showToast('Tệp JSON không hợp lệ!', 'error');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      };
+
+      return { exportJSON, importJSON };
+    })();
+
+    const ThemeManager = (() => {
+      const KEY = 'mhw_theme';
+      const get = () => (document.documentElement.classList.contains('light') ? 'light' : 'dark');
+      const apply = (theme) => {
+        document.documentElement.classList.remove('dark', 'light');
+        document.documentElement.classList.add(theme);
+        try { localStorage.setItem(KEY, theme); } catch (e) {}
+        syncUI();
+      };
+      const syncUI = () => {
+        const isLight = get() === 'light';
+        const sun = document.getElementById('themeIconSun');
+        const moon = document.getElementById('themeIconMoon');
+        if (sun && moon) {
+          sun.classList.toggle('hidden', !isLight);
+          moon.classList.toggle('hidden', isLight);
+        }
+      };
+      const toggle = () => {
+        const next = get() === 'dark' ? 'light' : 'dark';
+        apply(next);
+        showToast(next === 'light' ? 'Đã chuyển sang Giao diện Sáng (Light Mode)' : 'Đã chuyển sang Giao diện Tối (Dark Mode)', 'info');
+      };
+      return { get, apply, syncUI, toggle };
+    })();
+
+    /**
+     * 15. ADMIN AUTHENTICATION GATE (Shared HttpOnly Session with mixhurtwolka.shop)
+     */
+    const AdminAuth = (() => {
+      const unlock = () => {
+        document.getElementById('adminAuthGate')?.classList.add('hidden');
+        StoreCatalog.load(false);
+      };
+
+      const lock = () => {
+        const gate = document.getElementById('adminAuthGate');
+        const checking = document.getElementById('adminAuthChecking');
+        const form = document.getElementById('adminGateForm');
+        if (gate) gate.classList.remove('hidden');
+        if (checking) checking.classList.add('hidden');
+        if (form) form.classList.remove('hidden');
+      };
+
+      const checkSession = async () => {
+        try {
+          const res = await fetch('/api/admin/me', { credentials: 'same-origin' });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data?.authenticated) {
+            Logger.push('INFO', 'AdminAuth', 'Sesja Admin aktywna — odblokowano Command Center.');
+            unlock();
+            return true;
+          }
+        } catch (err) {
+          Logger.push('WARN', 'AdminAuth', 'Błąd sprawdzania sesji: ' + err.message);
+        }
+        lock();
+        return false;
+      };
+
+      const login = async (e) => {
+        e.preventDefault();
+        const username = document.getElementById('ccAdminUser')?.value.trim() || 'admin';
+        const password = document.getElementById('ccAdminPass')?.value || '';
+        const errEl = document.getElementById('ccAdminErr');
+        const btn = document.getElementById('btnCcAdminLogin');
+        if (errEl) errEl.classList.add('hidden');
+        if (btn) { btn.disabled = true; btn.textContent = 'Đang xác thực...'; }
+        try {
+          const res = await fetch('/api/admin/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data?.error || 'Sai tài khoản hoặc mật khẩu Admin.');
+          document.getElementById('ccAdminPass').value = '';
+          unlock();
+          showToast('Đăng nhập Admin thành công! Đang đồng bộ kho hàng...', 'success');
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err.message;
+            errEl.classList.remove('hidden');
+          }
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Đăng Nhập Command Center'; }
+        }
+      };
+
+      const logout = async () => {
+        try {
+          await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' });
+        } catch {}
+        lock();
+        showToast('Đã đăng xuất phiên Admin.', 'info');
+      };
+
+      return { checkSession, login, logout, unlock, lock };
+    })();
+
+    /**
+     * 16. LIVE STOREFRONT CATALOG & ORDERS BRIDGE (mixhurtwolka.shop)
+     */
+    const StoreCatalog = (() => {
+      let products = [];
+      let orders = [];
+      let loaded = false;
+
+      const norm = (s) => String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/ł/g, 'l');
+
+      const load = async (force = false) => {
+        if (loaded && !force) return;
+        const statusEl = document.getElementById('kpiSyncStatus');
+        if (statusEl) statusEl.textContent = 'Đang đồng bộ kho live...';
+        try {
+          const [bootRes, manifestRes, extraRes, ordersRes] = await Promise.all([
+            fetch('/api/bootstrap', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : { products: [] }).catch(() => ({ products: [] })),
+            fetch('/pimg/manifest.json?v=hd4').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+            fetch('/pimg/extra-products.json?v=hd4').then(r => r.ok ? r.json() : []).catch(() => []),
+            fetch('/api/admin/orders', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : { orders: [] }).catch(() => ({ orders: [] }))
+          ]);
+
+          const manifest = manifestRes || {};
+          const dbProducts = (bootRes?.products || []).map(p => {
+            const mapped = manifest[p.id];
+            return (mapped && (!p.imageUrl || p.imageUrl.startsWith('/api/media/')))
+              ? { ...p, imageUrl: mapped }
+              : p;
+          });
+          const seen = new Set(dbProducts.map(p => p.id));
+          const extras = (extraRes || []).filter(p => p && p.id && !seen.has(p.id));
+          products = [...extras, ...dbProducts].filter(p => p.imageUrl);
+          orders = ordersRes?.orders || [];
+          loaded = true;
+
+          const cats = Array.from(new Set(products.map(p => p.category).filter(Boolean))).sort();
+          const newOrdersCount = orders.filter(o => o.status === 'Nowe').length;
+
+          const kProd = document.getElementById('kpiLiveProducts');
+          const kCat = document.getElementById('kpiLiveCategories');
+          const kOrd = document.getElementById('kpiLiveOrders');
+          const pBadge = document.getElementById('pickerCatalogBadge');
+          if (kProd) kProd.textContent = products.length.toLocaleString('pl-PL');
+          if (kCat) kCat.textContent = String(cats.length);
+          if (kOrd) kOrd.textContent = `${newOrdersCount} / ${orders.length}`;
+          if (statusEl) statusEl.textContent = `✓ Đã đồng bộ (${new Date().toLocaleTimeString('vi-VN')})`;
+          if (pBadge) pBadge.textContent = `${products.length.toLocaleString('pl-PL')} SP sẵn kho`;
+
+          const catSel = document.getElementById('liveCatalogCatFilter');
+          if (catSel) {
+            catSel.innerHTML = `<option value="ALL">Tất cả (${products.length})</option>` +
+              cats.map(c => {
+                const cnt = products.filter(p => p.category === c).length;
+                return `<option value="${escapeHtml(c)}">${escapeHtml(c)} (${cnt})</option>`;
+              }).join('');
+          }
+
+          Logger.push('INFO', 'StoreCatalog', `Zsynchronizowano ${products.length} produktów i ${orders.length} zamówień z mixhurtwolka.shop.`);
+        } catch (err) {
+          if (statusEl) statusEl.textContent = 'Lỗi đồng bộ kho';
+          Logger.push('ERROR', 'StoreCatalog', err.message);
+        }
+      };
+
+      const findMatches = (query, limit = 6, categoryFilter = 'ALL') => {
+        const tokens = norm(query).split(/[^a-z0-9]+/).filter(t => t.length >= 2);
+        let pool = categoryFilter !== 'ALL' ? products.filter(p => p.category === categoryFilter) : products;
+        if (tokens.length === 0) return pool.slice(0, limit);
+
+        const scored = [];
+        for (const p of pool) {
+          const hay = norm(`${p.sku || ''} ${p.name || ''} ${p.category || ''} ${p.variant || ''}`);
+          let s = 0;
+          for (const t of tokens) {
+            if (hay.includes(t)) s += (norm(p.sku || '').includes(t) ? 5 : 2);
+          }
+          if (s > 0) scored.push({ p, s });
+        }
+        scored.sort((a, b) => b.s - a.s);
+        return scored.slice(0, limit).map(x => x.p);
+      };
+
+      const renderPicker = () => {
+        const q = document.getElementById('liveCatalogSearch')?.value.trim() || '';
+        const cat = document.getElementById('liveCatalogCatFilter')?.value || 'ALL';
+        const box = document.getElementById('liveCatalogPickerResults');
+        if (!box) return;
+        if (!q && cat === 'ALL') {
+          box.classList.add('hidden');
+          box.innerHTML = '';
+          return;
+        }
+        const items = findMatches(q, 12, cat);
+        box.classList.remove('hidden');
+        if (items.length === 0) {
+          box.innerHTML = `<div class="col-span-full text-center py-3 text-xs text-mhw-muted">Không tìm thấy sản phẩm nào khớp trong kho web.</div>`;
+          return;
+        }
+        box.innerHTML = items.map(p => `
+          <div class="flex items-center gap-2.5 p-2 rounded-lg bg-mhw-surface border border-mhw-border hover:border-mhw-lime/60 transition">
+            <img src="${escapeHtml(p.imageUrl)}" class="w-12 h-12 rounded-md object-contain bg-white shrink-0 border border-mhw-border" />
+            <div class="min-w-0 flex-1">
+              <div class="text-[11px] font-bold text-white truncate">${escapeHtml(p.name)}</div>
+              <div class="text-[10px] font-mono text-mhw-muted truncate">${escapeHtml(p.sku || p.id)} • ${escapeHtml(p.category)}</div>
+              <div class="text-[10px] font-mono text-mhw-lime">${Number(p.packPrice || 0).toFixed(2)} zł netto • ${p.packSize || 1} szt./pak.</div>
+            </div>
+            <button type="button" onclick="StoreCatalog.pickForFb('${escapeHtml(p.id)}')" class="px-2 py-1.5 rounded-lg bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-[10px] shrink-0 transition">
+              + Nạp FB
+            </button>
+          </div>
+        `).join('');
+      };
+
+      const pickForFb = async (productId) => {
+        const p = products.find(x => x.id === productId);
+        if (!p) return;
+        const topicEl = document.getElementById('fbAiTopic');
+        if (topicEl) {
+          // Never expose internal price into FB AI topic prompt; keep specs + category
+          topicEl.value = `${p.name} (${p.category}, pakiet ${p.packSize || 1} szt., dostępne od ręki na mixhurtwolka.shop)`;
+        }
+        if (p.imageUrl) {
+          try {
+            const res = await fetch(p.imageUrl);
+            const blob = await res.blob();
+            const file = new File([blob], `${p.id}.jpg`, { type: blob.type || 'image/jpeg' });
+            const compressed = await ImagePipeline.compressFile(file, 1280, 0.88);
+            FBComposer.setImagesDirectly([compressed]);
+          } catch (err) {
+            Logger.push('WARN', 'StoreCatalog', 'Nie udało się załadować zdjęcia produktu: ' + err.message);
+          }
+        }
+        showToast(`Đã nạp ảnh HD & thông số "${p.name.slice(0, 40)}..." sang trình đăng FB!`, 'success');
+      };
+
+      const importOrdersToTasks = () => {
+        const newOrders = orders.filter(o => o.status === 'Nowe');
+        if (newOrders.length === 0) {
+          showToast('Hiện không có đơn hàng mới nào cần nạp vào việc kho.', 'info');
+          return;
+        }
+        let added = 0;
+        const existingTitles = new Set(Store.get().tasks.map(t => t.title));
+        for (const o of newOrders.slice(0, 10)) {
+          const title = `Đơn ${o.orderCode} — ${o.customerName || 'Khách sỉ'} (${o.totalCartons} thùng / ${o.totalPieces} szt.) • ${o.deliveryMethod}`;
+          if (!existingTitles.has(title)) {
+            TaskManager.addProgrammaticTask(title, 'Đóng gói DPD/InPost');
+            added++;
+          }
+        }
+        showToast(added > 0 ? `Đã nạp ${added} đơn hàng mới vào danh sách việc kho!` : 'Các đơn hàng mới đã có sẵn trong việc kho.', 'success');
+      };
+
+      return { load, findMatches, renderPicker, pickForFb, importOrdersToTasks, getProducts: () => products };
+    })();
+
+    /**
+     * BOOTSTRAP APPLICATION
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      Store.load();
+      ThemeManager.syncUI();
+      ConfigManager.syncUI();
+      TaskManager.render();
+      GroupSharer.render();
+      AutoPilot.syncUI();
+
+      if (Store.get().autoPilot.enabled) {
+        AutoPilot.startWatcher();
+      }
+
+      const savedDraft = Store.get().draftPost;
+      if (savedDraft) {
+        document.getElementById('fbPostText').value = savedDraft;
+      } else {
+        FBComposer.applyTemplate('official_intro');
+      }
+      FBComposer.updatePreview();
+      lucide.createIcons();
+      Logger.push('INFO', 'System', 'Mix Hurt Wolka Enterprise B2B AI Command Center v3.0 gotowy do pracy.');
+      AdminAuth.checkSession();
+    });
+  </script>
+</body>
+</html>

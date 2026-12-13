@@ -2035,6 +2035,75 @@ app.delete("/api/admin/viber/items/:id", async (c) => {
   return c.json({ ok: true, id });
 });
 
+// Admin-only server Gemini proxy for Command Center (uses Worker GEMINI_API_KEY secret when no browser key is entered)
+app.post("/api/admin/gemini", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const serverKey = (c.env.GEMINI_API_KEY || "").trim();
+  if (!serverKey) {
+    return c.json({ error: "Brak skonfigurowanego GEMINI_API_KEY na serwerze." }, 400);
+  }
+
+  let body: { model?: unknown; payload?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const rawModel = typeof body.model === "string" ? body.model.trim() : "gemini-3-flash-preview";
+  if (!/^[a-zA-Z0-9._-]{3,80}$/.test(rawModel)) {
+    return c.json({ error: "Nieprawidłowa nazwa modelu Gemini." }, 400);
+  }
+  if (!body.payload || typeof body.payload !== "object") {
+    return c.json({ error: "Brak parametru payload." }, 400);
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(rawModel)}:generateContent`;
+  const upstream = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": serverKey,
+    },
+    body: JSON.stringify(body.payload),
+  });
+
+  const text = await upstream.text();
+  return new Response(text, {
+    status: upstream.status,
+    headers: {
+      "Content-Type": upstream.headers.get("Content-Type") || "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+// Serve Enterprise B2B AI Command Center at /command-center (with tailored CSP + noindex; admin session gate inside UI + API)
+const COMMAND_CENTER_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://graph.facebook.com https://en.wikipedia.org https://commons.wikimedia.org; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+async function serveCommandCenter(c: AppContext) {
+  const assetRes = await c.env.ASSETS.fetch(new Request("https://local.assets/command-center.html"));
+  if (!assetRes.ok) {
+    return c.text("Command Center asset not found.", 404);
+  }
+  const headers = new Headers(assetRes.headers);
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("Cache-Control", "private, no-store");
+  headers.set("X-Robots-Tag", "noindex, nofollow");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Content-Security-Policy", COMMAND_CENTER_CSP);
+  return new Response(assetRes.body, { status: 200, headers });
+}
+
+app.get("/command-center", serveCommandCenter);
+app.get("/command-center/", serveCommandCenter);
+app.get("/command-center.html", serveCommandCenter);
+
 // Fallback for non-API routes -> delegate to Static Assets (SPA handling)
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
