@@ -2434,7 +2434,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         renderCloudScript();
       };
 
-      return { toggle, startWatcher, executeCycle, copyCloudScript, syncUI };
+      return { toggle, startWatcher, executeCycle, copyCloudScript, renderCloudScript, syncUI };
     })();
 
     /**
@@ -2885,27 +2885,33 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
      * BOOTSTRAP APPLICATION
      */
     window.addEventListener('DOMContentLoaded', () => {
-      Store.load();
-      ThemeManager.syncUI();
-      ConfigManager.syncUI();
-      TaskManager.render();
-      GroupSharer.render();
-      AutoPilot.syncUI();
-
-      if (Store.get().autoPilot.enabled) {
-        AutoPilot.startWatcher();
-      }
-
-      const savedDraft = Store.get().draftPost;
-      if (savedDraft) {
-        document.getElementById('fbPostText').value = savedDraft;
-      } else {
-        FBComposer.applyTemplate('official_intro');
-      }
-      FBComposer.updatePreview();
-      lucide.createIcons();
-      Logger.push('INFO', 'System', 'Mix Hurt Wolka Enterprise B2B AI Command Center v3.0 gotowy do pracy.');
       AdminAuth.checkSession();
+      try {
+        Store.load();
+        ThemeManager.syncUI();
+        ConfigManager.syncUI();
+        TaskManager.render();
+        GroupSharer.render();
+        AutoPilot.syncUI();
+
+        if (Store.get().autoPilot.enabled) {
+          AutoPilot.startWatcher();
+        }
+
+        const savedDraft = Store.get().draftPost;
+        if (savedDraft) {
+          document.getElementById('fbPostText').value = savedDraft;
+        } else {
+          FBComposer.applyTemplate('official_intro');
+        }
+        FBComposer.updatePreview();
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+        Logger.push('INFO', 'System', 'Mix Hurt Wolka Enterprise B2B AI Command Center v3.0 gotowy do pracy.');
+      } catch (err) {
+        Logger.push('ERROR', 'System', 'Bootstrap init error: ' + (err?.message || err));
+      }
     });
   </script>
 </body>
