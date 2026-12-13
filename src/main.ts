@@ -2569,8 +2569,18 @@ function renderImageSearchBanner() {
   const tagsEl = document.getElementById("imageSearchBannerTags");
 
   const a = state.imageSearch.analysis;
+  const topMatchId = state.imageSearch.matches[0]?.productId || "";
+
   if (thumb && state.imageSearch.activeDataUrl) {
     thumb.innerHTML = `<img src="${escapeHtml(state.imageSearch.activeDataUrl)}" alt="Szukane zdjęcie" class="w-full h-full object-cover">`;
+    if (topMatchId) {
+      thumb.dataset.searchPick = topMatchId;
+      thumb.classList.add("cursor-pointer", "hover:opacity-90", "transition");
+      thumb.title = "Kliknij, aby otworzyć najlepsze dopasowanie";
+    } else {
+      delete thumb.dataset.searchPick;
+      thumb.classList.remove("cursor-pointer", "hover:opacity-90", "transition");
+    }
   }
   if (countEl) {
     const n = state.imageSearch.matches.length;
@@ -2579,22 +2589,35 @@ function renderImageSearchBanner() {
   }
   if (summaryEl) {
     summaryEl.textContent = a.summary || a.productType || "Wyniki wyszukiwania zdjęciem";
+    if (topMatchId) {
+      summaryEl.dataset.searchPick = topMatchId;
+      summaryEl.classList.add("cursor-pointer", "hover:text-amberbrand-600", "transition");
+      summaryEl.title = "Kliknij, aby otworzyć najlepsze dopasowanie";
+    } else {
+      delete summaryEl.dataset.searchPick;
+      summaryEl.classList.remove("cursor-pointer", "hover:text-amberbrand-600", "transition");
+    }
   }
   if (tagsEl) {
     const chips = [
       a.category ? `Kat: ${a.category}` : "",
-      a.detectedSku ? `SKU: ${a.detectedSku}` : "",
+      state.isAdmin && a.detectedSku ? `SKU: ${a.detectedSku}` : "",
       ...a.colors.slice(0, 2),
       ...a.keywords.slice(0, 4),
     ].filter(Boolean);
-    tagsEl.innerHTML = chips
-      .map(
-        (tag) =>
-          `<span class="px-2 py-0.5 rounded-lg bg-surface border border-line text-[10px] font-semibold text-slate-600">${escapeHtml(
-            tag,
-          )}</span>`,
-      )
-      .join("");
+    const openTopBtn = topMatchId
+      ? `<button type="button" data-search-pick="${escapeHtml(topMatchId)}" class="px-2.5 py-0.5 rounded-lg bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 text-[10px] font-extrabold transition cursor-pointer">Otwórz produkt →</button>`
+      : "";
+    tagsEl.innerHTML =
+      openTopBtn +
+      chips
+        .map(
+          (tag) =>
+            `<span class="px-2 py-0.5 rounded-lg bg-surface border border-line text-[10px] font-semibold text-slate-600">${escapeHtml(
+              tag,
+            )}</span>`,
+        )
+        .join("");
   }
 }
 
