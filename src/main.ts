@@ -894,7 +894,7 @@ function renderCatalog() {
                   )}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>
                   <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(
                     p,
-                  )} szt.</span>
+                  )} szt./pak.</span>
                 </div>
               </div>
 
@@ -969,7 +969,7 @@ function renderCatalog() {
               </div>
             </td>
             <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
-            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} szt.</td>
+            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} szt./pak.</td>
             <td class="py-3.5 px-3 text-right font-display font-extrabold text-navy-900">${formatPLN(
               p.packPrice,
             )}</td>
@@ -1052,7 +1052,7 @@ function openQuickView(id: string) {
             }
             <span class="px-2.5 py-1 rounded-full font-bold bg-navy-900/5 border border-navy-900/10 text-navy-900">📦 ${getEffectivePackSize(
               p,
-            )} szt.</span>
+            )} szt./pak.</span>
             <span class="px-2.5 py-1 rounded-full font-semibold ${
               isSoldOut ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"
             }">${escapeHtml(p.stock)}</span>
