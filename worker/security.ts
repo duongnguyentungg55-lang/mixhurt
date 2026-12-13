@@ -108,7 +108,7 @@ export async function verifyPasswordHash(password: string, stored: string): Prom
 export function sanitizeImageUrl(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return "";
-  if (trimmed.startsWith("/api/media/")) return trimmed;
+  if (trimmed.startsWith("/api/media/") || trimmed.startsWith("/pimg/")) return trimmed;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
@@ -118,4 +118,72 @@ export function sanitizeImageUrl(url: string): string {
     return "";
   }
   return "";
+}
+
+const rateLimitStore = new Map<string, number[]>();
+const MAX_RATE_LIMIT_KEYS = 2000;
+
+export function checkSlidingWindowRateLimit(
+  bucket: string,
+  clientKey: string,
+  limit: number,
+  windowMs: number,
+  now = Date.now(),
+): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
+  const compositeKey = `${bucket}:${clientKey}`;
+  const cutoff = now - windowMs;
+  const existing = (rateLimitStore.get(compositeKey) ?? []).filter((ts) => ts > cutoff);
+
+  if (existing.length >= limit) {
+    const oldest = existing[0] ?? now;
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    rateLimitStore.set(compositeKey, existing);
+    return { allowed: false, remaining: 0, retryAfterSeconds };
+  }
+
+  existing.push(now);
+  if (rateLimitStore.size >= MAX_RATE_LIMIT_KEYS && !rateLimitStore.has(compositeKey)) {
+    const firstKey = rateLimitStore.keys().next().value;
+    if (firstKey) rateLimitStore.delete(firstKey);
+  }
+  rateLimitStore.set(compositeKey, existing);
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - existing.length),
+    retryAfterSeconds: 0,
+  };
+}
+
+export function isAllowedAdminOrigin(request: Request): boolean {
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    return true;
+  }
+
+  const fetchSite = (request.headers.get("Sec-Fetch-Site") || "").trim().toLowerCase();
+  if (fetchSite === "cross-site") {
+    return false;
+  }
+
+  const expectedHost = new URL(request.url).host.toLowerCase();
+  const origin = (request.headers.get("Origin") || "").trim();
+  if (origin) {
+    if (origin === "null") return false;
+    try {
+      return new URL(origin).host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = (request.headers.get("Referer") || "").trim();
+  if (referer) {
+    try {
+      return new URL(referer).host.toLowerCase() === expectedHost;
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
 }

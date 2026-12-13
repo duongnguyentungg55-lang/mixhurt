@@ -138,14 +138,38 @@ const OFFICIAL_LOGO_SVG = `
 `;
 
 const CATEGORY_LIST = [
-  { id: "Wszystkie", label: "Wszystkie" },
+  { id: "Wszystkie", label: "Wszystkie kategorie" },
   { id: "Odzież", label: "🧥 Odzież" },
-  { id: "AGD", label: "🏠 AGD" },
+  { id: "Perfumy, Kosmetyki i Zapachy", label: "🧴 Perfumy, Kosmetyki i Zapachy" },
+  { id: "Akcesoria", label: "🧣 Akcesoria" },
   { id: "Zabawki", label: "🧸 Zabawki" },
+  { id: "Skarpety", label: "🧦 Skarpety & Rajstopy" },
+  { id: "AGD", label: "🏠 AGD" },
   { id: "Prezenty", label: "🎁 Prezenty" },
+  { id: "Obuwie", label: "🥾 Obuwie" },
   { id: "Kolekcja Świąteczna", label: "🎄 Kolekcja Świąteczna" },
-  { id: "Palety i Kartony", label: "📦 Palety i Kartony" },
 ];
+
+interface ImageSearchAnalysis {
+  summary: string;
+  category: string;
+  productType: string;
+  keywords: string[];
+  colors: string[];
+  material: string;
+  detectedSku: string;
+  aiUsed: boolean;
+  model: string;
+}
+
+interface ImageSearchMatch {
+  productId: string;
+  score: number;
+  matchPercent: number;
+  matchedTerms: string[];
+}
+
+const PAGE_STEP = 48;
 
 const state: {
   products: Product[];
@@ -153,6 +177,8 @@ const state: {
   cart: CartItem[];
   promoCode: string | null;
   category: string;
+  productGroup: string;
+  visibleCount: number;
   search: string;
   sort: string;
   viewMode: "grid" | "table";
@@ -169,6 +195,15 @@ const state: {
   viberEndpoints: { webhookUrl: string; ingestUrl: string };
   viberRawDataUrl: string;
   viberWatermarkedDataUrl: string;
+  imageSearch: {
+    active: boolean;
+    pendingDataUrl: string;
+    activeDataUrl: string;
+    loading: boolean;
+    analysis: ImageSearchAnalysis | null;
+    matches: ImageSearchMatch[];
+    scoreById: Record<string, ImageSearchMatch>;
+  };
 } = {
   products: [],
   settings: {
@@ -183,6 +218,8 @@ const state: {
   cart: [],
   promoCode: null,
   category: "Wszystkie",
+  productGroup: "Wszystkie",
+  visibleCount: PAGE_STEP,
   search: "",
   sort: "featured",
   viewMode: "grid",
@@ -215,6 +252,15 @@ const state: {
   viberEndpoints: { webhookUrl: "", ingestUrl: "" },
   viberRawDataUrl: "",
   viberWatermarkedDataUrl: "",
+  imageSearch: {
+    active: false,
+    pendingDataUrl: "",
+    activeDataUrl: "",
+    loading: false,
+    analysis: null,
+    matches: [],
+    scoreById: {},
+  },
 };
 
 function escapeHtml(raw: unknown): string {
@@ -229,13 +275,20 @@ function escapeHtml(raw: unknown): string {
 function safeImageSrc(url: string): string {
   const trimmed = (url || "").trim();
   if (!trimmed) return "";
-  if (trimmed.startsWith("/api/media/") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+  if (
+    trimmed.startsWith("/api/media/") ||
+    trimmed.startsWith("/pimg/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://")
+  ) {
     return trimmed;
   }
   return "";
 }
 
-function formatPLN(val: number): string {
+const VAT_RATE = 0.23;
+
+function formatBasePLN(val: number): string {
   return (
     Number(val || 0)
       .toFixed(2)
@@ -244,8 +297,20 @@ function formatPLN(val: number): string {
   );
 }
 
+function formatPLN(val: number): string {
+  return formatBasePLN(val) + " netto";
+}
+
+function getGrossPrice(netVal: number): number {
+  return Math.round(Number(netVal || 0) * (1 + VAT_RATE) * 100) / 100;
+}
+
+function formatGrossPLN(netVal: number): string {
+  return formatBasePLN(getGrossPrice(netVal)) + " brutto";
+}
+
 function getUnitPrice(p: Product): number {
-  return p.packSize > 0 ? p.packPrice / p.packSize : p.packPrice;
+  return p.packPrice;
 }
 
 function getBadgeStyle(badge: string): string {
@@ -402,10 +467,99 @@ function updateAdminUI() {
   pill.classList.toggle("inline-flex", state.isAdmin);
 }
 
+const UNIFIED_GROUP_RULES: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /maskotk.*kocyk/i, label: "Maskotki z kocykiem" },
+  {
+    pattern:
+      /zabawk|pluszak|maskotk|lalk|klock|samochodzik|\bgra\b|\bgry\b|figurk|pistolet|kolejk|puzzle|robot|dron/i,
+    label: "Zabawki i Pluszaki",
+  },
+  {
+    pattern: /czapk|kominiark|beret|szalik|r[ęe]kawiczk|nausznik|opask/i,
+    label: "Czapki, Kominiarki i Komplety",
+  },
+  {
+    pattern: /skarpet|rajstop|podkolan|stopk|zakolan|getr/i,
+    label: "Skarpety, Rajstopy i Podkolanówki",
+  },
+  {
+    pattern:
+      /botk|traper|p[óo][łl]but|buty|obuwi|kroks|kalosz|klapk|kapci|sanda[łl]|trampk|sneakers|adidasy|kozaki|[śs]niegowc|balerin|mokasyn|szpilk|cz[óo][łl]enk/i,
+    label: "Obuwie",
+  },
+  {
+    pattern: /dzieci|niemowl|ch[łl]opi[ęe]|dziewcz|body\s+niemowl|[śs]pioszk|pajacyk/i,
+    label: "Odzież dziecięca i niemowlęca",
+  },
+  {
+    pattern:
+      /(?:swetr|kurtk|bluz|spodni|koszul|t-shirt|polo|kamizelk|dres|pi[żz]am|bielizn|bokserk|slipy|szort|marynark|p[łl]aszcz|bezr[ęe]kawnik).*\bm[ęe]sk|\bm[ęe]sk.*(?:swetr|kurtk|bluz|spodni|koszul|dres|pi[żz]am)/i,
+    label: "Odzież męska",
+  },
+  {
+    pattern:
+      /spodni|leggins|jeans|kurtk|kamizelk|bluzk|bluz[ay]|swetr|sukienk|tunik|koszul|pi[żz]am|ponczo|narzutk|p[łl]aszcz|marynark|sp[óo]dnic|dres|kombinezon|\btop\b|\bbody\b|biustonosz|figi|majtk|szlafrok|kardigan|bolerk|gorset|odzie[żz]/i,
+    label: "Odzież damska",
+  },
+  {
+    pattern:
+      /perfum|kosmetyk|zapach|[śs]wiec|dyfuzor|krem|szampon|balsam|maska\s+do|pomadk|tusz|puder|lakier|serum|olejek|myd[łl]|[żz]el\s+pod|dezodorant|woda\s+toalet|woda\s+perfum/i,
+    label: "Perfumy, Kosmetyki i Zapachy",
+  },
+  {
+    pattern:
+      /bransolet|kolczyk|bi[żz]uteri|naszyjnik|[łl]a[ńn]cusz|pier[śs]cion|broszk|zegarek|okular|torebk|portfel|pasek|plecak|spink|gumk|wachlarz|parasol|brelok/i,
+    label: "Biżuteria i Dodatki",
+  },
+  {
+    pattern:
+      /[żz][aá]r[óo]wk|\bled\b|[łl]adowark|transmiter|wentylator|\bfan\b|subwoofer|przed[łl]u[żz]acz|g[łl]o[śs]nik|s[łl]uchawk|kabel|powerbank|lampk|latark|bateri|radio|mikrofon|kamera|uchwyt\s+samochod|adapter|listwa|gniazdk|czujnik|elektronik|\bzegar\b/i,
+    label: "Elektronika i Oświetlenie LED",
+  },
+  {
+    pattern:
+      /bie[żz]nik|serwetk|obrus|kuchenn|r[ęe]kawic.*kuch|mata|dywanik|poduszk|\bkoc\b|kocyk|po[śs]ciel|r[ęe]cznik|zas[łl]on|firank|agd|kubek|szklank|talerz|garnek|patelni|termos|bidon|pojemnik|koszyk|wieszak|szczotk|\bmop\b|g[ąa]bk|sciereczk|[śs]cierk|pude[łl]k|organizer|wazon|doniczk|ramk/i,
+    label: "Dom, Kuchnia i Tekstylia",
+  },
+  {
+    pattern:
+      /maneki\s+neko|kotek\s+szcz|prezent|dekorac|ozdob|[śs]wi[ąa]tecz|choink|miko[łl]aj|bombk|stroik|kwiat|bukiet|skarbonk|pami[ąa]tk/i,
+    label: "Prezenty i Dekoracje",
+  },
+];
+
+const CATEGORY_GROUP_FALLBACK: Record<string, string> = {
+  Odzież: "Odzież damska",
+  "Perfumy, Kosmetyki i Zapachy": "Perfumy, Kosmetyki i Zapachy",
+  Obuwie: "Obuwie",
+  Skarpety: "Skarpety, Rajstopy i Podkolanówki",
+  Zabawki: "Zabawki i Pluszaki",
+  AGD: "Dom, Kuchnia i Tekstylia",
+  Prezenty: "Prezenty i Dekoracje",
+  "Kolekcja Świąteczna": "Prezenty i Dekoracje",
+  Akcesoria: "Biżuteria i Dodatki",
+};
+
+function getProductGroup(p: Product): string {
+  const rawName = (p.name || "").trim();
+  for (const rule of UNIFIED_GROUP_RULES) {
+    if (rule.pattern.test(rawName)) {
+      return rule.label;
+    }
+  }
+  return CATEGORY_GROUP_FALLBACK[p.category] || "Prezenty i Dekoracje";
+}
+
 function getFilteredProducts(): Product[] {
-  let list = [...state.products];
+  let list = state.products.filter((p) => Boolean(safeImageSrc(p.imageUrl)));
+  if (state.imageSearch.active) {
+    list = list.filter((p) => Boolean(state.imageSearch.scoreById[p.id]));
+  }
   if (state.category !== "Wszystkie") {
     list = list.filter((p) => p.category === state.category);
+  }
+  if (state.productGroup !== "Wszystkie") {
+    list = list.filter((p) => getProductGroup(p) === state.productGroup);
   }
   if (state.search.trim()) {
     const q = state.search.toLowerCase().trim();
@@ -414,51 +568,166 @@ function getFilteredProducts(): Product[] {
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
         (p.variant || "").toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q),
+        p.category.toLowerCase().includes(q) ||
+        getProductGroup(p).toLowerCase().includes(q),
     );
   }
-  if (state.sort === "price-asc") list.sort((a, b) => a.packPrice - b.packPrice);
-  if (state.sort === "price-desc") list.sort((a, b) => b.packPrice - a.packPrice);
-  if (state.sort === "newest") list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (state.sort === "price-asc") {
+    list.sort((a, b) => a.packPrice - b.packPrice);
+  } else if (state.sort === "price-desc") {
+    list.sort((a, b) => b.packPrice - a.packPrice);
+  } else if (state.sort === "newest") {
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } else if (state.imageSearch.active) {
+    list.sort(
+      (a, b) =>
+        (state.imageSearch.scoreById[b.id]?.score || 0) -
+        (state.imageSearch.scoreById[a.id]?.score || 0),
+    );
+  }
   return list;
 }
 
+function getAvailableGroups(categoryFilter: string): Array<{ group: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const p of state.products) {
+    if (!safeImageSrc(p.imageUrl)) continue;
+    if (categoryFilter !== "Wszystkie" && p.category !== categoryFilter) continue;
+    const g = getProductGroup(p);
+    counts.set(g, (counts.get(g) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([group, count]) => ({ group, count }))
+    .sort((a, b) => b.count - a.count || a.group.localeCompare(b.group, "pl"));
+}
+
 function renderCategoryPills() {
-  const container = document.getElementById("categoryPills");
-  if (!container) return;
-  container.innerHTML = CATEGORY_LIST.map((cat) => {
+  const validProducts = state.products.filter((p) => Boolean(safeImageSrc(p.imageUrl)));
+  const catSelect = document.getElementById("categorySelect") as HTMLSelectElement | null;
+  const groupSelect = document.getElementById("productGroupSelect") as HTMLSelectElement | null;
+  const navCats = document.getElementById("navDropdownCategories");
+  const navGroups = document.getElementById("navDropdownGroups");
+  const clearBtn = document.getElementById("btnClearCatFilters");
+
+  const activeCategories = CATEGORY_LIST.map((cat) => {
     const count =
       cat.id === "Wszystkie"
-        ? state.products.length
-        : state.products.filter((p) => p.category === cat.id).length;
-    const active = state.category === cat.id;
-    return `
-      <button type="button" data-category="${escapeHtml(cat.id)}" class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer ${
-        active
-          ? "bg-navy-900 text-white shadow-xs"
-          : "bg-white text-navy-900/80 border border-line hover:border-navy-900 hover:text-navy-900"
-      }">
-        <span>${escapeHtml(cat.label)}</span>
-        <span class="text-[11px] px-1.5 py-0.5 rounded-full ${
-          active ? "bg-amberbrand-500 text-navy-900 font-extrabold" : "bg-surface text-slate-500"
-        }">${count}</span>
-      </button>
-    `;
-  }).join("");
+        ? validProducts.length
+        : validProducts.filter((p) => p.category === cat.id).length;
+    return { ...cat, count };
+  }).filter((c) => c.id === "Wszystkie" || c.count > 0);
+
+  if (catSelect) {
+    catSelect.innerHTML = activeCategories
+      .map(
+        (cat) =>
+          `<option value="${escapeHtml(cat.id)}" ${
+            state.category === cat.id ? "selected" : ""
+          }>${escapeHtml(cat.label)} (${cat.count})</option>`,
+      )
+      .join("");
+  }
+
+  const groups = getAvailableGroups(state.category);
+  if (
+    state.productGroup !== "Wszystkie" &&
+    !groups.some((g) => g.group === state.productGroup)
+  ) {
+    state.productGroup = "Wszystkie";
+  }
+
+  if (groupSelect) {
+    const totalInCat =
+      state.category === "Wszystkie"
+        ? validProducts.length
+        : validProducts.filter((p) => p.category === state.category).length;
+    groupSelect.innerHTML = [
+      `<option value="Wszystkie" ${
+        state.productGroup === "Wszystkie" ? "selected" : ""
+      }>Wszystkie rodzaje produktów (${totalInCat})</option>`,
+      ...groups.map(
+        (g) =>
+          `<option value="${escapeHtml(g.group)}" ${
+            state.productGroup === g.group ? "selected" : ""
+          }>${escapeHtml(g.group)} (${g.count})</option>`,
+      ),
+    ].join("");
+  }
+
+  if (navCats) {
+    navCats.innerHTML = activeCategories
+      .map(
+        (cat) => `
+        <button type="button" data-scroll-category="${escapeHtml(cat.id)}" class="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+          state.category === cat.id
+            ? "bg-navy-900 text-white"
+            : "text-navy-900 hover:bg-surface"
+        }">
+          <span class="truncate">${escapeHtml(cat.label)}</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded-full ${
+            state.category === cat.id ? "bg-amberbrand-500 text-navy-900" : "bg-surface text-slate-500"
+          }">${cat.count}</span>
+        </button>
+      `,
+      )
+      .join("");
+  }
+
+  if (navGroups) {
+    const allGroups = getAvailableGroups("Wszystkie");
+    navGroups.innerHTML = allGroups
+      .map(
+        (g) => `
+        <button type="button" data-select-group="${escapeHtml(g.group)}" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+          state.productGroup === g.group
+            ? "bg-amberbrand-50 text-amberbrand-600 font-bold"
+            : "text-slate-700 hover:bg-surface hover:text-navy-900"
+        }">
+          <span class="truncate">${escapeHtml(g.group)}</span>
+          <span class="text-[10px] text-slate-400 font-bold ml-2 shrink-0">${g.count}</span>
+        </button>
+      `,
+      )
+      .join("");
+  }
+
+  if (clearBtn) {
+    const hasFilter =
+      state.category !== "Wszystkie" ||
+      state.productGroup !== "Wszystkie" ||
+      Boolean(state.search.trim()) ||
+      state.imageSearch.active;
+    clearBtn.classList.toggle("hidden", !hasFilter);
+  }
 }
 
 function renderCatalog() {
-  const list = getFilteredProducts();
+  const fullList = getFilteredProducts();
+  const list = fullList.slice(0, state.visibleCount);
   const grid = document.getElementById("productGrid");
   const tableWrap = document.getElementById("productTableWrap");
   const tableBody = document.getElementById("productTableBody");
   const empty = document.getElementById("emptyState");
   const countText = document.getElementById("catalogCountText");
+  const loadMoreWrap = document.getElementById("loadMoreWrap");
+  const loadMoreMeta = document.getElementById("loadMoreMeta");
   if (!grid || !tableWrap || !tableBody || !empty || !countText) return;
 
-  countText.textContent = `Wyświetlono ${list.length} produktów • Ceny hurtowe w zł`;
+  const groupNote =
+    state.productGroup !== "Wszystkie" ? ` • ${state.productGroup}` : "";
+  countText.textContent = state.imageSearch.active
+    ? `Dopasowania AI: ${fullList.length} produktów${groupNote} • Ceny netto (bez VAT) i brutto (+23% VAT)`
+    : `Wyświetlono ${list.length} z ${fullList.length} produktów${groupNote} • Ceny netto (bez VAT) i brutto (+23% VAT)`;
 
-  if (list.length === 0) {
+  if (loadMoreWrap) {
+    const remaining = fullList.length - list.length;
+    loadMoreWrap.classList.toggle("hidden", remaining <= 0);
+    if (loadMoreMeta && remaining > 0) {
+      loadMoreMeta.textContent = `Pokazano ${list.length} z ${fullList.length} (pozostało ${remaining})`;
+    }
+  }
+
+  if (fullList.length === 0) {
     grid.classList.add("hidden");
     tableWrap.classList.add("hidden");
     empty.classList.remove("hidden");
@@ -472,18 +741,10 @@ function renderCatalog() {
 
     grid.innerHTML = list
       .map((p) => {
-        const unitPrice = getUnitPrice(p);
         const qty = state.cardQty[p.id] || 1;
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
-        const packLabel =
-          p.category === "Palety i Kartony"
-            ? p.name.toLowerCase().includes("paleta")
-              ? "paleta"
-              : "karton"
-            : p.category === "Odzież"
-              ? "paczka"
-              : "karton";
+        const aiMatch = state.imageSearch.active ? state.imageSearch.scoreById[p.id] : undefined;
 
         return `
           <article class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group ${
@@ -498,6 +759,11 @@ function renderCatalog() {
                 class="js-prod-img w-full h-full object-cover group-hover:scale-105 transition duration-500"
               >
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                ${
+                  aiMatch
+                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs bg-amberbrand-500 text-navy-900">AI ${aiMatch.matchPercent}%</span>`
+                    : ""
+                }
                 ${
                   p.badge
                     ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
@@ -541,16 +807,13 @@ function renderCatalog() {
                   <span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(
                     p.packPrice,
                   )}</span>
-                  <span class="text-[11px] font-semibold text-slate-500">/ ${packLabel}</span>
+                  <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>
                 </div>
-                <div class="text-xs text-slate-500 mt-0.5">
-                  ${
-                    p.packSize > 1
-                      ? `<strong class="text-amberbrand-600 font-bold">${formatPLN(
-                          unitPrice,
-                        )}</strong> / szt. (${p.packSize} szt.)`
-                      : "Zestaw hurtowy"
-                  }
+                <div class="text-xs text-slate-500 mt-0.5 flex items-center justify-between gap-2">
+                  <span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(
+                    p.packPrice,
+                  )}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>
+                  ${p.packSize > 1 ? `<span class="text-[11px] text-slate-400">${p.packSize} szt.</span>` : ""}
                 </div>
               </div>
 
@@ -587,7 +850,6 @@ function renderCatalog() {
 
     tableBody.innerHTML = list
       .map((p) => {
-        const unitPrice = getUnitPrice(p);
         const qty = state.cardQty[p.id] || 1;
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
@@ -616,10 +878,10 @@ function renderCatalog() {
             </td>
             <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
             <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${p.packSize} szt.</td>
-            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${formatPLN(
-              unitPrice,
-            )}</td>
             <td class="py-3.5 px-3 text-right font-display font-extrabold text-navy-900">${formatPLN(
+              p.packPrice,
+            )}</td>
+            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${formatGrossPLN(
               p.packPrice,
             )}</td>
             <td class="py-3.5 px-5">
@@ -707,7 +969,7 @@ function openQuickView(id: string) {
           )}</p>
 
           <div class="bg-surface rounded-2xl p-3.5 border border-line space-y-2">
-            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Progi rabatowe w koszyku</p>
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Progi rabatowe w koszyku (ceny netto)</p>
             <div class="grid grid-cols-3 gap-2 text-center text-xs">
               <div class="bg-white p-2 rounded-xl border border-line">
                 <span class="text-[10px] text-slate-500 block">1–2 kartony</span>
@@ -722,9 +984,9 @@ function openQuickView(id: string) {
                 <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice * 0.9)}</strong>
               </div>
             </div>
-            <p class="text-[11px] text-slate-500 text-center">Cena przeliczeniowa: <strong class="text-amberbrand-600">${formatPLN(
+            <p class="text-[11px] text-slate-500 text-center">Cena z VAT 23%: <strong class="text-amberbrand-600">${formatGrossPLN(
               unitPrice,
-            )} / szt.</strong></p>
+            )}</strong></p>
           </div>
         </div>
 
@@ -907,6 +1169,7 @@ function renderCartDrawer() {
   const labelPromo = document.getElementById("labelPromoDiscount");
   const sumPromo = document.getElementById("sumPromoDiscount");
   const sumFinal = document.getElementById("sumFinal");
+  const sumFinalGross = document.getElementById("sumFinalGross");
 
   if (sumBase) sumBase.textContent = formatPLN(c.baseSum);
   rowVol?.classList.toggle("hidden", c.volDiscount <= 0);
@@ -917,6 +1180,7 @@ function renderCartDrawer() {
   if (labelPromo) labelPromo.textContent = `Kod rabatowy (${state.promoCode || ""})`;
   if (sumPromo) sumPromo.textContent = "-" + formatPLN(c.promoDiscount);
   if (sumFinal) sumFinal.textContent = formatPLN(c.finalTotal);
+  if (sumFinalGross) sumFinalGross.textContent = formatGrossPLN(c.finalTotal);
 }
 
 function buildOrderMessage(orderCode?: string): string {
@@ -951,7 +1215,8 @@ function buildOrderMessage(orderCode?: string): string {
   if (c.promoDiscount > 0) {
     lines.push(`Kod rabatowy (${state.promoCode}): -${formatPLN(c.promoDiscount)}`);
   }
-  lines.push(`💰 RAZEM DO ZAPŁATY: ${formatPLN(c.finalTotal)}`);
+  lines.push(`💰 RAZEM NETTO (BEZ VAT): ${formatPLN(c.finalTotal)}`);
+  lines.push(`🧾 RAZEM BRUTTO (Z VAT 23%): ${formatGrossPLN(c.finalTotal)}`);
   lines.push(`🚚 Dostawa: ${delivery}`);
   if (custName) lines.push(`👤 Klient / Sklep: ${custName}`);
   if (custPhone) lines.push(`📞 Telefon: ${custPhone}`);
@@ -1306,7 +1571,7 @@ function resetProductForm() {
   if (titleEl) titleEl.textContent = "Dodaj nowy produkt";
   if (saveBtn) saveBtn.textContent = "Zapisz i opublikuj produkt";
   cancelBtn?.classList.add("hidden");
-  if (calcEl) calcEl.textContent = "Przeliczeniowo: 0,00 zł / szt.";
+  if (calcEl) calcEl.textContent = "Przeliczeniowo: 0,00 zł netto / szt.";
   clearProductImage();
 }
 
@@ -2076,8 +2341,20 @@ async function publishViberDraft(id: string) {
   }
 }
 
+function toggleNavDropdown(force?: boolean) {
+  const menu = document.getElementById("navCategoryMenu");
+  const toggle = document.getElementById("navCategoryToggle");
+  if (!menu) return;
+  const shouldOpen = typeof force === "boolean" ? force : menu.classList.contains("hidden");
+  menu.classList.toggle("hidden", !shouldOpen);
+  toggle?.setAttribute("aria-expanded", String(shouldOpen));
+}
+
 function selectCategory(cat: string) {
   state.category = cat;
+  state.productGroup = "Wszystkie";
+  state.visibleCount = PAGE_STEP;
+  toggleNavDropdown(false);
   renderCategoryPills();
   renderCatalog();
 }
@@ -2087,17 +2364,228 @@ function selectCategoryAndScroll(cat: string) {
   document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
 }
 
+function selectProductGroup(group: string, scroll = true) {
+  if (scroll) {
+    state.category = "Wszystkie";
+  }
+  state.productGroup = group;
+  state.visibleCount = PAGE_STEP;
+  toggleNavDropdown(false);
+  renderCategoryPills();
+  renderCatalog();
+  if (scroll) {
+    document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
+  }
+}
+
+function openImageSearchModal() {
+  const modal = document.getElementById("imageSearchModal");
+  const errEl = document.getElementById("imageSearchError");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  modal?.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closeImageSearchModal() {
+  document.getElementById("imageSearchModal")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
+function syncImageSearchModalUI() {
+  const emptyEl = document.getElementById("imageSearchEmptyState");
+  const prevWrap = document.getElementById("imageSearchPreviewWrap");
+  const prevImg = document.getElementById("imageSearchPreviewImg") as HTMLImageElement | null;
+  const loadEl = document.getElementById("imageSearchLoading");
+  const runBtn = document.getElementById("btnRunImageSearch") as HTMLButtonElement | null;
+
+  const hasImg = Boolean(state.imageSearch.pendingDataUrl);
+  emptyEl?.classList.toggle("hidden", hasImg);
+  prevWrap?.classList.toggle("hidden", !hasImg);
+  if (prevImg && hasImg) {
+    prevImg.src = state.imageSearch.pendingDataUrl;
+  }
+  loadEl?.classList.toggle("hidden", !state.imageSearch.loading);
+  if (runBtn) {
+    runBtn.disabled = !hasImg || state.imageSearch.loading;
+    runBtn.textContent = state.imageSearch.loading
+      ? "Analizowanie..."
+      : "🔍 Szukaj podobnych produktów";
+  }
+}
+
+async function handleImageSearchFile(file: File | Blob) {
+  const errEl = document.getElementById("imageSearchError");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  try {
+    const resized = await fileToResizedDataUrl(file, 768);
+    state.imageSearch.pendingDataUrl = resized;
+    syncImageSearchModalUI();
+    await runImageSearch();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent =
+        err instanceof Error ? err.message : "Nie udało się wczytać wybranego zdjęcia.";
+      errEl.classList.remove("hidden");
+    }
+  }
+}
+
+function renderImageSearchBanner() {
+  const banner = document.getElementById("imageSearchBanner");
+  if (!banner) return;
+
+  if (!state.imageSearch.active || !state.imageSearch.analysis) {
+    banner.classList.add("hidden");
+    return;
+  }
+
+  banner.classList.remove("hidden");
+  const thumb = document.getElementById("imageSearchBannerThumb");
+  const countEl = document.getElementById("imageSearchBannerCount");
+  const summaryEl = document.getElementById("imageSearchBannerSummary");
+  const tagsEl = document.getElementById("imageSearchBannerTags");
+
+  const a = state.imageSearch.analysis;
+  if (thumb && state.imageSearch.activeDataUrl) {
+    thumb.innerHTML = `<img src="${escapeHtml(state.imageSearch.activeDataUrl)}" alt="Szukane zdjęcie" class="w-full h-full object-cover">`;
+  }
+  if (countEl) {
+    const n = state.imageSearch.matches.length;
+    countEl.textContent =
+      n === 1 ? "1 dopasowanie" : n > 1 && n < 5 ? `${n} dopasowania` : `${n} dopasowań`;
+  }
+  if (summaryEl) {
+    summaryEl.textContent = a.summary || a.productType || "Wyniki wyszukiwania zdjęciem";
+  }
+  if (tagsEl) {
+    const chips = [
+      a.category ? `Kat: ${a.category}` : "",
+      a.detectedSku ? `SKU: ${a.detectedSku}` : "",
+      ...a.colors.slice(0, 2),
+      ...a.keywords.slice(0, 4),
+    ].filter(Boolean);
+    tagsEl.innerHTML = chips
+      .map(
+        (tag) =>
+          `<span class="px-2 py-0.5 rounded-lg bg-surface border border-line text-[10px] font-semibold text-slate-600">${escapeHtml(
+            tag,
+          )}</span>`,
+      )
+      .join("");
+  }
+}
+
+function clearImageSearch() {
+  state.imageSearch.active = false;
+  state.imageSearch.activeDataUrl = "";
+  state.imageSearch.analysis = null;
+  state.imageSearch.matches = [];
+  state.imageSearch.scoreById = {};
+  renderImageSearchBanner();
+  renderCatalog();
+}
+
+async function runImageSearch() {
+  if (!state.imageSearch.pendingDataUrl || state.imageSearch.loading) return;
+  const errEl = document.getElementById("imageSearchError");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+
+  state.imageSearch.loading = true;
+  syncImageSearchModalUI();
+
+  try {
+    const hint = (document.getElementById("imageSearchHint") as HTMLInputElement | null)?.value.trim() || "";
+    const res = await apiJson<{
+      analysis: ImageSearchAnalysis;
+      matches: ImageSearchMatch[];
+    }>("/api/search/image", {
+      method: "POST",
+      body: JSON.stringify({
+        imageDataUrl: state.imageSearch.pendingDataUrl,
+        hint,
+        limit: 24,
+      }),
+    });
+
+    const matches = res.matches || [];
+    const scoreById: Record<string, ImageSearchMatch> = {};
+    for (const m of matches) {
+      scoreById[m.productId] = m;
+    }
+
+    state.imageSearch.active = true;
+    state.imageSearch.activeDataUrl = state.imageSearch.pendingDataUrl;
+    state.imageSearch.analysis = res.analysis;
+    state.imageSearch.matches = matches;
+    state.imageSearch.scoreById = scoreById;
+
+    // Reset category/text filters so all AI matches are visible immediately
+    state.category = "Wszystkie";
+    state.productGroup = "Wszystkie";
+    state.visibleCount = PAGE_STEP;
+    state.search = "";
+    state.sort = "featured";
+    const sd = document.getElementById("searchDesktop") as HTMLInputElement | null;
+    const sm = document.getElementById("searchMobile") as HTMLInputElement | null;
+    const ss = document.getElementById("sortSelect") as HTMLSelectElement | null;
+    if (sd) sd.value = "";
+    if (sm) sm.value = "";
+    if (ss) ss.value = "featured";
+
+    closeImageSearchModal();
+    renderCategoryPills();
+    renderImageSearchBanner();
+    renderCatalog();
+    document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
+    showToast(
+      matches.length > 0
+        ? `AI znalazło ${matches.length} podobnych produktów!`
+        : "AI przeanalizowało zdjęcie, ale nie znaleziono pasujących produktów.",
+      matches.length > 0 ? "success" : "error",
+    );
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Nie udało się wyszukać produktów ze zdjęcia.";
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+    }
+    showToast(msg, "error");
+  } finally {
+    state.imageSearch.loading = false;
+    syncImageSearchModalUI();
+  }
+}
+
 function resetFilters() {
   state.category = "Wszystkie";
+  state.productGroup = "Wszystkie";
+  state.visibleCount = PAGE_STEP;
   state.search = "";
   state.sort = "featured";
+  state.imageSearch.active = false;
+  state.imageSearch.activeDataUrl = "";
+  state.imageSearch.analysis = null;
+  state.imageSearch.matches = [];
+  state.imageSearch.scoreById = {};
   const sd = document.getElementById("searchDesktop") as HTMLInputElement | null;
   const sm = document.getElementById("searchMobile") as HTMLInputElement | null;
   const ss = document.getElementById("sortSelect") as HTMLSelectElement | null;
   if (sd) sd.value = "";
   if (sm) sm.value = "";
   if (ss) ss.value = "featured";
+  toggleNavDropdown(false);
   renderCategoryPills();
+  renderImageSearchBanner();
   renderCatalog();
 }
 
@@ -2142,6 +2630,14 @@ function bindEvents() {
       closeAdminPanel();
       return;
     }
+    if (target.id === "imageSearchModal") {
+      closeImageSearchModal();
+      return;
+    }
+
+    if (!target.closest("#navCategoryWrap")) {
+      toggleNavDropdown(false);
+    }
 
     const catBtn = target.closest<HTMLElement>("[data-category]");
     if (catBtn?.dataset.category) {
@@ -2152,6 +2648,12 @@ function bindEvents() {
     const scrollCatBtn = target.closest<HTMLElement>("[data-scroll-category]");
     if (scrollCatBtn?.dataset.scrollCategory) {
       selectCategoryAndScroll(scrollCatBtn.dataset.scrollCategory);
+      return;
+    }
+
+    const groupBtn = target.closest<HTMLElement>("[data-select-group]");
+    if (groupBtn?.dataset.selectGroup) {
+      selectProductGroup(groupBtn.dataset.selectGroup, true);
       return;
     }
 
@@ -2259,12 +2761,34 @@ function bindEvents() {
     if (!actionEl?.dataset.action) return;
 
     switch (actionEl.dataset.action) {
+      case "toggle-nav-dropdown":
+        toggleNavDropdown();
+        break;
+      case "load-more":
+        state.visibleCount += PAGE_STEP;
+        renderCatalog();
+        break;
       case "reset-home":
         resetFilters();
         window.scrollTo({ top: 0, behavior: "smooth" });
         break;
       case "reset-filters":
         resetFilters();
+        break;
+      case "open-image-search":
+        openImageSearchModal();
+        break;
+      case "close-image-search":
+        closeImageSearchModal();
+        break;
+      case "pick-image-search-file":
+        document.getElementById("imageSearchFile")?.click();
+        break;
+      case "run-image-search":
+        void runImageSearch();
+        break;
+      case "clear-image-search":
+        clearImageSearch();
         break;
       case "open-cart":
         openCartDrawer();
@@ -2443,10 +2967,12 @@ function bindEvents() {
   // Input listeners
   const handleSearch = (val: string) => {
     state.search = val;
+    state.visibleCount = PAGE_STEP;
     const sd = document.getElementById("searchDesktop") as HTMLInputElement | null;
     const sm = document.getElementById("searchMobile") as HTMLInputElement | null;
     if (sd && sd.value !== val) sd.value = val;
     if (sm && sm.value !== val) sm.value = val;
+    renderCategoryPills();
     renderCatalog();
   };
 
@@ -2456,8 +2982,15 @@ function bindEvents() {
   document.getElementById("searchMobile")?.addEventListener("input", (e) => {
     handleSearch((e.target as HTMLInputElement).value);
   });
+  document.getElementById("categorySelect")?.addEventListener("change", (e) => {
+    selectCategory((e.target as HTMLSelectElement).value);
+  });
+  document.getElementById("productGroupSelect")?.addEventListener("change", (e) => {
+    selectProductGroup((e.target as HTMLSelectElement).value, false);
+  });
   document.getElementById("sortSelect")?.addEventListener("change", (e) => {
     state.sort = (e.target as HTMLSelectElement).value;
+    state.visibleCount = PAGE_STEP;
     renderCatalog();
   });
   document.getElementById("adminManageSearch")?.addEventListener("input", () => {
@@ -2532,9 +3065,41 @@ function bindEvents() {
     });
   }
 
+  // AI image search file input + drag-and-drop
+  document.getElementById("imageSearchFile")?.addEventListener("change", (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    void handleImageSearchFile(file);
+    input.value = "";
+  });
+
+  const dropzone = document.getElementById("imageSearchDropzone");
+  if (dropzone) {
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("border-amberbrand-500", "bg-amberbrand-50/60");
+    });
+    dropzone.addEventListener("dragleave", () => {
+      dropzone.classList.remove("border-amberbrand-500", "bg-amberbrand-50/60");
+    });
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("border-amberbrand-500", "bg-amberbrand-50/60");
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.type.startsWith("image/")) {
+        void handleImageSearchFile(file);
+      }
+    });
+  }
+
   document.addEventListener("paste", (e) => {
+    const imgSearchModal = document.getElementById("imageSearchModal");
+    const isImageSearchOpen = Boolean(imgSearchModal && !imgSearchModal.classList.contains("hidden"));
     const tabViber = document.getElementById("adminTabViber");
-    if (!tabViber || tabViber.classList.contains("hidden")) return;
+    const isViberOpen = Boolean(tabViber && !tabViber.classList.contains("hidden"));
+    if (!isImageSearchOpen && !isViberOpen) return;
+
     const items = e.clipboardData?.items;
     if (!items) return;
     for (const clipItem of Array.from(items)) {
@@ -2542,15 +3107,19 @@ function bindEvents() {
         const blob = clipItem.getAsFile();
         if (blob) {
           e.preventDefault();
-          void fileToResizedDataUrl(blob, 1080)
-            .then((dataUrl) => {
-              state.viberRawDataUrl = dataUrl;
-              showToast("Wklejono zdjęcie ze schowka — nałożono podgląd logo!");
-              return renderViberCanvasPreview();
-            })
-            .catch((err) =>
-              showToast(err instanceof Error ? err.message : "Błąd wklejania zdjęcia", "error"),
-            );
+          if (isImageSearchOpen) {
+            void handleImageSearchFile(blob);
+          } else {
+            void fileToResizedDataUrl(blob, 1080)
+              .then((dataUrl) => {
+                state.viberRawDataUrl = dataUrl;
+                showToast("Wklejono zdjęcie ze schowka — nałożono podgląd logo!");
+                return renderViberCanvasPreview();
+              })
+              .catch((err) =>
+                showToast(err instanceof Error ? err.message : "Błąd wklejania zdjęcia", "error"),
+              );
+          }
           break;
         }
       }
@@ -2603,12 +3172,22 @@ async function init() {
   bindEvents();
 
   try {
-    const data = await apiJson<{
-      products: Product[];
-      settings: StoreSettings;
-      authenticated: boolean;
-    }>("/api/bootstrap");
-    state.products = data.products || [];
+    const [data, pimgManifest] = await Promise.all([
+      apiJson<{
+        products: Product[];
+        settings: StoreSettings;
+        authenticated: boolean;
+      }>("/api/bootstrap"),
+      fetch("/pimg/manifest.json")
+        .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
+        .catch((): Record<string, string> => ({})),
+    ]);
+    state.products = (data.products || []).map((p) => {
+      if ((!p.imageUrl || !p.imageUrl.trim()) && pimgManifest[p.id]) {
+        return { ...p, imageUrl: pimgManifest[p.id] };
+      }
+      return p;
+    });
     state.settings = { ...state.settings, ...(data.settings || {}) };
     state.isAdmin = Boolean(data.authenticated);
   } catch (err) {

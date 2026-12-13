@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import {
+  checkSlidingWindowRateLimit,
   constantTimeEquals,
   generateOrderCode,
   generateSecureToken,
   hashPassword,
+  isAllowedAdminOrigin,
   sanitizeImageUrl,
   sha256Hex,
   verifyPasswordHash,
@@ -27,6 +29,10 @@ import {
   serializeViberItem,
   type ViberIngestRow,
 } from "./viber-pipeline";
+import {
+  analyzeImageForSearch,
+  rankProductsForVisualQuery,
+} from "./image-search";
 
 type AppEnv = Env & { VIBER_AUTH_TOKEN?: string };
 type AppContext = Context<{ Bindings: AppEnv }>;
@@ -91,8 +97,12 @@ interface MediaRow {
 
 const VALID_CATEGORIES = new Set([
   "Odzież",
-  "AGD",
+  "Perfumy, Kosmetyki i Zapachy",
+  "Akcesoria",
   "Zabawki",
+  "Skarpety",
+  "AGD",
+  "Obuwie",
   "Prezenty",
   "Kolekcja Świąteczna",
   "Palety i Kartony",
@@ -361,11 +371,17 @@ const DEFAULT_SEED_PRODUCTS = [
   },
 ];
 
+const PERFUME_COSMETICS_REGEX =
+  /perfum|kosmetyk|zapach|[śs]wiec|dyfuzor|krem|szampon|balsam|maska\s+do|pomadk|tusz|puder|lakier|serum|olejek|myd[łl]|[żz]el\s+pod|dezodorant|woda\s+toalet|woda\s+perfum/i;
+
 function serializeProduct(row: ProductRow) {
+  const effectiveCategory = PERFUME_COSMETICS_REGEX.test(row.name || "")
+    ? "Perfumy, Kosmetyki i Zapachy"
+    : row.category;
   return {
     id: row.id,
     sku: row.sku,
-    category: row.category,
+    category: effectiveCategory,
     name: row.name,
     packSize: Number(row.pack_size),
     packPrice: Number(row.pack_price),
@@ -474,6 +490,31 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
   return null;
 }
 
+const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.internal/cache/bootstrap-v2";
+const IMAGE_SEARCH_RATE_LIMIT = 12;
+const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
+const ORDER_RATE_LIMIT = 10;
+const ORDER_WINDOW_MS = 15 * 60 * 1000;
+
+function getClientIp(c: AppContext): string {
+  return (
+    c.req.header("CF-Connecting-IP") ||
+    c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "local"
+  );
+}
+
+function purgeBootstrapCache(c: AppContext): void {
+  const edgeCache =
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  if (!edgeCache) return;
+  try {
+    c.executionCtx.waitUntil(edgeCache.delete(new Request(BOOTSTRAP_CACHE_URL)));
+  } catch {
+    // Ignore cache API errors in local/test environments
+  }
+}
+
 const app = new Hono<{ Bindings: AppEnv }>();
 
 // Structured observability logging & API security headers
@@ -481,7 +522,9 @@ app.use("/api/*", async (c, next) => {
   const start = Date.now();
   await next();
   c.header("X-Content-Type-Options", "nosniff");
-  if (!c.req.path.startsWith("/api/media/")) {
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  if (!c.req.path.startsWith("/api/media/") && c.req.path !== "/api/bootstrap") {
     c.header("Cache-Control", "no-store");
   }
   console.log(
@@ -493,6 +536,24 @@ app.use("/api/*", async (c, next) => {
       durationMs: Date.now() - start,
     }),
   );
+});
+
+// Strict CSRF/Origin enforcement + automatic bootstrap cache invalidation on admin mutations
+app.use("/api/admin/*", async (c, next) => {
+  if (!isAllowedAdminOrigin(c.req.raw)) {
+    return c.json({ error: "Nieprawidłowe źródło żądania (ochrona CSRF)." }, 403);
+  }
+  await next();
+  const method = c.req.method.toUpperCase();
+  if (
+    (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE") &&
+    c.res.status >= 200 &&
+    c.res.status < 300 &&
+    !c.req.path.endsWith("/login") &&
+    !c.req.path.endsWith("/logout")
+  ) {
+    purgeBootstrapCache(c);
+  }
 });
 
 app.onError((err, c) => {
@@ -519,20 +580,61 @@ app.get("/api/health", async (c) => {
   });
 });
 
-// Bootstrap endpoint for storefront initial load
+// Bootstrap endpoint for storefront initial load (Edge-cached 5 min for visitors to protect D1 quota)
 app.get("/api/bootstrap", async (c) => {
-  const [productsRes, settingsRow, authenticated] = await Promise.all([
+  const authenticated = await isAuthenticatedAdmin(c);
+  const cacheKey = new Request(BOOTSTRAP_CACHE_URL);
+  const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+
+  if (!authenticated && edgeCache) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        const res = new Response(cached.body, cached);
+        res.headers.set("Cache-Control", "public, max-age=60, s-maxage=300");
+        res.headers.set("X-Cache", "HIT");
+        return res;
+      }
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+
+  const [productsRes, settingsRow] = await Promise.all([
     c.env.DB.prepare(
       "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
     ).all<ProductRow>(),
     getSettingsRow(c.env.DB),
-    isAuthenticatedAdmin(c),
   ]);
 
-  return c.json({
+  const payload = JSON.stringify({
     products: (productsRes.results ?? []).map(serializeProduct),
     settings: serializePublicSettings(settingsRow),
     authenticated,
+  });
+
+  if (!authenticated && edgeCache) {
+    try {
+      const toCache = new Response(payload, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=60, s-maxage=300",
+        },
+      });
+      c.executionCtx.waitUntil(edgeCache.put(cacheKey, toCache));
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+
+  return new Response(payload, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": authenticated ? "no-store" : "public, max-age=60, s-maxage=300",
+      "X-Cache": "MISS",
+    },
   });
 });
 
@@ -546,12 +648,134 @@ app.get("/api/products", async (c) => {
   });
 });
 
-// Serve uploaded images / logos stored in D1
+// Public AI visual product search endpoint (Workers AI Vision + D1 ranking)
+app.post("/api/search/image", async (c) => {
+  const rl = checkSlidingWindowRateLimit(
+    "image-search",
+    getClientIp(c),
+    IMAGE_SEARCH_RATE_LIMIT,
+    IMAGE_SEARCH_WINDOW_MS,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      { error: "Zbyt wiele zapytań wyszukiwania AI. Odczekaj chwilę i spróbuj ponownie." },
+      429,
+    );
+  }
+
+  let body: {
+    imageDataUrl?: unknown;
+    limit?: unknown;
+    hint?: unknown;
+    dominantColors?: unknown;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const imageDataUrl = typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim() : "";
+  const dataUrlMatch = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+    imageDataUrl,
+  );
+  if (!dataUrlMatch) {
+    return c.json(
+      { error: "Prześlij poprawne zdjęcie w formacie JPG, PNG lub WebP." },
+      400,
+    );
+  }
+
+  const approxBytes = Math.floor((dataUrlMatch[2].length * 3) / 4);
+  if (approxBytes > 2_600_000) {
+    return c.json(
+      { error: "Zdjęcie jest zbyt duże (maks. 2,5 MB). Spróbuj mniejszy plik." },
+      413,
+    );
+  }
+
+  const limitRaw = Number(body.limit);
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(48, Math.floor(limitRaw)) : 24;
+  const hint = typeof body.hint === "string" ? body.hint.trim().slice(0, 120) : "";
+  const dominantColors = Array.isArray(body.dominantColors)
+    ? body.dominantColors
+        .map((v) => (typeof v === "string" ? v.trim() : ""))
+        .filter((v) => v.length >= 2)
+        .slice(0, 3)
+    : [];
+
+  const productsRes = await c.env.DB.prepare(
+    "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
+  ).all<ProductRow>();
+
+  const rows = productsRes.results ?? [];
+  const categories = Array.from(new Set(rows.map((r) => r.category).filter(Boolean)));
+
+  const analysis = await analyzeImageForSearch({
+    ai: c.env.AI,
+    imageDataUrl,
+    categories,
+    hint,
+    dominantColors,
+  });
+
+  const searchable = rows.map((r) => ({
+    id: r.id,
+    sku: r.sku,
+    category: r.category,
+    name: r.name,
+    variant: r.variant,
+    description: r.description,
+    badge: r.badge,
+    stock: r.stock,
+    packPrice: r.pack_price,
+    packSize: r.pack_size,
+    imageUrl: r.image_url,
+  }));
+
+  const matches = rankProductsForVisualQuery(searchable, analysis, limit);
+
+  if (!analysis.aiUsed && matches.length === 0) {
+    return c.json(
+      {
+        error: analysis.quotaExceeded
+          ? "Dzienny limit darmowych zapytań Cloudflare AI (10 000 neuronów) został wyczerpany (reset o 00:00 UTC). Możesz ulepszyć plan Cloudflare Workers Paid lub wpisać słowo kluczowe."
+          : "Usługa analizy AI jest chwilowo niedostępna. Spróbuj ponownie za chwilę.",
+        analysis,
+        matches: [],
+      },
+      analysis.quotaExceeded ? 429 : 503,
+    );
+  }
+
+  return c.json({
+    analysis,
+    matches,
+    totalCatalog: rows.length,
+  });
+});
+
+// Serve uploaded images / logos stored in D1 (Edge-cached immutably)
 app.get("/api/media/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
     return c.json({ error: "Nieprawidłowy identyfikator pliku." }, 400);
   }
+
+  const cacheKey = new Request(`https://mixhurtwolka.internal/cache/media/${id}`);
+  const edgeCache =
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+
+  if (edgeCache) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) return cached;
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+
   const row = await c.env.DB.prepare(
     "SELECT id, content_type, data_base64, byte_size FROM media_assets WHERE id = ?",
   )
@@ -568,7 +792,7 @@ app.get("/api/media/:id", async (c) => {
     bytes[i] = binStr.charCodeAt(i);
   }
 
-  return new Response(bytes, {
+  const res = new Response(bytes, {
     status: 200,
     headers: {
       "Content-Type": row.content_type,
@@ -578,10 +802,34 @@ app.get("/api/media/:id", async (c) => {
       "Content-Security-Policy": "default-src 'none'",
     },
   });
+
+  if (edgeCache) {
+    try {
+      c.executionCtx.waitUntil(edgeCache.put(cacheKey, res.clone()));
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+
+  return res;
 });
 
 // Submit wholesale order (authoritative server-side price & discount calculation)
 app.post("/api/orders", async (c) => {
+  const rl = checkSlidingWindowRateLimit(
+    "orders",
+    getClientIp(c),
+    ORDER_RATE_LIMIT,
+    ORDER_WINDOW_MS,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      { error: "Zbyt wiele zamówień w krótkim czasie. Spróbuj ponownie za kilka minut." },
+      429,
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await c.req.json()) as Record<string, unknown>;

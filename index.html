@@ -63,19 +63,58 @@
                     <input
                         type="text"
                         id="searchDesktop"
-                        placeholder="Szukaj po nazwie lub kodzie SKU (np. MHW-ODZ)..."
-                        class="w-full pl-10 pr-4 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 focus:ring-4 focus:ring-navy-900/5 rounded-2xl text-sm transition outline-none placeholder:text-slate-400"
+                        placeholder="Szukaj po nazwie, SKU lub zdjęciem AI..."
+                        class="w-full pl-10 pr-28 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 focus:ring-4 focus:ring-navy-900/5 rounded-2xl text-sm transition outline-none placeholder:text-slate-400"
                     >
                     <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
                     </svg>
+                    <button
+                        type="button"
+                        data-action="open-image-search"
+                        title="Szukaj produktem ze zdjęcia (AI)"
+                        class="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-navy-900 border border-amberbrand-500/30 text-[11px] font-extrabold transition cursor-pointer"
+                    >
+                        <svg class="w-3.5 h-3.5 text-amberbrand-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/>
+                        </svg>
+                        <span>AI Foto</span>
+                    </button>
                 </div>
 
-                <nav class="hidden xl:flex items-center gap-1 text-xs font-bold text-navy-900/75">
-                    <button type="button" data-scroll-category="Odzież" class="px-3 py-2 rounded-xl hover:bg-amberbrand-50 hover:text-amberbrand-600 transition cursor-pointer">Odzież</button>
-                    <button type="button" data-scroll-category="AGD" class="px-3 py-2 rounded-xl hover:bg-surface hover:text-navy-900 transition cursor-pointer">AGD</button>
-                    <button type="button" data-scroll-category="Kolekcja Świąteczna" class="px-3 py-2 rounded-xl hover:bg-surface hover:text-navy-900 transition cursor-pointer">Święta</button>
-                    <button type="button" data-scroll-category="Palety i Kartony" class="px-3 py-2 rounded-xl hover:bg-surface hover:text-navy-900 transition cursor-pointer">Palety</button>
+                <nav class="hidden xl:flex items-center gap-1.5 text-xs font-bold text-navy-900/80 relative" id="navCategoryWrap">
+                    <button
+                        type="button"
+                        id="navCategoryToggle"
+                        data-action="toggle-nav-dropdown"
+                        aria-expanded="false"
+                        class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-surface hover:bg-amberbrand-50 text-navy-900 hover:text-amberbrand-600 border border-line transition cursor-pointer"
+                    >
+                        <svg class="w-4 h-4 text-amberbrand-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
+                        </svg>
+                        <span>Kategorie</span>
+                        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                        </svg>
+                    </button>
+
+                    <div
+                        id="navCategoryMenu"
+                        class="hidden absolute left-0 top-full mt-2 w-[540px] bg-white rounded-3xl shadow-2xl border border-line p-4 z-50 animate-fade-in"
+                    >
+                        <div class="grid grid-cols-12 gap-4">
+                            <div class="col-span-5 border-r border-line pr-3 space-y-1">
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-2 pb-1">Kategorie główne</p>
+                                <div id="navDropdownCategories" class="space-y-0.5 max-h-80 overflow-y-auto"></div>
+                            </div>
+                            <div class="col-span-7 space-y-1">
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-2 pb-1">Grupy produktów</p>
+                                <div id="navDropdownGroups" class="space-y-0.5 max-h-80 overflow-y-auto"></div>
+                            </div>
+                        </div>
+                    </div>
                 </nav>
 
                 <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -95,7 +134,7 @@
                         </div>
                         <div class="text-left leading-tight hidden sm:block">
                             <span class="text-[10px] text-slate-300 block">Koszyk</span>
-                            <span id="headerCartTotal" class="text-xs font-bold text-white">0,00 zł</span>
+                            <span id="headerCartTotal" class="text-xs font-bold text-white">0,00 zł netto</span>
                         </div>
                     </button>
                 </div>
@@ -106,12 +145,24 @@
                     <input
                         type="text"
                         id="searchMobile"
-                        placeholder="Szukaj produktu lub kodu SKU..."
-                        class="w-full pl-10 pr-4 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-2xl text-sm outline-none"
+                        placeholder="Szukaj produktu, SKU lub zdjęciem..."
+                        class="w-full pl-10 pr-24 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-2xl text-sm outline-none"
                     >
                     <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
                     </svg>
+                    <button
+                        type="button"
+                        data-action="open-image-search"
+                        title="Szukaj produktem ze zdjęcia (AI)"
+                        class="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-navy-900 border border-amberbrand-500/30 text-[11px] font-extrabold transition cursor-pointer"
+                    >
+                        <svg class="w-3.5 h-3.5 text-amberbrand-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/>
+                        </svg>
+                        <span>AI Foto</span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -213,7 +264,36 @@
     <main id="katalog" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
 
         <div class="sticky top-16 sm:top-20 z-30 bg-surface/95 backdrop-blur-md py-3 -mx-4 px-4 sm:mx-0 sm:px-0 border-b border-line mb-6">
-            <div id="categoryPills" class="flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <div class="relative flex-1 min-w-[180px] sm:flex-none sm:w-64">
+                    <label for="categorySelect" class="sr-only">Kategoria</label>
+                    <select id="categorySelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer">
+                        <option value="Wszystkie">Wszystkie kategorie</option>
+                    </select>
+                    <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                    </svg>
+                </div>
+
+                <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-80">
+                    <label for="productGroupSelect" class="sr-only">Grupa / Rodzaj produktu</label>
+                    <select id="productGroupSelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer">
+                        <option value="Wszystkie">Wszystkie rodzaje produktów</option>
+                    </select>
+                    <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                    </svg>
+                </div>
+
+                <button
+                    type="button"
+                    id="btnClearCatFilters"
+                    data-action="reset-filters"
+                    class="hidden px-3.5 py-2.5 rounded-2xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-600 border border-amberbrand-500/30 text-xs font-extrabold transition cursor-pointer"
+                >
+                    ✕ Resetuj filtry
+                </button>
+            </div>
         </div>
 
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -243,6 +323,28 @@
             </div>
         </div>
 
+        <div id="imageSearchBanner" class="hidden mb-6 p-4 sm:p-5 rounded-3xl bg-white border border-amberbrand-500/40 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5 min-w-0">
+                <div id="imageSearchBannerThumb" class="w-16 h-16 rounded-2xl overflow-hidden bg-surface border border-line shrink-0 flex items-center justify-center"></div>
+                <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full bg-amberbrand-50 text-amberbrand-600 border border-amberbrand-100 text-[10px] font-extrabold uppercase tracking-wide">AI Wyszukiwanie zdjęciem</span>
+                        <span id="imageSearchBannerCount" class="text-xs font-bold text-navy-900">0 dopasowań</span>
+                    </div>
+                    <p id="imageSearchBannerSummary" class="text-sm font-bold text-navy-900 truncate"></p>
+                    <div id="imageSearchBannerTags" class="flex flex-wrap gap-1.5"></div>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" data-action="open-image-search" class="px-3.5 py-2 rounded-xl bg-surface hover:bg-slate-200/70 text-navy-900 text-xs font-bold border border-line transition cursor-pointer">
+                    📷 Inne zdjęcie
+                </button>
+                <button type="button" data-action="clear-image-search" class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer">
+                    ✕ Wyczyść
+                </button>
+            </div>
+        </div>
+
         <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"></div>
 
         <div id="productTableWrap" class="hidden bg-white rounded-3xl border border-line shadow-xs overflow-x-auto">
@@ -252,13 +354,20 @@
                         <th class="py-4 px-5">Produkt / SKU</th>
                         <th class="py-4 px-3">Rozmiary / Wariant</th>
                         <th class="py-4 px-3 text-center">Pakiet</th>
-                        <th class="py-4 px-3 text-right">Cena / szt.</th>
-                        <th class="py-4 px-3 text-right">Cena pakietu</th>
+                        <th class="py-4 px-3 text-right">Cena netto (bez VAT)</th>
+                        <th class="py-4 px-3 text-right">Cena brutto (23% VAT)</th>
                         <th class="py-4 px-5 text-right">Szybkie dodawanie</th>
                     </tr>
                 </thead>
                 <tbody id="productTableBody" class="divide-y divide-line text-sm"></tbody>
             </table>
+        </div>
+
+        <div id="loadMoreWrap" class="hidden mt-8 text-center">
+            <button type="button" id="btnLoadMore" data-action="load-more" class="px-7 py-3 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-sm font-bold shadow-sm transition cursor-pointer">
+                Pokaż więcej produktów
+            </button>
+            <p id="loadMoreMeta" class="text-xs text-slate-500 mt-2"></p>
         </div>
 
         <div id="emptyState" class="hidden text-center py-16 bg-white rounded-3xl border border-line">
@@ -293,11 +402,13 @@
                     <h4 class="font-display font-bold text-white mb-4">Kategorie</h4>
                     <ul class="space-y-2 text-sm text-slate-400">
                         <li><button type="button" data-scroll-category="Odzież" class="hover:text-amberbrand-500 transition cursor-pointer">🧥 Odzież</button></li>
-                        <li><button type="button" data-scroll-category="AGD" class="hover:text-amberbrand-500 transition cursor-pointer">🏠 AGD</button></li>
-                        <li><button type="button" data-scroll-category="Zabawki" class="hover:text-amberbrand-500 transition cursor-pointer">🧸 Zabawki</button></li>
+                        <li><button type="button" data-scroll-category="Perfumy, Kosmetyki i Zapachy" class="hover:text-amberbrand-500 transition cursor-pointer">🧴 Perfumy, Kosmetyki i Zapachy</button></li>
+                        <li><button type="button" data-scroll-category="Akcesoria" class="hover:text-amberbrand-500 transition cursor-pointer">✨ Akcesoria i Biżuteria</button></li>
+                        <li><button type="button" data-scroll-category="Zabawki" class="hover:text-amberbrand-500 transition cursor-pointer">🧸 Zabawki i Maskotki</button></li>
+                        <li><button type="button" data-scroll-category="Skarpety" class="hover:text-amberbrand-500 transition cursor-pointer">🧦 Skarpety i Rajstopy</button></li>
+                        <li><button type="button" data-scroll-category="AGD" class="hover:text-amberbrand-500 transition cursor-pointer">🏠 Dom i AGD</button></li>
+                        <li><button type="button" data-scroll-category="Obuwie" class="hover:text-amberbrand-500 transition cursor-pointer">👟 Obuwie</button></li>
                         <li><button type="button" data-scroll-category="Prezenty" class="hover:text-amberbrand-500 transition cursor-pointer">🎁 Prezenty</button></li>
-                        <li><button type="button" data-scroll-category="Kolekcja Świąteczna" class="hover:text-amberbrand-500 transition cursor-pointer">🎄 Kolekcja Świąteczna</button></li>
-                        <li><button type="button" data-scroll-category="Palety i Kartony" class="hover:text-amberbrand-500 transition cursor-pointer">📦 Palety i Kartony</button></li>
                     </ul>
                 </div>
 
@@ -333,7 +444,7 @@
 
             <div class="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
                 <p>&copy; 2026 Mix Hurt Wolka — Hurtownia Wielobranżowa. Wszelkie prawa zastrzeżone.</p>
-                <p>Wólka Kosowska • Wysyłka 24h PL &amp; UE</p>
+                <p>Wólka Kosowska • Wysyłka 24h PL &amp; UE • Ceny netto (bez VAT)</p>
             </div>
         </div>
     </footer>
@@ -349,7 +460,7 @@
                 </div>
             </div>
             <div class="flex items-center gap-2">
-                <span id="mobileFloatTotal" class="font-display font-extrabold text-sm">0,00 zł</span>
+                <span id="mobileFloatTotal" class="font-display font-extrabold text-sm">0,00 zł netto</span>
                 <span class="text-xs font-extrabold text-amberbrand-500">Zamów →</span>
             </div>
         </button>
@@ -424,20 +535,24 @@
 
                     <div class="space-y-2 text-xs sm:text-sm bg-white p-4 rounded-2xl border border-line">
                         <div class="flex justify-between text-slate-600">
-                            <span>Wartość produktów</span>
-                            <span id="sumBase" class="font-semibold text-navy-900">0,00 zł</span>
+                            <span>Wartość produktów (netto)</span>
+                            <span id="sumBase" class="font-semibold text-navy-900">0,00 zł netto</span>
                         </div>
                         <div id="rowVolDiscount" class="hidden flex justify-between text-emerald-600 font-semibold">
                             <span id="labelVolDiscount">Rabat ilościowy</span>
-                            <span id="sumVolDiscount">-0,00 zł</span>
+                            <span id="sumVolDiscount">-0,00 zł netto</span>
                         </div>
                         <div id="rowPromoDiscount" class="hidden flex justify-between text-emerald-600 font-semibold">
                             <span id="labelPromoDiscount">Rabat z kodu</span>
-                            <span id="sumPromoDiscount">-0,00 zł</span>
+                            <span id="sumPromoDiscount">-0,00 zł netto</span>
                         </div>
                         <div class="flex justify-between text-base font-extrabold text-navy-900 pt-2.5 border-t border-line">
-                            <span>Razem do zapłaty</span>
-                            <span id="sumFinal">0,00 zł</span>
+                            <span>Razem netto (bez VAT)</span>
+                            <span id="sumFinal">0,00 zł netto</span>
+                        </div>
+                        <div class="flex justify-between text-xs sm:text-sm font-bold text-amberbrand-600">
+                            <span>Razem brutto (z VAT 23%)</span>
+                            <span id="sumFinalGross">0,00 zł brutto</span>
                         </div>
                     </div>
 
@@ -580,6 +695,10 @@
                             <label for="prodCategory" class="block text-xs font-semibold text-slate-600 mb-1">Kategoria *</label>
                             <select id="prodCategory" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm bg-white focus:outline-none focus:border-navy-900">
                                 <option value="Odzież">🧥 Odzież</option>
+                                <option value="Perfumy, Kosmetyki i Zapachy">🧴 Perfumy, Kosmetyki i Zapachy</option>
+                                <option value="Akcesoria">🧣 Akcesoria</option>
+                                <option value="Skarpety">🧦 Skarpety &amp; Rajstopy</option>
+                                <option value="Obuwie">🥾 Obuwie</option>
                                 <option value="AGD">🏠 AGD</option>
                                 <option value="Zabawki">🧸 Zabawki</option>
                                 <option value="Prezenty">🎁 Prezenty</option>
@@ -589,14 +708,14 @@
                         </div>
 
                         <div class="md:col-span-4">
-                            <label for="prodPackPrice" class="block text-xs font-semibold text-slate-600 mb-1">Cena za pakiet / karton (zł) *</label>
+                            <label for="prodPackPrice" class="block text-xs font-semibold text-slate-600 mb-1">Cena netto za pakiet / karton (zł) *</label>
                             <input type="number" step="0.01" min="0.01" id="prodPackPrice" required placeholder="354.00" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
                         </div>
 
                         <div class="md:col-span-4">
                             <label for="prodPackSize" class="block text-xs font-semibold text-slate-600 mb-1">Liczba szt. w pakiecie *</label>
                             <input type="number" min="1" id="prodPackSize" required placeholder="6" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm focus:outline-none focus:border-navy-900">
-                            <p id="liveUnitCalc" class="text-[11px] font-bold text-amberbrand-600 mt-1">Przeliczeniowo: 0,00 zł / szt.</p>
+                            <p id="liveUnitCalc" class="text-[11px] font-bold text-amberbrand-600 mt-1">Przeliczeniowo: 0,00 zł netto / szt.</p>
                         </div>
 
                         <div class="md:col-span-6">
@@ -945,6 +1064,80 @@
                         </div>
                         <div id="viberFeedList" class="space-y-2.5"></div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI IMAGE SEARCH MODAL -->
+    <div id="imageSearchModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+        <div class="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-line">
+            <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-amberbrand-500 text-navy-900 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-base leading-tight">AI Wyszukiwanie zdjęciem</h3>
+                        <p class="text-[11px] text-slate-300">Prześlij zdjęcie produktu — AI znajdzie podobne w hurtowni</p>
+                    </div>
+                </div>
+                <button type="button" data-action="close-image-search" class="w-8 h-8 rounded-xl hover:bg-white/10 text-slate-300 flex items-center justify-center transition cursor-pointer">✕</button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <input type="file" id="imageSearchFile" accept="image/*" class="hidden">
+
+                <div
+                    id="imageSearchDropzone"
+                    data-action="pick-image-search-file"
+                    role="button"
+                    tabindex="0"
+                    class="relative rounded-2xl border-2 border-dashed border-line hover:border-amberbrand-500 bg-surface hover:bg-amberbrand-50/40 p-6 text-center transition cursor-pointer"
+                >
+                    <div id="imageSearchEmptyState" class="space-y-2.5">
+                        <div class="w-12 h-12 mx-auto rounded-2xl bg-white border border-line flex items-center justify-center text-navy-900 shadow-xs">
+                            <svg class="w-6 h-6 text-amberbrand-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+                            </svg>
+                        </div>
+                        <p class="font-display font-bold text-sm text-navy-900">Kliknij, przeciągnij zdjęcie lub wklej (Ctrl+V)</p>
+                        <p class="text-xs text-slate-500">Obsługiwane formaty: JPG, PNG, WebP • Zdjęcie z telefonu lub katalogu</p>
+                    </div>
+
+                    <div id="imageSearchPreviewWrap" class="hidden space-y-3">
+                        <div class="w-full h-52 rounded-xl overflow-hidden bg-white border border-line flex items-center justify-center">
+                            <img id="imageSearchPreviewImg" src="" alt="Podgląd zdjęcia do wyszukania" class="max-w-full max-h-full object-contain">
+                        </div>
+                        <p class="text-[11px] font-semibold text-slate-500">Kliknij tutaj, aby wybrać inne zdjęcie</p>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="imageSearchHint" class="block text-xs font-semibold text-slate-600 mb-1">Dodatkowa wskazówka (opcjonalnie)</label>
+                    <input type="text" id="imageSearchHint" placeholder="np. bluza z kapturem, czarna, rozmiar S–XXL..." class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-2xl text-xs sm:text-sm outline-none transition">
+                </div>
+
+                <div id="imageSearchLoading" class="hidden p-4 rounded-2xl bg-amberbrand-50 border border-amberbrand-100 flex items-center gap-3">
+                    <div class="w-5 h-5 rounded-full border-2 border-navy-900 border-t-transparent animate-spin shrink-0"></div>
+                    <div class="text-xs">
+                        <p class="font-bold text-navy-900">AI analizuje zdjęcie...</p>
+                        <p class="text-slate-600">Rozpoznawanie kategorii, kroju, koloru i dopasowywanie w katalogu</p>
+                    </div>
+                </div>
+
+                <p id="imageSearchError" class="hidden text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 px-3.5 py-2.5 rounded-xl"></p>
+
+                <div class="flex items-center justify-end gap-2.5 pt-1">
+                    <button type="button" data-action="close-image-search" class="px-4 py-2.5 rounded-2xl bg-surface hover:bg-slate-200/70 text-navy-900 text-xs font-bold border border-line transition cursor-pointer">
+                        Anuluj
+                    </button>
+                    <button type="button" id="btnRunImageSearch" data-action="run-image-search" disabled class="px-5 py-2.5 rounded-2xl bg-navy-900 hover:bg-navy-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer disabled:cursor-not-allowed">
+                        🔍 Szukaj podobnych produktów
+                    </button>
                 </div>
             </div>
         </div>
