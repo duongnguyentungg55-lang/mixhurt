@@ -401,6 +401,13 @@
               </select>
             </div>
             <div id="liveCatalogPickerResults" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto pt-1"></div>
+            <div id="fbSelectedProductsBar" class="hidden pt-2 border-t border-mhw-border/70 space-y-1.5">
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <span id="fbSelectedCountLabel" class="font-semibold text-emerald-400">Đã chọn 0/8 sản phẩm cho bài đăng</span>
+                <button type="button" onclick="StoreCatalog.clearFbSelection()" class="text-[10px] text-rose-400 hover:underline font-semibold">Xóa tất cả</button>
+              </div>
+              <div id="fbSelectedChips" class="flex flex-wrap gap-1.5"></div>
+            </div>
           </div>
 
           <!-- AI Prompt Bar for Polish B2B Caption -->
@@ -1494,9 +1501,25 @@ KRYTYCZNE ZASADY BIZNESOWE:
         renderImageGrids();
       };
 
+      const addImages = (imgs) => {
+        const remaining = Math.max(0, 8 - attachedImages.length);
+        if (remaining === 0) return false;
+        attachedImages = attachedImages.concat(imgs.slice(0, remaining));
+        renderImageGrids();
+        return true;
+      };
+
+      const removeImage = (idx) => {
+        attachedImages.splice(idx, 1);
+        renderImageGrids();
+      };
+
       const clearImages = () => {
         attachedImages = [];
         renderImageGrids();
+        if (typeof StoreCatalog !== 'undefined' && StoreCatalog.clearFbSelection) {
+          StoreCatalog.clearFbSelection(true);
+        }
       };
 
       const renderImageGrids = () => {
@@ -1504,8 +1527,9 @@ KRYTYCZNE ZASADY BIZNESOWE:
         const prevEl = document.getElementById('fbPreviewImages');
 
         thumbEl.innerHTML = attachedImages.map((img, idx) => `
-          <div class="relative aspect-square rounded-lg overflow-hidden border border-mhw-border bg-mhw-bg">
+          <div class="relative aspect-square rounded-lg overflow-hidden border border-mhw-border bg-mhw-bg group">
             <img src="${img.dataUrl}" class="w-full h-full object-cover" />
+            <button type="button" onclick="FBComposer.removeImage(${idx})" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-rose-400 hover:text-white text-[11px] font-bold flex items-center justify-center" title="Xóa ảnh này">×</button>
             <span class="absolute bottom-1 right-1 bg-black/70 text-[10px] px-1.5 rounded text-white">${idx + 1}</span>
           </div>
         `).join('');
@@ -1536,7 +1560,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
         btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang viết bài PL...</span>`;
 
         try {
-          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie na https://mixhurtwolka.shop (a jeśli tam nie ma, sprawdź na https://wolka-centrum.eu/) dla tematu:\n"${topic}"\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n- ZERO cen publicznych w treści posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Zakończ CTA: "💬 Zapytaj o cenę hurtową na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop" oraz polskimi hashtagami B2B.\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie na https://mixhurtwolka.shop (a jeśli tam nie ma, sprawdź na https://wolka-centrum.eu/) dla tematu:\n"${topic}"\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n- ZERO cen publicznych w treści posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Jeśli w temacie podano kilka produktów, opisz je spójnie w jednym poście jako ofertę / zestawienie nowości w hurtowni.\n- Zakończ CTA: "💬 Zapytaj o cenę hurtową na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop" oraz polskimi hashtagami B2B.\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
 
           const result = await GeminiService.callWithRetry({
             contents: [{ parts: [{ text: prompt }] }],
@@ -1598,6 +1622,8 @@ KRYTYCZNE ZASADY BIZNESOWE:
         updatePreview,
         handleImageUpload,
         setImagesDirectly,
+        addImages,
+        removeImage,
         clearImages,
         generateWithAI,
         publishDirect,
@@ -2922,6 +2948,40 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
 
       const getById = (id) => products.find(p => p.id === id) || null;
 
+      let selectedForFb = [];
+
+      const syncFbSelectionUI = () => {
+        const bar = document.getElementById('fbSelectedProductsBar');
+        const label = document.getElementById('fbSelectedCountLabel');
+        const chips = document.getElementById('fbSelectedChips');
+        const topicEl = document.getElementById('fbAiTopic');
+
+        if (bar && chips && label) {
+          if (selectedForFb.length === 0) {
+            bar.classList.add('hidden');
+            chips.innerHTML = '';
+          } else {
+            bar.classList.remove('hidden');
+            label.textContent = `Đã chọn ${selectedForFb.length}/8 sản phẩm cho bài đăng FB`;
+            chips.innerHTML = selectedForFb.map((p, idx) => `
+              <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-mhw-surface border border-mhw-lime/40 text-[11px] text-white">
+                <span class="font-mono text-mhw-lime font-bold">#${idx + 1}</span>
+                <span class="max-w-[160px] truncate">${escapeHtml(p.name)}</span>
+                <button type="button" onclick="StoreCatalog.removeFbProduct('${escapeHtml(p.id)}')" class="text-rose-400 hover:text-white font-bold" title="Bỏ khỏi bài đăng">×</button>
+              </span>
+            `).join('');
+          }
+        }
+
+        if (topicEl && selectedForFb.length > 0) {
+          // Never expose internal prices in FB AI topic prompt; combine all selected products cleanly
+          const summary = selectedForFb
+            .map((p, i) => `${i + 1}) ${p.name} (${p.category}, pakiet ${p.packSize || 1} szt.)`)
+            .join('; ');
+          topicEl.value = `${summary} — dostępne od ręki na mixhurtwolka.shop`;
+        }
+      };
+
       const renderPicker = () => {
         const q = document.getElementById('liveCatalogSearch')?.value.trim() || '';
         const cat = document.getElementById('liveCatalogCatFilter')?.value || 'ALL';
@@ -2938,41 +2998,75 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           box.innerHTML = `<div class="col-span-full text-center py-3 text-xs text-mhw-muted">Không tìm thấy sản phẩm nào khớp trong kho web.</div>`;
           return;
         }
-        box.innerHTML = items.map(p => `
-          <div class="flex items-center gap-2.5 p-2 rounded-lg bg-mhw-surface border border-mhw-border hover:border-mhw-lime/60 transition">
+        const selectedIds = new Set(selectedForFb.map(x => x.id));
+        box.innerHTML = items.map(p => {
+          const isPicked = selectedIds.has(p.id);
+          return `
+          <div class="flex items-center gap-2.5 p-2 rounded-lg bg-mhw-surface border ${isPicked ? 'border-emerald-500/60' : 'border-mhw-border hover:border-mhw-lime/60'} transition">
             <img src="${escapeHtml(p.imageUrl)}" class="w-12 h-12 rounded-md object-contain bg-white shrink-0 border border-mhw-border" />
             <div class="min-w-0 flex-1">
               <div class="text-[11px] font-bold text-white truncate">${escapeHtml(p.name)}</div>
               <div class="text-[10px] font-mono text-mhw-muted truncate">${escapeHtml(p.sku || p.id)} • ${escapeHtml(p.category)}</div>
               <div class="text-[10px] font-mono text-mhw-lime">${Number(p.packPrice || 0).toFixed(2)} zł netto • ${p.packSize || 1} szt./pak.</div>
             </div>
-            <button type="button" onclick="StoreCatalog.pickForFb('${escapeHtml(p.id)}')" class="px-2 py-1.5 rounded-lg bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-extrabold text-[10px] shrink-0 transition">
-              + Nạp FB
+            <button type="button" onclick="StoreCatalog.pickForFb('${escapeHtml(p.id)}')" class="px-2 py-1.5 rounded-lg ${isPicked ? 'bg-emerald-600 text-white' : 'bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg'} font-extrabold text-[10px] shrink-0 transition">
+              ${isPicked ? '✓ Đã nạp' : '+ Nạp FB'}
             </button>
           </div>
-        `).join('');
+        `;
+        }).join('');
       };
 
       const pickForFb = async (productId) => {
         const p = products.find(x => x.id === productId);
         if (!p) return;
-        const topicEl = document.getElementById('fbAiTopic');
-        if (topicEl) {
-          // Never expose internal price into FB AI topic prompt; keep specs + category
-          topicEl.value = `${p.name} (${p.category}, pakiet ${p.packSize || 1} szt., dostępne od ręki na mixhurtwolka.shop)`;
+        if (selectedForFb.some(x => x.id === productId)) {
+          showToast('Sản phẩm này đã có trong danh sách bài đăng!', 'info');
+          return;
         }
+        if (selectedForFb.length >= 8) {
+          showToast('Mỗi bài đăng Facebook hỗ trợ tối đa 8 sản phẩm / 8 ảnh.', 'error');
+          return;
+        }
+        selectedForFb.push(p);
+        syncFbSelectionUI();
+        renderPicker();
+
         if (p.imageUrl) {
           try {
             const res = await fetch(p.imageUrl);
             const blob = await res.blob();
             const file = new File([blob], `${p.id}.jpg`, { type: blob.type || 'image/jpeg' });
             const compressed = await ImagePipeline.compressFile(file, 1280, 0.88);
-            FBComposer.setImagesDirectly([compressed]);
+            FBComposer.addImages([compressed]);
           } catch (err) {
             Logger.push('WARN', 'StoreCatalog', 'Nie udało się załadować zdjęcia produktu: ' + err.message);
           }
         }
-        showToast(`Đã nạp ảnh HD & thông số "${p.name.slice(0, 40)}..." sang trình đăng FB!`, 'success');
+        showToast(`Đã nạp SP #${selectedForFb.length} ("${p.name.slice(0, 32)}...") vào bài đăng!`, 'success');
+      };
+
+      const removeFbProduct = (productId) => {
+        const idx = selectedForFb.findIndex(x => x.id === productId);
+        if (idx === -1) return;
+        selectedForFb.splice(idx, 1);
+        syncFbSelectionUI();
+        renderPicker();
+        if (selectedForFb.length === 0) {
+          const topicEl = document.getElementById('fbAiTopic');
+          if (topicEl) topicEl.value = '';
+        }
+      };
+
+      const clearFbSelection = (skipImageClear = false) => {
+        selectedForFb = [];
+        syncFbSelectionUI();
+        renderPicker();
+        const topicEl = document.getElementById('fbAiTopic');
+        if (topicEl) topicEl.value = '';
+        if (!skipImageClear) {
+          FBComposer.clearImages();
+        }
       };
 
       const importOrdersToTasks = () => {
@@ -2993,7 +3087,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         showToast(added > 0 ? `Đã nạp ${added} đơn hàng mới vào danh sách việc kho!` : 'Các đơn hàng mới đã có sẵn trong việc kho.', 'success');
       };
 
-      return { load, findMatches, findStrictMatches, getById, tokenizeMeaningful, renderPicker, pickForFb, importOrdersToTasks, getProducts: () => products };
+      return { load, findMatches, findStrictMatches, getById, tokenizeMeaningful, renderPicker, pickForFb, removeFbProduct, clearFbSelection, importOrdersToTasks, getProducts: () => products };
     })();
 
     /**
