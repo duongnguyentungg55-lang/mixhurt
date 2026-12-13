@@ -413,15 +413,19 @@
 
                 <div>
                     <h4 class="font-display font-bold text-white mb-4">Kategorie</h4>
-                    <ul class="space-y-2 text-sm text-slate-400">
+                    <ul class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:text-sm text-slate-400">
                         <li><button type="button" data-scroll-category="Odzież" class="hover:text-amberbrand-500 transition cursor-pointer">🧥 Odzież</button></li>
-                        <li><button type="button" data-scroll-category="Perfumy, Kosmetyki i Zapachy" class="hover:text-amberbrand-500 transition cursor-pointer">🧴 Perfumy, Kosmetyki i Zapachy</button></li>
-                        <li><button type="button" data-scroll-category="Akcesoria" class="hover:text-amberbrand-500 transition cursor-pointer">✨ Akcesoria i Biżuteria</button></li>
-                        <li><button type="button" data-scroll-category="Zabawki" class="hover:text-amberbrand-500 transition cursor-pointer">🧸 Zabawki i Maskotki</button></li>
-                        <li><button type="button" data-scroll-category="Skarpety" class="hover:text-amberbrand-500 transition cursor-pointer">🧦 Skarpety i Rajstopy</button></li>
-                        <li><button type="button" data-scroll-category="AGD" class="hover:text-amberbrand-500 transition cursor-pointer">🏠 Dom i AGD</button></li>
-                        <li><button type="button" data-scroll-category="Obuwie" class="hover:text-amberbrand-500 transition cursor-pointer">👟 Obuwie</button></li>
-                        <li><button type="button" data-scroll-category="Prezenty" class="hover:text-amberbrand-500 transition cursor-pointer">🎁 Prezenty</button></li>
+                        <li><button type="button" data-scroll-category="Piżamy i Bielizna" class="hover:text-amberbrand-500 transition cursor-pointer">🌙 Piżamy i Bielizna</button></li>
+                        <li><button type="button" data-scroll-category="Obuwie" class="hover:text-amberbrand-500 transition cursor-pointer">🥾 Obuwie</button></li>
+                        <li><button type="button" data-scroll-category="Torebki i Plecaki" class="hover:text-amberbrand-500 transition cursor-pointer">👜 Torebki i Plecaki</button></li>
+                        <li><button type="button" data-scroll-category="Biżuteria" class="hover:text-amberbrand-500 transition cursor-pointer">💍 Biżuteria</button></li>
+                        <li><button type="button" data-scroll-category="Rękawiczki" class="hover:text-amberbrand-500 transition cursor-pointer">🧤 Rękawiczki</button></li>
+                        <li><button type="button" data-scroll-category="Skarpety" class="hover:text-amberbrand-500 transition cursor-pointer">🧦 Skarpety</button></li>
+                        <li><button type="button" data-scroll-category="Akcesoria" class="hover:text-amberbrand-500 transition cursor-pointer">🧣 Akcesoria</button></li>
+                        <li><button type="button" data-scroll-category="AGD" class="hover:text-amberbrand-500 transition cursor-pointer">🏠 AGD i Elektronika</button></li>
+                        <li><button type="button" data-scroll-category="Perfumy, Kosmetyki i Zapachy" class="hover:text-amberbrand-500 transition cursor-pointer">🧴 Perfumy</button></li>
+                        <li><button type="button" data-scroll-category="Zabawki" class="hover:text-amberbrand-500 transition cursor-pointer">🧸 Zabawki</button></li>
+                        <li><button type="button" data-scroll-category="Kolekcja Świąteczna" class="hover:text-amberbrand-500 transition cursor-pointer">🎄 Święta</button></li>
                     </ul>
                 </div>
 
@@ -747,11 +751,15 @@
                             <label for="prodCategory" class="block text-xs font-semibold text-slate-600 mb-1">Kategoria *</label>
                             <select id="prodCategory" class="w-full px-3.5 py-2.5 rounded-2xl border border-line text-sm bg-white focus:outline-none focus:border-navy-900">
                                 <option value="Odzież">🧥 Odzież</option>
-                                <option value="Perfumy, Kosmetyki i Zapachy">🧴 Perfumy, Kosmetyki i Zapachy</option>
-                                <option value="Akcesoria">🧣 Akcesoria</option>
-                                <option value="Skarpety">🧦 Skarpety &amp; Rajstopy</option>
+                                <option value="Piżamy i Bielizna">🌙 Piżamy i Bielizna</option>
                                 <option value="Obuwie">🥾 Obuwie</option>
-                                <option value="AGD">🏠 AGD</option>
+                                <option value="Torebki i Plecaki">👜 Torebki i Plecaki</option>
+                                <option value="Biżuteria">💍 Biżuteria</option>
+                                <option value="Rękawiczki">🧤 Rękawiczki</option>
+                                <option value="Skarpety">🧦 Skarpety &amp; Rajstopy</option>
+                                <option value="Akcesoria">🧣 Akcesoria</option>
+                                <option value="Perfumy, Kosmetyki i Zapachy">🧴 Perfumy, Kosmetyki i Zapachy</option>
+                                <option value="AGD">🏠 AGD i Elektronika</option>
                                 <option value="Zabawki">🧸 Zabawki</option>
                                 <option value="Prezenty">🎁 Prezenty</option>
                                 <option value="Kolekcja Świąteczna">🎄 Kolekcja Świąteczna</option>
@@ -1022,7 +1030,14 @@
                                     <label for="viberCfgDefaultCategory" class="block text-[11px] font-semibold text-slate-600 mb-1">Domyślna kat.</label>
                                     <select id="viberCfgDefaultCategory" class="w-full px-2.5 py-2 rounded-xl border border-line text-xs bg-white">
                                         <option value="Odzież">Odzież</option>
-                                        <option value="AGD">AGD</option>
+                                        <option value="Piżamy i Bielizna">Piżamy i Bielizna</option>
+                                        <option value="Obuwie">Obuwie</option>
+                                        <option value="Torebki i Plecaki">Torebki i Plecaki</option>
+                                        <option value="Biżuteria">Biżuteria</option>
+                                        <option value="Rękawiczki">Rękawiczki</option>
+                                        <option value="Skarpety">Skarpety</option>
+                                        <option value="Akcesoria">Akcesoria</option>
+                                        <option value="AGD">AGD i Elektronika</option>
                                         <option value="Zabawki">Zabawki</option>
                                         <option value="Prezenty">Prezenty</option>
                                         <option value="Kolekcja Świąteczna">Święta</option>

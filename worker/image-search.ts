@@ -30,6 +30,8 @@ export interface VisualSearchMatch {
   score: number;
   matchPercent: number;
   matchedTerms: string[];
+  matchType: "exact" | "similar";
+  isExact: boolean;
 }
 
 const IMAGE_SEARCH_SCHEMA = {
@@ -167,7 +169,7 @@ export async function analyzeImageForSearch(opts: {
   const categoryListStr =
     uniqueCategories.length > 0
       ? uniqueCategories.join(", ")
-      : "Odzież, Perfumy, Kosmetyki i Zapachy, AGD, Zabawki, Prezenty, Kolekcja Świąteczna, Akcesoria, Obuwie, Skarpety";
+      : "Odzież, Piżamy i Bielizna, Obuwie, Torebki i Plecaki, Biżuteria, Rękawiczki, Skarpety, Akcesoria, Perfumy, Kosmetyki i Zapachy, AGD, Zabawki, Prezenty, Kolekcja Świąteczna";
 
   const fallbackColors = (opts.dominantColors || [])
     .map((c) => c.trim())
@@ -194,17 +196,17 @@ export async function analyzeImageForSearch(opts: {
   }
 
   const systemPrompt = [
-    "You are a visual product search engine for Mix Hurt Wolka, a Polish B2B wholesale store in Wólka Kosowska.",
-    "Inspect the user's uploaded photo and extract Polish search attributes to match products in our catalog.",
+    "You are a precision visual product search engine for Mix Hurt Wolka, a Polish B2B wholesale store in Wólka Kosowska.",
+    "Inspect the user's uploaded photo and extract exact Polish search attributes to match products in our catalog.",
     `Available store categories: ${categoryListStr}.`,
     "Rules:",
-    "1) summary: concise natural Polish description of the main item (max 100 chars), e.g. 'Bluza bawełniana z kapturem, czarna'.",
+    "1) summary: concise natural Polish description of the main item (max 100 chars), e.g. 'Botki damskie czarne sznurowane ocieplane'.",
     "2) category: choose the single closest category from the available list (or empty string if unsure).",
-    "3) productType: primary item noun in Polish (e.g. 'bluza', 'kurtka', 'sweter', 'sukienka', 'dres', 'skarpety', 'buty', 'czajnik', 'kubek', 'miś', 'perfumy', 'zabawka', 'torebka').",
+    "3) productType: primary item noun in Polish (e.g. 'bluza', 'kurtka', 'sweter', 'piżama', 'skarpety', 'botki', 'torebka', 'plecak', 'rękawiczki', 'bransoletka', 'kolczyki', 'perfumy', 'zabawka').",
     "4) keywords: 6 to 12 Polish search keywords and synonyms describing type, style, gender, season, features (single words or short phrases).",
     "5) colors: 1 to 3 dominant colors in Polish (e.g. 'czarny', 'biały', 'beżowy', 'granatowy', 'czerwony').",
-    "6) material: main material in Polish if visible (e.g. 'bawełna', 'welur', 'dzianina', 'stal', 'silikon', 'plusz', 'skóra'), otherwise empty string.",
-    "7) detectedSku: any printed product code, SKU, or brand text visible on the image/tag, otherwise empty string.",
+    "6) material: main material in Polish if visible (e.g. 'bawełna', 'welur', 'dzianina', 'stal', 'silikon', 'plusz', 'skóra', 'eko-skóra'), otherwise empty string.",
+    "7) detectedSku: ONLY if a clear printed product code or SKU (such as 'PM3308-1', 'UBA683-3A', 'Z12A2321', 'MHW-AGD-201', 'A22T2') is unmistakably printed on the photo/label. Do NOT guess or invent codes; return empty string if none is clearly printed.",
     "Return ONLY valid JSON matching the schema with keys: summary, category, productType, keywords, colors, material, detectedSku.",
   ].join("\n");
 
@@ -404,6 +406,28 @@ export async function analyzeImageForSearch(opts: {
   };
 }
 
+function normalizeCodeCompact(input: string): string {
+  return normalizePl(input).replace(/[\s-]+/g, "");
+}
+
+function isStrictCodeMatch(detectedSku: string, prodSku: string, prodName: string): boolean {
+  const compactDet = normalizeCodeCompact(detectedSku);
+  // Require a concrete code (>= 4 chars and at least one digit) so generic brand/words never trigger 100% exact
+  if (compactDet.length < 4 || !/\d/.test(compactDet)) return false;
+
+  const compactSku = normalizeCodeCompact(prodSku);
+  if (compactSku && (compactSku === compactDet || compactSku === `hw${compactDet}`)) {
+    return true;
+  }
+
+  // Also check exact standalone code token inside raw product name (e.g. "Kod: UBA683-3A" or "PM3308-1")
+  const rawTokens = (prodName || "")
+    .split(/[\s,();/]+/)
+    .map((t) => normalizeCodeCompact(t))
+    .filter((t) => t.length >= 4 && /\d/.test(t));
+  return rawTokens.some((tok) => tok === compactDet);
+}
+
 export function rankProductsForVisualQuery(
   products: SearchableProduct[],
   analysis: VisualSearchAnalysis,
@@ -431,6 +455,7 @@ export function rankProductsForVisualQuery(
     score: number;
     matchedTerms: string[];
     inStock: boolean;
+    isExact: boolean;
   }> = [];
 
   for (const p of products) {
@@ -442,19 +467,26 @@ export function rankProductsForVisualQuery(
     const extraWords = tokenize(`${p.variant} ${p.description}`);
 
     let score = 0;
+    let isExact = false;
     const matched = new Set<string>();
 
-    // 1. SKU / visible code match (highest confidence)
-    if (analysis.detectedSku && normSku) {
-      const cleanDetSku = normalizePl(analysis.detectedSku);
-      if (cleanDetSku.length >= 3 && (normSku === cleanDetSku || normSku.includes(cleanDetSku))) {
-        score += 100;
-        matched.add(p.sku);
-      } else {
-        for (const st of skuTokens) {
-          if (st.length >= 3 && normSku.includes(st)) {
-            score += 45;
-            matched.add(st);
+    // 1. Strict 100% SKU / printed product code match
+    if (analysis.detectedSku) {
+      if (isStrictCodeMatch(analysis.detectedSku, p.sku, p.name)) {
+        score += 200;
+        isExact = true;
+        matched.add(p.sku || analysis.detectedSku);
+      } else if (normSku) {
+        const cleanDetSku = normalizePl(analysis.detectedSku);
+        if (cleanDetSku.length >= 4 && /\d/.test(cleanDetSku) && normSku.includes(cleanDetSku)) {
+          score += 70;
+          matched.add(p.sku);
+        } else {
+          for (const st of skuTokens) {
+            if (st.length >= 4 && /\d/.test(st) && normSku.includes(st)) {
+              score += 35;
+              matched.add(st);
+            }
           }
         }
       }
@@ -496,34 +528,49 @@ export function rankProductsForVisualQuery(
       }
     }
 
-    // Require at least a meaningful signal (either non-category match, or strong category match when no text keywords matched)
+    // Require at least a meaningful signal
     if (score >= 16) {
       scored.push({
         productId: p.id,
         score,
         matchedTerms: Array.from(matched).slice(0, 5),
         inStock: p.stock !== "Wyprzedany",
+        isExact,
       });
     }
   }
 
   scored.sort((a, b) => {
+    if (a.isExact !== b.isExact) return a.isExact ? -1 : 1;
     if (b.score !== a.score) return b.score - a.score;
     if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
     return 0;
   });
 
   const top = scored.slice(0, safeLimit);
-  const maxScore = top[0]?.score || 1;
+  const maxSimilarScore = top.find((t) => !t.isExact)?.score || 60;
 
   return top.map((item) => {
-    const rawPct = Math.round((item.score / Math.max(maxScore, 60)) * 96);
-    const matchPercent = Math.max(35, Math.min(99, rawPct));
+    if (item.isExact) {
+      return {
+        productId: item.productId,
+        score: item.score,
+        matchPercent: 100,
+        matchedTerms: item.matchedTerms,
+        matchType: "exact" as const,
+        isExact: true,
+      };
+    }
+    // Non-exact matches are strictly labeled as similar (never falsely shown as 96-100%)
+    const rawPct = Math.round((item.score / Math.max(maxSimilarScore, 75)) * 86);
+    const matchPercent = Math.max(35, Math.min(89, rawPct));
     return {
       productId: item.productId,
       score: item.score,
       matchPercent,
       matchedTerms: item.matchedTerms,
+      matchType: "similar" as const,
+      isExact: false,
     };
   });
 }

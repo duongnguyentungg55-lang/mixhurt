@@ -140,13 +140,17 @@ const OFFICIAL_LOGO_SVG = `
 const CATEGORY_LIST = [
   { id: "Wszystkie", label: "Wszystkie kategorie" },
   { id: "Odzież", label: "🧥 Odzież" },
-  { id: "Perfumy, Kosmetyki i Zapachy", label: "🧴 Perfumy, Kosmetyki i Zapachy" },
-  { id: "Akcesoria", label: "🧣 Akcesoria" },
-  { id: "Zabawki", label: "🧸 Zabawki" },
-  { id: "Skarpety", label: "🧦 Skarpety & Rajstopy" },
-  { id: "AGD", label: "🏠 AGD" },
-  { id: "Prezenty", label: "🎁 Prezenty" },
+  { id: "Piżamy i Bielizna", label: "🌙 Piżamy i Bielizna" },
   { id: "Obuwie", label: "🥾 Obuwie" },
+  { id: "Torebki i Plecaki", label: "👜 Torebki i Plecaki" },
+  { id: "Biżuteria", label: "💍 Biżuteria" },
+  { id: "Rękawiczki", label: "🧤 Rękawiczki" },
+  { id: "Skarpety", label: "🧦 Skarpety & Rajstopy" },
+  { id: "Akcesoria", label: "🧣 Akcesoria" },
+  { id: "Perfumy, Kosmetyki i Zapachy", label: "🧴 Perfumy, Kosmetyki i Zapachy" },
+  { id: "AGD", label: "🏠 AGD i Elektronika" },
+  { id: "Zabawki", label: "🧸 Zabawki" },
+  { id: "Prezenty", label: "🎁 Prezenty" },
   { id: "Kolekcja Świąteczna", label: "🎄 Kolekcja Świąteczna" },
 ];
 
@@ -167,6 +171,8 @@ interface ImageSearchMatch {
   score: number;
   matchPercent: number;
   matchedTerms: string[];
+  matchType?: "exact" | "similar";
+  isExact?: boolean;
 }
 
 const PAGE_STEP = 48;
@@ -200,6 +206,7 @@ const state: {
     pendingDataUrl: string;
     activeDataUrl: string;
     loading: boolean;
+    hasExactMatch: boolean;
     analysis: ImageSearchAnalysis | null;
     matches: ImageSearchMatch[];
     scoreById: Record<string, ImageSearchMatch>;
@@ -257,6 +264,7 @@ const state: {
     pendingDataUrl: "",
     activeDataUrl: "",
     loading: false,
+    hasExactMatch: false,
     analysis: null,
     matches: [],
     scoreById: {},
@@ -480,12 +488,16 @@ const UNIFIED_GROUP_RULES: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /maskotk.*kocyk/i, label: "Maskotki z kocykiem" },
   {
     pattern:
-      /zabawk|pluszak|maskotk|lalk|klock|samochodzik|\bgra\b|\bgry\b|figurk|pistolet|kolejk|puzzle|robot|dron/i,
+      /zabawk|pluszak|maskotk|lalk|klock|samochodzik|\bgra\b|\bgry\b|figurk|pistolet|kolejk|puzzle|robot|dron|gniotek/i,
     label: "Zabawki i Pluszaki",
   },
   {
-    pattern: /czapk|kominiark|beret|szalik|r[ęe]kawiczk|nausznik|opask/i,
-    label: "Czapki, Kominiarki i Komplety",
+    pattern: /r[ęe]kawiczk/i,
+    label: "Rękawiczki",
+  },
+  {
+    pattern: /czapk|kominiark|beret|szalik|nausznik|opask|komin|kapelusz/i,
+    label: "Czapki, Szaliki i Komplety",
   },
   {
     pattern: /skarpet|rajstop|podkolan|stopk|zakolan|getr/i,
@@ -497,17 +509,30 @@ const UNIFIED_GROUP_RULES: Array<{ pattern: RegExp; label: string }> = [
     label: "Obuwie",
   },
   {
+    pattern: /torebk|portfel|plecak|nerk[ai]|listonoszk|kuferk|kopert[óo]wk|saszetk/i,
+    label: "Torebki, Portfele i Plecaki",
+  },
+  {
+    pattern:
+      /bransolet|kolczyk|bi[żz]uteri|naszyjnik|[łl]a[ńn]cusz|pier[śs]cion|broszk|zegarek|okular|pasek|spink|gumk|wachlarz|parasol|brelok/i,
+    label: "Biżuteria i Dodatki",
+  },
+  {
+    pattern: /pi[żz]am|koszul[ak]\s+nocn|szlafrok|halk[ai]|gorset|biustonosz|figi|majtk|stringi|bokserk|slipy|bielizn/i,
+    label: "Piżamy i Bielizna",
+  },
+  {
     pattern: /dzieci|niemowl|ch[łl]opi[ęe]|dziewcz|body\s+niemowl|[śs]pioszk|pajacyk/i,
     label: "Odzież dziecięca i niemowlęca",
   },
   {
     pattern:
-      /(?:swetr|kurtk|bluz|spodni|koszul|t-shirt|polo|kamizelk|dres|pi[żz]am|bielizn|bokserk|slipy|szort|marynark|p[łl]aszcz|bezr[ęe]kawnik).*\bm[ęe]sk|\bm[ęe]sk.*(?:swetr|kurtk|bluz|spodni|koszul|dres|pi[żz]am)/i,
+      /(?:swet(?:er|r)|kurtk|bluz|spodni|koszul|t-shirt|polo|kamizelk|dres|szort|marynark|p[łl]aszcz|bezr[ęe]kawnik).*\bm[ęe]sk|\bm[ęe]sk.*(?:swet(?:er|r)|kurtk|bluz|spodni|koszul|dres)/i,
     label: "Odzież męska",
   },
   {
     pattern:
-      /spodni|leggins|jeans|kurtk|kamizelk|bluzk|bluz[ay]|swetr|sukienk|tunik|koszul|pi[żz]am|ponczo|narzutk|p[łl]aszcz|marynark|sp[óo]dnic|dres|kombinezon|\btop\b|\bbody\b|biustonosz|figi|majtk|szlafrok|kardigan|bolerk|gorset|odzie[żz]/i,
+      /spodni|leggins|jeans|kurtk|kamizelk|bluzk|bluz[ay]|swet(?:er|r)|sukienk|tunik|koszul|ponczo|narzutk|p[łl]aszcz|marynark|sp[óo]dnic|dres|kombinezon|\btop\b|\bbody\b|kardigan|bolerk|odzie[żz]/i,
     label: "Odzież damska",
   },
   {
@@ -517,17 +542,12 @@ const UNIFIED_GROUP_RULES: Array<{ pattern: RegExp; label: string }> = [
   },
   {
     pattern:
-      /bransolet|kolczyk|bi[żz]uteri|naszyjnik|[łl]a[ńn]cusz|pier[śs]cion|broszk|zegarek|okular|torebk|portfel|pasek|plecak|spink|gumk|wachlarz|parasol|brelok/i,
-    label: "Biżuteria i Dodatki",
-  },
-  {
-    pattern:
       /[żz][aá]r[óo]wk|\bled\b|[łl]adowark|transmiter|wentylator|\bfan\b|subwoofer|przed[łl]u[żz]acz|g[łl]o[śs]nik|s[łl]uchawk|kabel|powerbank|lampk|latark|bateri|radio|mikrofon|kamera|uchwyt\s+samochod|adapter|listwa|gniazdk|czujnik|elektronik|\bzegar\b/i,
     label: "Elektronika i Oświetlenie LED",
   },
   {
     pattern:
-      /bie[żz]nik|serwetk|obrus|kuchenn|r[ęe]kawic.*kuch|mata|dywanik|poduszk|\bkoc\b|kocyk|po[śs]ciel|r[ęe]cznik|zas[łl]on|firank|agd|kubek|szklank|talerz|garnek|patelni|termos|bidon|pojemnik|koszyk|wieszak|szczotk|\bmop\b|g[ąa]bk|sciereczk|[śs]cierk|pude[łl]k|organizer|wazon|doniczk|ramk/i,
+      /bie[żz]nik|serwetk|obrus|kuchenn|r[ęe]kawic.*kuch|mata|dywanik|dywan|poduszk|\bkoc\b|kocyk|po[śs]ciel|r[ęe]cznik|zas[łl]on|firank|firan|agd|kubek|szklank|talerz|garnek|patelni|termos|bidon|pojemnik|koszyk|wieszak|szczotk|\bmop\b|g[ąa]bk|sciereczk|[śs]cierk|pude[łl]k|organizer|wazon|doniczk|ramk/i,
     label: "Dom, Kuchnia i Tekstylia",
   },
   {
@@ -539,14 +559,18 @@ const UNIFIED_GROUP_RULES: Array<{ pattern: RegExp; label: string }> = [
 
 const CATEGORY_GROUP_FALLBACK: Record<string, string> = {
   Odzież: "Odzież damska",
-  "Perfumy, Kosmetyki i Zapachy": "Perfumy, Kosmetyki i Zapachy",
+  "Piżamy i Bielizna": "Piżamy i Bielizna",
   Obuwie: "Obuwie",
+  "Torebki i Plecaki": "Torebki, Portfele i Plecaki",
+  Biżuteria: "Biżuteria i Dodatki",
+  Rękawiczki: "Rękawiczki",
   Skarpety: "Skarpety, Rajstopy i Podkolanówki",
-  Zabawki: "Zabawki i Pluszaki",
+  Akcesoria: "Czapki, Szaliki i Komplety",
+  "Perfumy, Kosmetyki i Zapachy": "Perfumy, Kosmetyki i Zapachy",
   AGD: "Dom, Kuchnia i Tekstylia",
+  Zabawki: "Zabawki i Pluszaki",
   Prezenty: "Prezenty i Dekoracje",
   "Kolekcja Świąteczna": "Prezenty i Dekoracje",
-  Akcesoria: "Biżuteria i Dodatki",
 };
 
 function getProductGroup(p: Product): string {
@@ -583,11 +607,22 @@ function isProductImageAvailable(p: Product): boolean {
 function getDisplayProductName(p: Product): string {
   const raw = (p.name || "").trim();
   if (state.isAdmin) return raw;
-  const cleaned = raw
-    .replace(/\s*Kod:\s*[A-Za-z0-9#/_-]+/gi, "")
-    .replace(/\s+\b\d{5,9}\b\s*$/g, "")
-    .replace(/\s+[A-Z0-9]{2,}[#/-][A-Z0-9#-]+\s*$/g, "")
-    .replace(/\s+/g, " ")
+  let cleaned = raw
+    // Remove explicit code/SKU/model labels anywhere in the title
+    .replace(/\b(?:kod(?:\s+produktu)?|sku|symbol|art\.?|nr\.?|model(?:u)?|mod\.?)\s*[:#-]?\s*[A-Za-z0-9#/_.-]{2,}/gi, "")
+    // Remove explicit SKU token if it appears inside the title
+    .replace(/\bHW-[A-Za-z0-9_-]+\b/gi, "")
+    // Remove standalone alphanumeric supplier codes containing digits (e.g. NUA-19, PA-968, AN001-4, D45351369, PM3308-1)
+    // while preserving sizes like S-XL, 36-41, 2XL, 3XL, 40*55, 3D, 2w1, 100ml, 220g
+    .replace(/\b(?!(?:[2-6]XL|S-?\d?XL|\d+[Ww]\d|\d+[Dd]\b))([A-Z]{1,5}[-_/#]?\d{2,}[A-Z0-9#/_-]*|\d{2,}[A-Z]{1,4}[A-Z0-9#/_-]*)\b/g, "")
+    // Remove trailing 4-9 digit catalog IDs (repeated pass for pairs like "6870 6536660")
+    .replace(/(?:[\s,–—-]+)?\b\d{4,9}\b\s*$/g, "")
+    .replace(/(?:[\s,–—-]+)?\b\d{4,9}\b\s*$/g, "")
+    // Clean stray punctuation left after code stripping
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s*[,–—-]\s*$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+,/g, ",")
     .trim();
   return cleaned || raw;
 }
@@ -633,11 +668,13 @@ function getFilteredProducts(): Product[] {
   } else if (state.sort === "newest") {
     list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   } else if (state.imageSearch.active) {
-    list.sort(
-      (a, b) =>
-        (state.imageSearch.scoreById[b.id]?.score || 0) -
-        (state.imageSearch.scoreById[a.id]?.score || 0),
-    );
+    list.sort((a, b) => {
+      const ma = state.imageSearch.scoreById[a.id];
+      const mb = state.imageSearch.scoreById[b.id];
+      const exactDiff = (mb?.isExact ? 1 : 0) - (ma?.isExact ? 1 : 0);
+      if (exactDiff !== 0) return exactDiff;
+      return (mb?.score || 0) - (ma?.score || 0);
+    });
   } else {
     list.sort((a, b) => {
       const aStatic = (a.imageUrl || "").startsWith("/pimg/") ? 0 : 1;
@@ -810,8 +847,13 @@ function renderCatalog() {
 
   const groupNote =
     state.productGroup !== "Wszystkie" ? ` • ${state.productGroup}` : "";
+  const exactMatchesCount = state.imageSearch.active
+    ? fullList.filter((p) => Boolean(state.imageSearch.scoreById[p.id]?.isExact)).length
+    : 0;
   countText.textContent = state.imageSearch.active
-    ? `Dopasowania AI: ${fullList.length} produktów${groupNote} • Ceny netto (bez VAT) i brutto (+23% VAT)`
+    ? exactMatchesCount > 0
+      ? `Dokładne dopasowanie AI (100%): ${exactMatchesCount} + ${Math.max(0, fullList.length - exactMatchesCount)} podobnych${groupNote} • Ceny netto i brutto (+23% VAT)`
+      : `Produkty podobne (AI — brak 100% identycznego): ${fullList.length} produktów${groupNote} • Ceny netto i brutto (+23% VAT)`
     : `Wyświetlono ${list.length} z ${fullList.length} produktów${groupNote} • Ceny netto (bez VAT) i brutto (+23% VAT)`;
 
   if (loadMoreWrap) {
@@ -841,9 +883,14 @@ function renderCatalog() {
         const imgSrc = safeImageSrc(p.imageUrl);
         const loadingAttrs =
           idx < 8 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+        const isExactAiMatch = Boolean(
+          state.imageSearch.active && state.imageSearch.scoreById[p.id]?.isExact,
+        );
 
         return `
-          <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group cursor-pointer ${
+          <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border ${
+            isExactAiMatch ? "border-emerald-500 ring-2 ring-emerald-500/25" : "border-line"
+          } overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group cursor-pointer ${
             isSoldOut ? "opacity-70" : ""
           }">
             <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
@@ -856,11 +903,13 @@ function renderCatalog() {
               >
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
                 ${
-                  p.badge
-                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
-                        p.badge,
-                      )}">${escapeHtml(p.badge)}</span>`
-                    : ""
+                  isExactAiMatch
+                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-sm bg-emerald-600 text-white">✓ 100% Identyczny</span>`
+                    : p.badge
+                      ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
+                          p.badge,
+                        )}">${escapeHtml(p.badge)}</span>`
+                      : ""
                 }
                 ${
                   p.stock !== "Dostępny"
@@ -967,8 +1016,8 @@ function renderCatalog() {
                 <div data-quick-view="${escapeHtml(
                   p.id,
                 )}" class="w-16 h-12 rounded-xl overflow-hidden shrink-0 cursor-pointer bg-surface border border-line">
-                  <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
-                    p.sku,
+                  <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+                    getDisplayProductName(p),
                   )}" class="js-prod-img w-full h-full object-cover">
                 </div>
                 <div class="min-w-0">
@@ -1146,10 +1195,11 @@ function openQuickView(id: string) {
 
   const qvImg = content.querySelector<HTMLImageElement>("img.js-qv-img");
   if (qvImg) {
+    const qvLabel = getDisplayProductName(p);
     if (!imgSrc) {
-      applyImageFallback(qvImg, p.name);
+      applyImageFallback(qvImg, qvLabel);
     } else {
-      qvImg.addEventListener("error", () => applyImageFallback(qvImg, p.name), { once: true });
+      qvImg.addEventListener("error", () => applyImageFallback(qvImg, qvLabel), { once: true });
     }
   }
 
@@ -1418,8 +1468,8 @@ function renderCartDrawer() {
       return `
         <div class="flex gap-3.5 p-3 rounded-2xl border border-line bg-white">
           <div class="w-16 h-14 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
-            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
-              p.sku,
+            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+              getDisplayProductName(p),
             )}" class="js-cart-img w-full h-full object-cover">
           </div>
           <div class="flex-1 min-w-0">
@@ -2792,6 +2842,95 @@ async function handleImageSearchFile(file: File | Blob) {
   }
 }
 
+function normalizeSearchCodeCompact(raw: string): string {
+  return (raw || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function isStrictStaticCodeMatch(detectedSku: string, p: Product): boolean {
+  const det = normalizeSearchCodeCompact(detectedSku);
+  if (det.length < 4 || !/\d/.test(det)) return false;
+  const prodSku = normalizeSearchCodeCompact(p.sku);
+  if (prodSku && (prodSku === det || prodSku === `hw${det}`)) return true;
+  const nameTokens = (p.name || "")
+    .split(/[\s,();/]+/)
+    .map(normalizeSearchCodeCompact)
+    .filter((t) => t.length >= 4 && /\d/.test(t));
+  return nameTokens.some((tok) => tok === det);
+}
+
+interface VisualSignature {
+  rgb: Float32Array;
+  grad: Float32Array;
+}
+
+async function computeVisualSignature(src: string): Promise<VisualSignature | null> {
+  try {
+    const img = await loadHtmlImage(src);
+    const size = 16;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+
+    // Sample center 84% square crop so corner logo/watermark or minor framing doesn't skew exact-photo comparison
+    const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const crop = Math.max(1, Math.round(minSide * 0.84));
+    const sx = Math.max(0, Math.round(((img.naturalWidth || img.width) - crop) / 2));
+    const sy = Math.max(0, Math.round(((img.naturalHeight || img.height) - crop) / 2));
+    ctx.drawImage(img, sx, sy, crop, crop, 0, 0, size, size);
+
+    const data = ctx.getImageData(0, 0, size, size).data;
+    const rgb = new Float32Array(size * size * 3);
+    const lum = new Float32Array(size * size);
+    for (let i = 0; i < size * size; i++) {
+      const r = data[i * 4] / 255;
+      const g = data[i * 4 + 1] / 255;
+      const b = data[i * 4 + 2] / 255;
+      rgb[i * 3] = r;
+      rgb[i * 3 + 1] = g;
+      rgb[i * 3 + 2] = b;
+      lum[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+
+    const grad = new Float32Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const idx = y * size + x;
+        const dx = x + 1 < size ? lum[idx + 1] - lum[idx] : 0;
+        const dy = y + 1 < size ? lum[idx + size] - lum[idx] : 0;
+        grad[idx] = Math.hypot(dx, dy);
+      }
+    }
+    return { rgb, grad };
+  } catch {
+    return null;
+  }
+}
+
+function compareVisualSignatures(a: VisualSignature, b: VisualSignature): number {
+  let maeSum = 0;
+  for (let i = 0; i < a.rgb.length; i++) {
+    maeSum += Math.abs(a.rgb[i] - b.rgb[i]);
+  }
+  const colorSim = Math.max(0, 1 - maeSum / a.rgb.length);
+
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.grad.length; i++) {
+    dot += a.grad[i] * b.grad[i];
+    normA += a.grad[i] * a.grad[i];
+    normB += b.grad[i] * b.grad[i];
+  }
+  const structSim = normA > 1e-6 && normB > 1e-6 ? dot / (Math.sqrt(normA) * Math.sqrt(normB)) : 0;
+  return colorSim * 0.55 + structSim * 0.45;
+}
+
 function renderImageSearchBanner() {
   const banner = document.getElementById("imageSearchBanner");
   if (!banner) return;
@@ -2808,33 +2947,48 @@ function renderImageSearchBanner() {
   const tagsEl = document.getElementById("imageSearchBannerTags");
 
   const a = state.imageSearch.analysis;
-  const topMatchId = state.imageSearch.matches[0]?.productId || "";
+  const exactMatch = state.imageSearch.matches.find((m) => m.isExact);
+  const hasExact = Boolean(exactMatch);
+  const exactId = exactMatch?.productId || "";
 
   if (thumb && state.imageSearch.activeDataUrl) {
     thumb.innerHTML = `<img src="${escapeHtml(state.imageSearch.activeDataUrl)}" alt="Szukane zdjęcie" class="w-full h-full object-cover">`;
-    if (topMatchId) {
-      thumb.dataset.searchPick = topMatchId;
+    if (hasExact && exactId) {
+      thumb.dataset.searchPick = exactId;
       thumb.classList.add("cursor-pointer", "hover:opacity-90", "transition");
-      thumb.title = "Kliknij, aby otworzyć najlepsze dopasowanie";
+      thumb.title = "Kliknij, aby otworzyć dokładny produkt (100%)";
     } else {
       delete thumb.dataset.searchPick;
       thumb.classList.remove("cursor-pointer", "hover:opacity-90", "transition");
+      thumb.title = "";
     }
   }
   if (countEl) {
     const n = state.imageSearch.matches.length;
-    countEl.textContent =
-      n === 1 ? "1 dopasowanie" : n > 1 && n < 5 ? `${n} dopasowania` : `${n} dopasowań`;
+    if (hasExact) {
+      countEl.textContent = "✓ 100% Identyczny produkt";
+      countEl.className =
+        "px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold border border-emerald-200";
+    } else {
+      countEl.textContent =
+        n > 0 ? `≈ Produkty zbliżone (${n})` : "Brak dopasowań";
+      countEl.className =
+        "px-2.5 py-0.5 rounded-full bg-amberbrand-50 text-amberbrand-700 text-[11px] font-extrabold border border-amberbrand-200";
+    }
   }
   if (summaryEl) {
-    summaryEl.textContent = a.summary || a.productType || "Wyniki wyszukiwania zdjęciem";
-    if (topMatchId) {
-      summaryEl.dataset.searchPick = topMatchId;
+    const baseSummary = a.summary || a.productType || "Wyniki wyszukiwania zdjęciem";
+    summaryEl.textContent = hasExact
+      ? baseSummary
+      : `${baseSummary} — brak 100% identycznego produktu, pokazano najbardziej podobne`;
+    if (hasExact && exactId) {
+      summaryEl.dataset.searchPick = exactId;
       summaryEl.classList.add("cursor-pointer", "hover:text-amberbrand-600", "transition");
-      summaryEl.title = "Kliknij, aby otworzyć najlepsze dopasowanie";
+      summaryEl.title = "Kliknij, aby otworzyć dokładny produkt (100%)";
     } else {
       delete summaryEl.dataset.searchPick;
       summaryEl.classList.remove("cursor-pointer", "hover:text-amberbrand-600", "transition");
+      summaryEl.title = "";
     }
   }
   if (tagsEl) {
@@ -2844,11 +2998,12 @@ function renderImageSearchBanner() {
       ...a.colors.slice(0, 2),
       ...a.keywords.slice(0, 4),
     ].filter(Boolean);
-    const openTopBtn = topMatchId
-      ? `<button type="button" data-search-pick="${escapeHtml(topMatchId)}" class="px-2.5 py-0.5 rounded-lg bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 text-[10px] font-extrabold transition cursor-pointer">Otwórz produkt →</button>`
-      : "";
+    const openExactBtn =
+      hasExact && exactId
+        ? `<button type="button" data-search-pick="${escapeHtml(exactId)}" class="px-2.5 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold transition cursor-pointer">✓ Otwórz dokładny produkt →</button>`
+        : `<span class="px-2.5 py-0.5 rounded-lg bg-amberbrand-50 border border-amberbrand-200 text-amberbrand-700 text-[10px] font-bold">Tylko produkty podobne</span>`;
     tagsEl.innerHTML =
-      openTopBtn +
+      openExactBtn +
       chips
         .map(
           (tag) =>
@@ -2863,6 +3018,7 @@ function renderImageSearchBanner() {
 function clearImageSearch() {
   state.imageSearch.active = false;
   state.imageSearch.activeDataUrl = "";
+  state.imageSearch.hasExactMatch = false;
   state.imageSearch.analysis = null;
   state.imageSearch.matches = [];
   state.imageSearch.scoreById = {};
@@ -2883,25 +3039,34 @@ async function runImageSearch() {
 
   try {
     const hint = (document.getElementById("imageSearchHint") as HTMLInputElement | null)?.value.trim() || "";
-    const res = await apiJson<{
-      analysis: ImageSearchAnalysis;
-      matches: ImageSearchMatch[];
-    }>("/api/search/image", {
-      method: "POST",
-      body: JSON.stringify({
-        imageDataUrl: state.imageSearch.pendingDataUrl,
-        hint,
-        limit: 24,
+    const [res, querySig] = await Promise.all([
+      apiJson<{
+        analysis: ImageSearchAnalysis;
+        matches: ImageSearchMatch[];
+      }>("/api/search/image", {
+        method: "POST",
+        body: JSON.stringify({
+          imageDataUrl: state.imageSearch.pendingDataUrl,
+          hint,
+          limit: 24,
+        }),
       }),
-    });
+      computeVisualSignature(state.imageSearch.pendingDataUrl),
+    ]);
 
     const serverMatches = res.matches || [];
     const scoreById: Record<string, ImageSearchMatch> = {};
     for (const m of serverMatches) {
-      scoreById[m.productId] = m;
+      const isExact = Boolean(m.isExact || m.matchType === "exact");
+      scoreById[m.productId] = {
+        ...m,
+        isExact,
+        matchType: isExact ? "exact" : "similar",
+        matchPercent: isExact ? 100 : Math.min(89, m.matchPercent),
+      };
     }
 
-    // Also match against visible static-catalog products (extra-products.json)
+    // Match against static-catalog products (extra-products.json), checking strict SKU/code match first
     const analysis = res.analysis;
     if (analysis) {
       const terms = [
@@ -2913,12 +3078,14 @@ async function runImageSearch() {
         .map((t) => t.toLowerCase().trim())
         .filter((t) => t.length >= 2);
       const targetCat = (analysis.category || "").toLowerCase().trim();
+      const detectedSku = (analysis.detectedSku || "").trim();
 
       for (const p of state.products) {
         if (!isProductImageAvailable(p) || scoreById[p.id]) continue;
+        const exactByCode = Boolean(detectedSku && isStrictStaticCodeMatch(detectedSku, p));
         const hay = `${p.name} ${p.category} ${p.variant || ""} ${p.desc || ""}`.toLowerCase();
-        let score = 0;
-        const matched: string[] = [];
+        let score = exactByCode ? 200 : 0;
+        const matched: string[] = exactByCode ? [p.sku || detectedSku] : [];
         if (targetCat && p.category.toLowerCase().includes(targetCat)) {
           score += 22;
         }
@@ -2928,24 +3095,62 @@ async function runImageSearch() {
             matched.push(t);
           }
         }
-        if (score >= 18) {
+        if (exactByCode || score >= 18) {
           scoreById[p.id] = {
             productId: p.id,
             score,
-            matchPercent: Math.min(98, Math.max(45, Math.round(score))),
+            matchPercent: exactByCode ? 100 : Math.min(89, Math.max(40, Math.round(score))),
             matchedTerms: matched.slice(0, 5),
+            matchType: exactByCode ? "exact" : "similar",
+            isExact: exactByCode,
           };
         }
       }
     }
 
-    const matches = Object.values(scoreById)
+    const preliminary = Object.values(scoreById)
       .filter((m) => {
         const prod = state.products.find((p) => p.id === m.productId);
         return Boolean(prod && isProductImageAvailable(prod));
       })
-      .sort((a, b) => b.score - a.score)
+      .sort((a, b) => {
+        const exactDiff = (b.isExact ? 1 : 0) - (a.isExact ? 1 : 0);
+        if (exactDiff !== 0) return exactDiff;
+        return b.score - a.score;
+      })
       .slice(0, 36);
+
+    // Visual pixel & structure verification on top 12 same-origin candidates to confirm true 100% identical image matches
+    if (querySig && preliminary.length > 0 && !preliminary.some((m) => m.isExact)) {
+      const topCandidates = preliminary.slice(0, 12);
+      await Promise.all(
+        topCandidates.map(async (m) => {
+          const prod = state.products.find((p) => p.id === m.productId);
+          const imgUrl = prod ? safeImageSrc(prod.imageUrl) : "";
+          if (!imgUrl || !imgUrl.startsWith("/")) return;
+          const candSig = await computeVisualSignature(imgUrl);
+          if (!candSig) return;
+          const sim = compareVisualSignatures(querySig, candSig);
+          if (sim >= 0.93) {
+            m.isExact = true;
+            m.matchType = "exact";
+            m.matchPercent = 100;
+            m.score = Math.max(m.score + 200, 260);
+          } else {
+            // Re-rank similar items softly by real visual closeness without falsely promoting to exact
+            m.score += Math.round(sim * 25);
+          }
+        }),
+      );
+      preliminary.sort((a, b) => {
+        const exactDiff = (b.isExact ? 1 : 0) - (a.isExact ? 1 : 0);
+        if (exactDiff !== 0) return exactDiff;
+        return b.score - a.score;
+      });
+    }
+
+    const matches = preliminary;
+    const hasExactMatch = matches.some((m) => Boolean(m.isExact));
 
     const visibleScoreById: Record<string, ImageSearchMatch> = {};
     for (const m of matches) {
@@ -2954,11 +3159,12 @@ async function runImageSearch() {
 
     state.imageSearch.active = true;
     state.imageSearch.activeDataUrl = state.imageSearch.pendingDataUrl;
+    state.imageSearch.hasExactMatch = hasExactMatch;
     state.imageSearch.analysis = res.analysis;
     state.imageSearch.matches = matches;
     state.imageSearch.scoreById = visibleScoreById;
 
-    // Reset category/text filters so all AI matches are visible immediately
+    // Reset category/text filters so all AI results are visible immediately
     state.category = "Wszystkie";
     state.productGroup = "Wszystkie";
     state.visibleCount = PAGE_STEP;
@@ -2977,9 +3183,11 @@ async function runImageSearch() {
     renderCatalog();
     document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
     showToast(
-      matches.length > 0
-        ? `AI znalazło ${matches.length} podobnych produktów!`
-        : "AI przeanalizowało zdjęcie, ale nie znaleziono pasujących produktów.",
+      hasExactMatch
+        ? "✓ Znaleziono 100% identyczny produkt w katalogu!"
+        : matches.length > 0
+          ? `Brak 100% identycznego produktu — pokazano ${matches.length} najbardziej podobnych.`
+          : "AI przeanalizowało zdjęcie, ale nie znaleziono pasujących produktów.",
       matches.length > 0 ? "success" : "error",
     );
   } catch (err) {
@@ -3340,6 +3548,14 @@ function bindEvents() {
       case "auto-sku": {
         const catMap: Record<string, string> = {
           Odzież: "ODZ",
+          "Piżamy i Bielizna": "PIZ",
+          Obuwie: "OBU",
+          "Torebki i Plecaki": "TOR",
+          Biżuteria: "BIZ",
+          Rękawiczki: "REK",
+          Skarpety: "SKA",
+          Akcesoria: "AKC",
+          "Perfumy, Kosmetyki i Zapachy": "PER",
           AGD: "AGD",
           Zabawki: "ZAB",
           Prezenty: "PRZ",
@@ -3500,7 +3716,9 @@ function bindEvents() {
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>
-                    <p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.category)} • 📦 ${getEffectivePackSize(p)} szt./pak. • <strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span></p>
+                    <p class="text-[11px] text-slate-500 truncate">${
+                      state.isAdmin ? `<span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span> • ` : ""
+                    }${escapeHtml(p.category)} • 📦 ${getEffectivePackSize(p)} szt./pak. • <strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span></p>
                   </div>
                 </button>
               `;
@@ -3774,10 +3992,10 @@ async function init() {
       console.error("Bootstrap error:", err);
       return null;
     }),
-    fetch("/pimg/manifest.json?v=hd3")
+    fetch("/pimg/manifest.json?v=hd4")
       .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
       .catch((): Record<string, string> => ({})),
-    fetch("/pimg/extra-products.json?v=hd3")
+    fetch("/pimg/extra-products.json?v=hd4")
       .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
       .catch((): Product[] => []),
   ]);

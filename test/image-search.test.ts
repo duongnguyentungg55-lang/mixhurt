@@ -69,10 +69,12 @@ describe("AI Image Search", () => {
     const matches = rankProductsForVisualQuery(SAMPLE_PRODUCTS, analysis, 10);
     expect(matches.length).toBeGreaterThanOrEqual(1);
     expect(matches[0].productId).toBe("p1");
-    expect(matches[0].matchPercent).toBeGreaterThanOrEqual(80);
+    expect(matches[0].isExact).toBe(false);
+    expect(matches[0].matchType).toBe("similar");
+    expect(matches[0].matchPercent).toBeLessThanOrEqual(89);
   });
 
-  it("prioritizes exact detected SKU above other matches", () => {
+  it("prioritizes exact detected SKU above other matches and marks it 100% exact", () => {
     const analysis: VisualSearchAnalysis = {
       summary: "Czajnik elektryczny",
       category: "AGD",
@@ -87,7 +89,10 @@ describe("AI Image Search", () => {
 
     const matches = rankProductsForVisualQuery(SAMPLE_PRODUCTS, analysis, 5);
     expect(matches[0].productId).toBe("p2");
-    expect(matches[0].score).toBeGreaterThanOrEqual(100);
+    expect(matches[0].isExact).toBe(true);
+    expect(matches[0].matchType).toBe("exact");
+    expect(matches[0].matchPercent).toBe(100);
+    expect(matches[0].score).toBeGreaterThanOrEqual(200);
   });
 
   it("validates /api/search/image payload format and size", async () => {
