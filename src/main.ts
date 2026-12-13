@@ -781,7 +781,7 @@ function renderCatalog() {
         const aiMatch = state.imageSearch.active ? state.imageSearch.scoreById[p.id] : undefined;
 
         return `
-          <article class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group ${
+          <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group cursor-pointer ${
             isSoldOut ? "opacity-70" : ""
           }">
             <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-[4/3] bg-surface overflow-hidden cursor-pointer">
@@ -901,7 +901,7 @@ function renderCatalog() {
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
         return `
-          <tr class="hover:bg-surface/70 transition">
+          <tr data-quick-view="${escapeHtml(p.id)}" class="hover:bg-surface/70 transition cursor-pointer">
             <td class="py-3.5 px-5">
               <div class="flex items-center gap-3.5">
                 <div data-quick-view="${escapeHtml(
@@ -2633,17 +2633,68 @@ async function runImageSearch() {
       }),
     });
 
-    const matches = res.matches || [];
+    const serverMatches = res.matches || [];
     const scoreById: Record<string, ImageSearchMatch> = {};
-    for (const m of matches) {
+    for (const m of serverMatches) {
       scoreById[m.productId] = m;
+    }
+
+    // Also match against visible static-catalog products (extra-products.json)
+    const analysis = res.analysis;
+    if (analysis) {
+      const terms = [
+        analysis.productType || "",
+        ...(analysis.keywords || []),
+        ...(analysis.colors || []),
+        analysis.material || "",
+      ]
+        .map((t) => t.toLowerCase().trim())
+        .filter((t) => t.length >= 2);
+      const targetCat = (analysis.category || "").toLowerCase().trim();
+
+      for (const p of state.products) {
+        if (!isProductImageAvailable(p) || scoreById[p.id]) continue;
+        const hay = `${p.name} ${p.category} ${p.variant || ""} ${p.desc || ""}`.toLowerCase();
+        let score = 0;
+        const matched: string[] = [];
+        if (targetCat && p.category.toLowerCase().includes(targetCat)) {
+          score += 22;
+        }
+        for (const t of terms) {
+          if (hay.includes(t)) {
+            score += t === (analysis.productType || "").toLowerCase().trim() ? 35 : 14;
+            matched.push(t);
+          }
+        }
+        if (score >= 18) {
+          scoreById[p.id] = {
+            productId: p.id,
+            score,
+            matchPercent: Math.min(98, Math.max(45, Math.round(score))),
+            matchedTerms: matched.slice(0, 5),
+          };
+        }
+      }
+    }
+
+    const matches = Object.values(scoreById)
+      .filter((m) => {
+        const prod = state.products.find((p) => p.id === m.productId);
+        return Boolean(prod && isProductImageAvailable(prod));
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 36);
+
+    const visibleScoreById: Record<string, ImageSearchMatch> = {};
+    for (const m of matches) {
+      visibleScoreById[m.productId] = m;
     }
 
     state.imageSearch.active = true;
     state.imageSearch.activeDataUrl = state.imageSearch.pendingDataUrl;
     state.imageSearch.analysis = res.analysis;
     state.imageSearch.matches = matches;
-    state.imageSearch.scoreById = scoreById;
+    state.imageSearch.scoreById = visibleScoreById;
 
     // Reset category/text filters so all AI matches are visible immediately
     state.category = "Wszystkie";
@@ -2725,6 +2776,11 @@ function setViewMode(mode: "grid" | "table") {
   renderCatalog();
 }
 
+function closeSearchDropdown() {
+  document.getElementById("searchDropdownDesktop")?.classList.add("hidden");
+  document.getElementById("searchDropdownMobile")?.classList.add("hidden");
+}
+
 function bindEvents() {
   document.addEventListener("click", (e) => {
     const target = e.target as HTMLElement | null;
@@ -2755,6 +2811,21 @@ function bindEvents() {
     if (!target.closest("#navCategoryWrap")) {
       toggleNavDropdown(false);
     }
+    if (
+      !target.closest("#searchDesktop") &&
+      !target.closest("#searchMobile") &&
+      !target.closest("#searchDropdownDesktop") &&
+      !target.closest("#searchDropdownMobile")
+    ) {
+      closeSearchDropdown();
+    }
+
+    const searchPickBtn = target.closest<HTMLElement>("[data-search-pick]");
+    if (searchPickBtn?.dataset.searchPick) {
+      closeSearchDropdown();
+      openQuickView(searchPickBtn.dataset.searchPick);
+      return;
+    }
 
     const catBtn = target.closest<HTMLElement>("[data-category]");
     if (catBtn?.dataset.category) {
@@ -2781,7 +2852,7 @@ function bindEvents() {
     }
 
     const qvBtn = target.closest<HTMLElement>("[data-quick-view]");
-    if (qvBtn?.dataset.quickView) {
+    if (qvBtn?.dataset.quickView && !target.closest("button, input, a")) {
       openQuickView(qvBtn.dataset.quickView);
       return;
     }
@@ -3099,8 +3170,55 @@ function bindEvents() {
           );
         break;
       }
+      case "scroll-search-results":
+        closeSearchDropdown();
+        document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
+        break;
     }
   });
+
+  // Live clickable search dropdown
+  const renderSearchDropdown = () => {
+    const q = state.search.trim();
+    const ddDesktop = document.getElementById("searchDropdownDesktop");
+    const ddMobile = document.getElementById("searchDropdownMobile");
+    if (q.length < 2) {
+      ddDesktop?.classList.add("hidden");
+      ddMobile?.classList.add("hidden");
+      return;
+    }
+    const matches = getFilteredProducts();
+    const top = matches.slice(0, 8);
+    const html =
+      top.length === 0
+        ? `<div class="p-4 text-center text-xs text-slate-500">Brak produktów dla „${escapeHtml(q)}”</div>`
+        : top
+            .map((p) => {
+              const imgSrc = safeImageSrc(p.imageUrl);
+              return `
+                <button type="button" data-search-pick="${escapeHtml(p.id)}" class="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-surface transition text-left border-b border-line/60 last:border-b-0 cursor-pointer">
+                  <div class="w-12 h-10 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
+                    <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="w-full h-full object-cover">
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>
+                    <p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.category)} • <strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span></p>
+                  </div>
+                </button>
+              `;
+            })
+            .join("") +
+          `<button type="button" data-action="scroll-search-results" class="w-full py-2.5 px-4 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold text-center transition cursor-pointer">Pokaż wszystkie wyniki (${matches.length}) ↓</button>`;
+
+    if (ddDesktop) {
+      ddDesktop.innerHTML = html;
+      ddDesktop.classList.remove("hidden");
+    }
+    if (ddMobile) {
+      ddMobile.innerHTML = html;
+      ddMobile.classList.remove("hidden");
+    }
+  };
 
   // Input listeners
   const handleSearch = (val: string) => {
@@ -3112,14 +3230,27 @@ function bindEvents() {
     if (sm && sm.value !== val) sm.value = val;
     renderCategoryPills();
     renderCatalog();
+    renderSearchDropdown();
   };
 
-  document.getElementById("searchDesktop")?.addEventListener("input", (e) => {
-    handleSearch((e.target as HTMLInputElement).value);
-  });
-  document.getElementById("searchMobile")?.addEventListener("input", (e) => {
-    handleSearch((e.target as HTMLInputElement).value);
-  });
+  for (const searchId of ["searchDesktop", "searchMobile"]) {
+    const el = document.getElementById(searchId) as HTMLInputElement | null;
+    el?.addEventListener("input", (e) => {
+      handleSearch((e.target as HTMLInputElement).value);
+    });
+    el?.addEventListener("focus", () => {
+      if (state.search.trim().length >= 2) renderSearchDropdown();
+    });
+    el?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        closeSearchDropdown();
+        document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
+      } else if (e.key === "Escape") {
+        closeSearchDropdown();
+      }
+    });
+  }
   document.getElementById("categorySelect")?.addEventListener("change", (e) => {
     selectCategory((e.target as HTMLSelectElement).value);
   });
