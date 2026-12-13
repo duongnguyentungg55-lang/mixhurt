@@ -456,6 +456,49 @@ function buildSessionCookie(request: Request, token: string, maxAgeSeconds: numb
   return flags.join("; ");
 }
 
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(`mhw-admin-session-v2:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function buildSignedSessionToken(
+  secret: string,
+  expiresAt: number,
+  prefix: "v2" | "v2s",
+): Promise<string> {
+  const nonce = generateSecureToken(24);
+  const payload = `${prefix}.${expiresAt}.${nonce}`;
+  const sig = await hmacSha256Hex(secret, payload);
+  return `${payload}.${sig}`;
+}
+
+async function verifySignedSessionToken(
+  secret: string,
+  token: string,
+  allowedPrefixes: ReadonlyArray<"v2" | "v2s">,
+): Promise<boolean> {
+  if (!secret) return false;
+  const parts = token.split(".");
+  if (parts.length !== 4) return false;
+  const [prefix, expRaw, nonce, sig] = parts;
+  if (!allowedPrefixes.includes(prefix as "v2" | "v2s")) return false;
+  if (!nonce || nonce.length < 16 || !sig || sig.length !== 64) return false;
+  const expiresAt = Number(expRaw);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
+  const expectedSig = await hmacSha256Hex(secret, `${prefix}.${expRaw}.${nonce}`);
+  return constantTimeEquals(sig, expectedSig);
+}
+
 async function getSettingsRow(db: D1Database): Promise<SettingsRow | null> {
   return db
     .prepare(
@@ -467,23 +510,43 @@ async function getSettingsRow(db: D1Database): Promise<SettingsRow | null> {
 async function isAuthenticatedAdmin(c: AppContext): Promise<boolean> {
   const rawToken = parseCookie(c.req.header("Cookie") ?? null, SESSION_COOKIE_NAME);
   if (!rawToken || rawToken.length < 32) return false;
+  const sessionSecret = (c.env.ADMIN_PASSWORD || "").trim();
   const tokenHash = await sha256Hex(rawToken);
   const now = Date.now();
-  const row = await c.env.DB.prepare(
-    "SELECT token_hash, expires_at FROM admin_sessions WHERE token_hash = ?",
-  )
-    .bind(tokenHash)
-    .first<{ token_hash: string; expires_at: number }>();
 
-  if (!row || Number(row.expires_at) <= now) {
+  let d1Error = false;
+  try {
+    const row = await c.env.DB.prepare(
+      "SELECT token_hash, expires_at FROM admin_sessions WHERE token_hash = ?",
+    )
+      .bind(tokenHash)
+      .first<{ token_hash: string; expires_at: number }>();
+
+    if (row && Number(row.expires_at) > now) {
+      return true;
+    }
     if (row) {
       c.executionCtx.waitUntil(
-        c.env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").bind(tokenHash).run(),
+        c.env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?")
+          .bind(tokenHash)
+          .run()
+          .catch(() => undefined),
       );
+      return false;
     }
-    return false;
+  } catch {
+    d1Error = true;
   }
-  return true;
+
+  // Allow stateless HMAC-signed tokens when D1 is unavailable (e.g. free-tier quota exceeded)
+  // or when the session was issued in stateless fallback mode ("v2s.") during a D1 outage.
+  if (d1Error) {
+    return verifySignedSessionToken(sessionSecret, rawToken, ["v2", "v2s"]);
+  }
+  if (rawToken.startsWith("v2s.")) {
+    return verifySignedSessionToken(sessionSecret, rawToken, ["v2s"]);
+  }
+  return false;
 }
 
 async function requireAdmin(c: AppContext): Promise<Response | null> {
@@ -494,11 +557,21 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
   return null;
 }
 
-const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.internal/cache/bootstrap-v2";
+const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.internal/cache/bootstrap-v3";
+const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
 const IMAGE_SEARCH_RATE_LIMIT = 12;
 const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
 const ORDER_RATE_LIMIT = 10;
 const ORDER_WINDOW_MS = 15 * 60 * 1000;
+
+interface CachedCatalogSnapshot {
+  products: ReturnType<typeof serializeProduct>[];
+  rawRows: ProductRow[];
+  settings: ReturnType<typeof serializePublicSettings>;
+  fetchedAt: number;
+}
+
+let catalogMemo: CachedCatalogSnapshot | null = null;
 
 function getClientIp(c: AppContext): string {
   return (
@@ -509,6 +582,7 @@ function getClientIp(c: AppContext): string {
 }
 
 function purgeBootstrapCache(c: AppContext): void {
+  catalogMemo = null;
   const edgeCache =
     typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
   if (!edgeCache) return;
@@ -516,6 +590,61 @@ function purgeBootstrapCache(c: AppContext): void {
     c.executionCtx.waitUntil(edgeCache.delete(new Request(BOOTSTRAP_CACHE_URL)));
   } catch {
     // Ignore cache API errors in local/test environments
+  }
+}
+
+async function loadCatalogWithCache(
+  c: AppContext,
+): Promise<{
+  products: ReturnType<typeof serializeProduct>[];
+  rawRows: ProductRow[];
+  settings: ReturnType<typeof serializePublicSettings>;
+  cacheState: "MEMO" | "D1" | "DEGRADED";
+}> {
+  const now = Date.now();
+  if (catalogMemo && now - catalogMemo.fetchedAt < CATALOG_MEMO_TTL_MS) {
+    return {
+      products: catalogMemo.products,
+      rawRows: catalogMemo.rawRows,
+      settings: catalogMemo.settings,
+      cacheState: "MEMO",
+    };
+  }
+
+  try {
+    const [productsRes, settingsRow] = await Promise.all([
+      c.env.DB.prepare(
+        "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
+      ).all<ProductRow>(),
+      getSettingsRow(c.env.DB),
+    ]);
+
+    const rawRows = productsRes.results ?? [];
+    const products = rawRows.map(serializeProduct);
+    const settings = serializePublicSettings(settingsRow);
+    catalogMemo = { products, rawRows, settings, fetchedAt: now };
+    return { products, rawRows, settings, cacheState: "D1" };
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "d1_catalog_degraded",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    if (catalogMemo) {
+      return {
+        products: catalogMemo.products,
+        rawRows: catalogMemo.rawRows,
+        settings: catalogMemo.settings,
+        cacheState: "DEGRADED",
+      };
+    }
+    return {
+      products: [],
+      rawRows: [],
+      settings: serializePublicSettings(null),
+      cacheState: "DEGRADED",
+    };
   }
 }
 
@@ -584,7 +713,7 @@ app.get("/api/health", async (c) => {
   });
 });
 
-// Bootstrap endpoint for storefront initial load (Edge-cached 5 min for visitors to protect D1 quota)
+// Bootstrap endpoint for storefront initial load (Edge-cached 30 min + isolate memo 10 min to protect D1 quota)
 app.get("/api/bootstrap", async (c) => {
   const authenticated = await isAuthenticatedAdmin(c);
   const cacheKey = new Request(BOOTSTRAP_CACHE_URL);
@@ -595,7 +724,7 @@ app.get("/api/bootstrap", async (c) => {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
         const headers = new Headers(cached.headers);
-        headers.set("Cache-Control", "public, max-age=60, s-maxage=300");
+        headers.set("Cache-Control", "public, max-age=120, s-maxage=1800");
         headers.set("X-Cache", "HIT");
         return new Response(cached.body, { status: cached.status, headers });
       }
@@ -604,26 +733,23 @@ app.get("/api/bootstrap", async (c) => {
     }
   }
 
-  const [productsRes, settingsRow] = await Promise.all([
-    c.env.DB.prepare(
-      "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
-    ).all<ProductRow>(),
-    getSettingsRow(c.env.DB),
-  ]);
+  const catalog = await loadCatalogWithCache(c);
+  const degraded = catalog.cacheState === "DEGRADED";
 
   const payload = JSON.stringify({
-    products: (productsRes.results ?? []).map(serializeProduct),
-    settings: serializePublicSettings(settingsRow),
+    products: catalog.products,
+    settings: catalog.settings,
     authenticated,
+    ...(degraded ? { degraded: true } : {}),
   });
 
-  if (!authenticated && edgeCache) {
+  if (!authenticated && !degraded && edgeCache) {
     try {
       const toCache = new Response(payload, {
         status: 200,
         headers: {
           "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "public, max-age=60, s-maxage=300",
+          "Cache-Control": "public, max-age=120, s-maxage=1800",
         },
       });
       c.executionCtx.waitUntil(edgeCache.put(cacheKey, toCache));
@@ -636,23 +762,20 @@ app.get("/api/bootstrap", async (c) => {
     status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": authenticated ? "no-store" : "public, max-age=60, s-maxage=300",
-      "X-Cache": "MISS",
+      "Cache-Control": authenticated || degraded ? "no-store" : "public, max-age=120, s-maxage=1800",
+      "X-Cache": catalog.cacheState,
     },
   });
 });
 
 app.get("/api/products", async (c) => {
-  const res = await c.env.DB.prepare(
-    "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
-  ).all<ProductRow>();
-
+  const catalog = await loadCatalogWithCache(c);
   return c.json({
-    products: (res.results ?? []).map(serializeProduct),
+    products: catalog.products,
   });
 });
 
-// Public AI visual product search endpoint (Workers AI Vision + D1 ranking)
+// Public AI visual product search endpoint (Workers AI Vision + cached catalog ranking)
 app.post("/api/search/image", async (c) => {
   const rl = checkSlidingWindowRateLimit(
     "image-search",
@@ -709,11 +832,8 @@ app.post("/api/search/image", async (c) => {
         .slice(0, 3)
     : [];
 
-  const productsRes = await c.env.DB.prepare(
-    "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
-  ).all<ProductRow>();
-
-  const rows = productsRes.results ?? [];
+  const catalog = await loadCatalogWithCache(c);
+  const rows = catalog.rawRows;
   const categories = Array.from(new Set(rows.map((r) => r.category).filter(Boolean)));
 
   const analysis = await analyzeImageForSearch({
@@ -1045,16 +1165,28 @@ app.post("/api/admin/login", async (c) => {
   const ipKey = await sha256Hex(clientIp);
   const now = Date.now();
 
-  const attemptRow = await c.env.DB.prepare(
-    "SELECT ip_key, attempts, window_start, blocked_until FROM admin_login_attempts WHERE ip_key = ?",
-  )
-    .bind(ipKey)
-    .first<{
-      ip_key: string;
-      attempts: number;
-      window_start: number;
-      blocked_until: number;
-    }>();
+  let d1Available = true;
+  let attemptRow: {
+    ip_key: string;
+    attempts: number;
+    window_start: number;
+    blocked_until: number;
+  } | null = null;
+
+  try {
+    attemptRow = await c.env.DB.prepare(
+      "SELECT ip_key, attempts, window_start, blocked_until FROM admin_login_attempts WHERE ip_key = ?",
+    )
+      .bind(ipKey)
+      .first<{
+        ip_key: string;
+        attempts: number;
+        window_start: number;
+        blocked_until: number;
+      }>();
+  } catch {
+    d1Available = false;
+  }
 
   if (attemptRow && Number(attemptRow.blocked_until) > now) {
     return c.json(
@@ -1064,8 +1196,15 @@ app.post("/api/admin/login", async (c) => {
   }
 
   const expectedUsername = (c.env.ADMIN_USERNAME || "admin").trim();
-  const settingsRow = await getSettingsRow(c.env.DB);
-  const storedHash = settingsRow?.admin_password_hash ?? null;
+  let storedHash: string | null = null;
+  if (d1Available) {
+    try {
+      const settingsRow = await getSettingsRow(c.env.DB);
+      storedHash = settingsRow?.admin_password_hash ?? null;
+    } catch {
+      d1Available = false;
+    }
+  }
 
   let passwordValid = false;
   if (storedHash) {
@@ -1081,51 +1220,96 @@ app.post("/api/admin/login", async (c) => {
 
   const usernameValid = await constantTimeEquals(username, expectedUsername);
   if (!usernameValid || !passwordValid) {
-    const inWindow = attemptRow && now - Number(attemptRow.window_start) < LOGIN_WINDOW_MS;
-    const nextAttempts = inWindow ? Number(attemptRow.attempts) + 1 : 1;
-    const windowStart = inWindow ? Number(attemptRow.window_start) : now;
-    const blockedUntil = nextAttempts >= MAX_LOGIN_ATTEMPTS ? now + LOGIN_WINDOW_MS : 0;
+    if (d1Available) {
+      const inWindow = attemptRow !== null && now - Number(attemptRow.window_start) < LOGIN_WINDOW_MS;
+      const nextAttempts = inWindow && attemptRow ? Number(attemptRow.attempts) + 1 : 1;
+      const windowStart = inWindow && attemptRow ? Number(attemptRow.window_start) : now;
+      const blockedUntil = nextAttempts >= MAX_LOGIN_ATTEMPTS ? now + LOGIN_WINDOW_MS : 0;
 
-    await c.env.DB.prepare(
-      `INSERT INTO admin_login_attempts (ip_key, attempts, window_start, blocked_until)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(ip_key) DO UPDATE SET
-         attempts = excluded.attempts,
-         window_start = excluded.window_start,
-         blocked_until = excluded.blocked_until`,
-    )
-      .bind(ipKey, nextAttempts, windowStart, blockedUntil)
-      .run();
+      try {
+        await c.env.DB.prepare(
+          `INSERT INTO admin_login_attempts (ip_key, attempts, window_start, blocked_until)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(ip_key) DO UPDATE SET
+             attempts = excluded.attempts,
+             window_start = excluded.window_start,
+             blocked_until = excluded.blocked_until`,
+        )
+          .bind(ipKey, nextAttempts, windowStart, blockedUntil)
+          .run();
+      } catch {
+        // Ignore D1 quota error during failed login tracking
+      }
+    } else {
+      const fallbackRl = checkSlidingWindowRateLimit(
+        "admin-login-fallback",
+        ipKey,
+        MAX_LOGIN_ATTEMPTS,
+        LOGIN_WINDOW_MS,
+      );
+      if (!fallbackRl.allowed) {
+        c.header("Retry-After", String(fallbackRl.retryAfterSeconds));
+        return c.json(
+          { error: "Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za kilka minut." },
+          429,
+        );
+      }
+    }
 
     return c.json({ error: "Nieprawidłowy login lub hasło." }, 401);
   }
 
-  const rawToken = generateSecureToken(32);
-  const tokenHash = await sha256Hex(rawToken);
   const expiresAt = now + SESSION_TTL_MS;
+  const sessionSecret = (c.env.ADMIN_PASSWORD || "").trim();
+  let rawToken = sessionSecret
+    ? await buildSignedSessionToken(sessionSecret, expiresAt, "v2")
+    : generateSecureToken(32);
 
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_key = ?").bind(ipKey),
-    c.env.DB.prepare(
-      "INSERT INTO admin_sessions (token_hash, expires_at, created_at) VALUES (?, ?, ?)",
-    ).bind(tokenHash, expiresAt, now),
-  ]);
+  let storedInD1 = false;
+  if (d1Available) {
+    try {
+      const tokenHash = await sha256Hex(rawToken);
+      await c.env.DB.batch([
+        c.env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_key = ?").bind(ipKey),
+        c.env.DB.prepare(
+          "INSERT INTO admin_sessions (token_hash, expires_at, created_at) VALUES (?, ?, ?)",
+        ).bind(tokenHash, expiresAt, now),
+      ]);
+      storedInD1 = true;
 
-  c.executionCtx.waitUntil(
-    c.env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?").bind(now).run(),
-  );
+      c.executionCtx.waitUntil(
+        c.env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?")
+          .bind(now)
+          .run()
+          .catch(() => undefined),
+      );
+    } catch {
+      storedInD1 = false;
+    }
+  }
+
+  if (!storedInD1) {
+    if (!sessionSecret) {
+      return c.json({ error: "Błąd bazy danych D1 podczas tworzenia sesji." }, 503);
+    }
+    rawToken = await buildSignedSessionToken(sessionSecret, expiresAt, "v2s");
+  }
 
   c.header("Set-Cookie", buildSessionCookie(c.req.raw, rawToken, SESSION_TTL_MS / 1000));
-  return c.json({ authenticated: true });
+  return c.json({ authenticated: true, ...(storedInD1 ? {} : { sessionMode: "stateless" }) });
 });
 
 app.post("/api/admin/logout", async (c) => {
   const rawToken = parseCookie(c.req.header("Cookie") ?? null, SESSION_COOKIE_NAME);
   if (rawToken) {
     const tokenHash = await sha256Hex(rawToken);
-    await c.env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?")
-      .bind(tokenHash)
-      .run();
+    try {
+      await c.env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?")
+        .bind(tokenHash)
+        .run();
+    } catch {
+      // Clear cookie even when D1 is temporarily unavailable
+    }
   }
   c.header("Set-Cookie", buildSessionCookie(c.req.raw, "", 0));
   return c.json({ authenticated: false });
@@ -1136,15 +1320,22 @@ app.get("/api/admin/orders", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
-  const res = await c.env.DB.prepare(
-    `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
-            delivery_method, notes, promo_code, total_cartons, total_pieces,
-            subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
-            created_at, updated_at
-     FROM orders ORDER BY created_at DESC LIMIT 200`,
-  ).all<OrderRow>();
+  let resRows: OrderRow[] = [];
+  let degraded = false;
+  try {
+    const res = await c.env.DB.prepare(
+      `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
+              delivery_method, notes, promo_code, total_cartons, total_pieces,
+              subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
+              created_at, updated_at
+       FROM orders ORDER BY created_at DESC LIMIT 200`,
+    ).all<OrderRow>();
+    resRows = res.results ?? [];
+  } catch {
+    degraded = true;
+  }
 
-  const orders = (res.results ?? []).map((row) => {
+  const orders = resRows.map((row) => {
     let items: unknown[] = [];
     try {
       items = JSON.parse(row.items_json) as unknown[];
@@ -1174,7 +1365,7 @@ app.get("/api/admin/orders", async (c) => {
     };
   });
 
-  return c.json({ orders });
+  return c.json({ orders, ...(degraded ? { degraded: true } : {}) });
 });
 
 app.patch("/api/admin/orders/:id", async (c) => {
