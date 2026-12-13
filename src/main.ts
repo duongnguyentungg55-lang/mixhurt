@@ -554,8 +554,20 @@ function getProductGroup(p: Product): string {
   return CATEGORY_GROUP_FALLBACK[p.category] || "Prezenty i Dekoracje";
 }
 
+// Temporarily hide D1 /api/media/ products until the 00:05 UTC static-asset migration completes
+const HIDE_D1_MEDIA_UNTIL_MIGRATED = true;
+
+function isProductImageAvailable(p: Product): boolean {
+  const src = safeImageSrc(p.imageUrl);
+  if (!src) return false;
+  if (HIDE_D1_MEDIA_UNTIL_MIGRATED && src.startsWith("/api/media/")) {
+    return false;
+  }
+  return true;
+}
+
 function getFilteredProducts(): Product[] {
-  let list = state.products.filter((p) => Boolean(safeImageSrc(p.imageUrl)));
+  let list = state.products.filter(isProductImageAvailable);
   if (state.imageSearch.active) {
     list = list.filter((p) => Boolean(state.imageSearch.scoreById[p.id]));
   }
@@ -601,7 +613,7 @@ function getFilteredProducts(): Product[] {
 function getAvailableGroups(categoryFilter: string): Array<{ group: string; count: number }> {
   const counts = new Map<string, number>();
   for (const p of state.products) {
-    if (!safeImageSrc(p.imageUrl)) continue;
+    if (!isProductImageAvailable(p)) continue;
     if (categoryFilter !== "Wszystkie" && p.category !== categoryFilter) continue;
     const g = getProductGroup(p);
     counts.set(g, (counts.get(g) || 0) + 1);
@@ -612,7 +624,7 @@ function getAvailableGroups(categoryFilter: string): Array<{ group: string; coun
 }
 
 function renderCategoryPills() {
-  const validProducts = state.products.filter((p) => Boolean(safeImageSrc(p.imageUrl)));
+  const validProducts = state.products.filter(isProductImageAvailable);
   const catSelect = document.getElementById("categorySelect") as HTMLSelectElement | null;
   const groupSelect = document.getElementById("productGroupSelect") as HTMLSelectElement | null;
   const navCats = document.getElementById("navDropdownCategories");
