@@ -578,6 +578,18 @@ function getDisplayProductName(p: Product): string {
   return cleaned || raw;
 }
 
+function getEffectivePackSize(p: Product): number {
+  const base = Number(p.packSize);
+  if (Number.isFinite(base) && base > 1) return Math.round(base);
+  const hay = `${p.variant || ""} ${p.name || ""}`;
+  const m = hay.match(/(\d{1,4})\s*(?:szt\.?|kpl\.?|par)\b/i);
+  if (m) {
+    const parsed = Number.parseInt(m[1], 10);
+    if (Number.isFinite(parsed) && parsed > 0 && parsed <= 10000) return parsed;
+  }
+  return Number.isFinite(base) && base > 0 ? Math.round(base) : 1;
+}
+
 function getFilteredProducts(): Product[] {
   let list = state.products.filter(isProductImageAvailable);
   if (state.imageSearch.active) {
@@ -876,11 +888,13 @@ function renderCatalog() {
                   )}</span>
                   <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>
                 </div>
-                <div class="text-xs text-slate-500 mt-0.5 flex items-center justify-between gap-2">
+                <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
                   <span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(
                     p.packPrice,
                   )}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>
-                  ${p.packSize > 1 ? `<span class="text-[11px] text-slate-400">${p.packSize} szt.</span>` : ""}
+                  <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(
+                    p,
+                  )} szt.</span>
                 </div>
               </div>
 
@@ -955,7 +969,7 @@ function renderCatalog() {
               </div>
             </td>
             <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
-            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${p.packSize} szt.</td>
+            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} szt.</td>
             <td class="py-3.5 px-3 text-right font-display font-extrabold text-navy-900">${formatPLN(
               p.packPrice,
             )}</td>
@@ -1036,6 +1050,9 @@ function openQuickView(id: string) {
                 ? `<span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span>`
                 : ""
             }
+            <span class="px-2.5 py-1 rounded-full font-bold bg-navy-900/5 border border-navy-900/10 text-navy-900">📦 ${getEffectivePackSize(
+              p,
+            )} szt.</span>
             <span class="px-2.5 py-1 rounded-full font-semibold ${
               isSoldOut ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"
             }">${escapeHtml(p.stock)}</span>
