@@ -270,7 +270,7 @@ export async function analyzeImageForSearch(opts: {
     if (dataUrlMatch) {
       const mimeType = dataUrlMatch[1] === "image/jpg" ? "image/jpeg" : dataUrlMatch[1];
       const base64Data = dataUrlMatch[2];
-      const geminiModels = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+      const geminiModels = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"] as const;
 
       for (const geminiModel of geminiModels) {
         try {

@@ -142,7 +142,7 @@ describe("AI Image Search", () => {
         categories: ["Odzież", "Perfumy, Kosmetyki i Zapachy"],
       });
       expect(analysis.aiUsed).toBe(true);
-      expect(analysis.model).toBe("gemini-2.5-flash");
+      expect(analysis.model).toBe("gemini-3.5-flash-lite");
       expect(analysis.category).toBe("Perfumy, Kosmetyki i Zapachy");
       expect(analysis.productType).toBe("perfumy");
       expect(analysis.keywords).toContain("perfumy");
