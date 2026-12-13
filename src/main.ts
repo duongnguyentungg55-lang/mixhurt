@@ -835,22 +835,24 @@ function renderCatalog() {
     tableWrap.classList.add("hidden");
 
     grid.innerHTML = list
-      .map((p) => {
+      .map((p, idx) => {
         const qty = state.cardQty[p.id] || 1;
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
+        const loadingAttrs =
+          idx < 8 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
 
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group cursor-pointer ${
             isSoldOut ? "opacity-70" : ""
           }">
-            <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-[4/3] bg-surface overflow-hidden cursor-pointer">
+            <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
               <img
                 src="${escapeHtml(imgSrc)}"
                 alt="${escapeHtml(getDisplayProductName(p))}"
-                loading="lazy"
+                ${loadingAttrs}
                 data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
-                class="js-prod-img w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500"
               >
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
                 ${
@@ -868,7 +870,8 @@ function renderCatalog() {
                     : ""
                 }
               </div>
-              <div class="absolute bottom-3 right-3 opacity-0 group-hover:opacity-100 transition">
+              <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 opacity-0 group-hover:opacity-100 transition">
+                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie HD" class="px-2.5 py-1.5 rounded-full bg-navy-900/85 hover:bg-navy-900 backdrop-blur-md text-white text-[11px] font-bold shadow-sm transition cursor-pointer">🔍 HD</button>
                 <span class="px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[11px] font-bold shadow-sm">Szybki podgląd</span>
               </div>
             </div>
@@ -1041,10 +1044,16 @@ function openQuickView(id: string) {
 
   content.innerHTML = `
     <div class="grid grid-cols-1 md:grid-cols-12">
-      <div class="md:col-span-6 bg-surface min-h-[260px] md:min-h-[420px] relative">
-        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
-          getDisplayProductName(p),
-        )}" class="js-qv-img w-full h-full object-cover">
+      <div class="md:col-span-6 bg-white border-b md:border-b-0 md:border-r border-line/70 min-h-[300px] md:min-h-[480px] max-h-[75vh] p-2 sm:p-4 flex items-center justify-center relative group">
+        <img
+          src="${escapeHtml(imgSrc)}"
+          alt="${escapeHtml(getDisplayProductName(p))}"
+          decoding="async"
+          data-hd-zoom="${escapeHtml(p.id)}"
+          data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
+          title="Kliknij, aby powiększyć zdjęcie w jakości HD"
+          class="js-qv-img hd-product-img max-w-full max-h-[68vh] w-full h-full object-contain cursor-zoom-in transition duration-300 group-hover:scale-[1.01]"
+        >
         ${
           p.badge
             ? `<span class="absolute top-4 left-4 px-3 py-1 rounded-full text-xs font-extrabold ${getBadgeStyle(
@@ -1052,6 +1061,15 @@ function openQuickView(id: string) {
               )}">${escapeHtml(p.badge)}</span>`
             : ""
         }
+        <button
+          type="button"
+          data-hd-zoom="${escapeHtml(p.id)}"
+          title="Otwórz pełny ekran HD"
+          class="absolute bottom-3.5 right-3.5 px-3 py-1.5 rounded-full bg-navy-900/85 hover:bg-navy-900 backdrop-blur-md text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition cursor-pointer"
+        >
+          <span>🔍</span>
+          <span>Powiększ HD</span>
+        </button>
       </div>
       <div class="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-5">
         <div class="space-y-3">
@@ -1142,8 +1160,162 @@ function openQuickView(id: string) {
 
 function closeQuickView() {
   document.getElementById("quickViewModal")?.classList.add("hidden");
-  document.body.style.overflow = "";
+  if (document.getElementById("hdLightboxModal")?.classList.contains("hidden")) {
+    document.body.style.overflow = "";
+  }
   syncUrlWithState();
+}
+
+const hdLightboxState = {
+  scale: 1,
+  x: 0,
+  y: 0,
+  dragging: false,
+  moved: false,
+  startX: 0,
+  startY: 0,
+};
+
+function applyHdLightboxTransform() {
+  const img = document.getElementById("hdLightboxImg") as HTMLImageElement | null;
+  const stage = document.getElementById("hdLightboxStage");
+  const label = document.getElementById("hdLightboxZoomLabel");
+  if (img) {
+    img.style.transform = `translate3d(${hdLightboxState.x}px, ${hdLightboxState.y}px, 0) scale(${hdLightboxState.scale})`;
+  }
+  if (stage) {
+    stage.classList.toggle("cursor-zoom-in", hdLightboxState.scale <= 1);
+    stage.classList.toggle("cursor-grab", hdLightboxState.scale > 1 && !hdLightboxState.dragging);
+    stage.classList.toggle("cursor-grabbing", hdLightboxState.scale > 1 && hdLightboxState.dragging);
+  }
+  if (label) {
+    label.textContent = `${Math.round(hdLightboxState.scale * 100)}%`;
+  }
+}
+
+function setHdLightboxZoom(nextScale: number) {
+  const clamped = Math.min(3.5, Math.max(1, Math.round(nextScale * 100) / 100));
+  hdLightboxState.scale = clamped;
+  if (clamped <= 1) {
+    hdLightboxState.x = 0;
+    hdLightboxState.y = 0;
+  }
+  applyHdLightboxTransform();
+}
+
+function openHdLightbox(productId: string) {
+  const p = state.products.find((x) => x.id === productId);
+  if (!p) return;
+  const imgSrc = safeImageSrc(p.imageUrl);
+  if (!imgSrc) return;
+
+  const modal = document.getElementById("hdLightboxModal");
+  const img = document.getElementById("hdLightboxImg") as HTMLImageElement | null;
+  const titleEl = document.getElementById("hdLightboxTitle");
+  const resEl = document.getElementById("hdLightboxRes");
+  if (!modal || !img) return;
+
+  hdLightboxState.scale = 1;
+  hdLightboxState.x = 0;
+  hdLightboxState.y = 0;
+  hdLightboxState.dragging = false;
+  hdLightboxState.moved = false;
+
+  const displayTitle = getDisplayProductName(p);
+  if (titleEl) titleEl.textContent = displayTitle;
+  if (resEl) resEl.textContent = "Ładowanie HD…";
+
+  img.alt = displayTitle;
+  img.onload = () => {
+    if (resEl && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      resEl.textContent = `${img.naturalWidth}×${img.naturalHeight} px`;
+    }
+  };
+  img.src = imgSrc;
+  if (img.complete && img.naturalWidth > 0 && resEl) {
+    resEl.textContent = `${img.naturalWidth}×${img.naturalHeight} px`;
+  }
+
+  applyHdLightboxTransform();
+  modal.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closeHdLightbox() {
+  const modal = document.getElementById("hdLightboxModal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  hdLightboxState.scale = 1;
+  hdLightboxState.x = 0;
+  hdLightboxState.y = 0;
+  hdLightboxState.dragging = false;
+  applyHdLightboxTransform();
+  if (document.getElementById("quickViewModal")?.classList.contains("hidden")) {
+    document.body.style.overflow = "";
+  }
+}
+
+function bindHdLightboxInteractions() {
+  const stage = document.getElementById("hdLightboxStage");
+  const img = document.getElementById("hdLightboxImg") as HTMLImageElement | null;
+  if (!stage || !img) return;
+
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      if (document.getElementById("hdLightboxModal")?.classList.contains("hidden")) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.35 : -0.35;
+      setHdLightboxZoom(hdLightboxState.scale + delta);
+    },
+    { passive: false },
+  );
+
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || hdLightboxState.scale <= 1) return;
+    hdLightboxState.dragging = true;
+    hdLightboxState.moved = false;
+    hdLightboxState.startX = e.clientX - hdLightboxState.x;
+    hdLightboxState.startY = e.clientY - hdLightboxState.y;
+    img.classList.add("is-dragging");
+    stage.setPointerCapture(e.pointerId);
+    applyHdLightboxTransform();
+  });
+
+  stage.addEventListener("pointermove", (e) => {
+    if (!hdLightboxState.dragging) return;
+    const nx = e.clientX - hdLightboxState.startX;
+    const ny = e.clientY - hdLightboxState.startY;
+    if (Math.abs(nx - hdLightboxState.x) > 3 || Math.abs(ny - hdLightboxState.y) > 3) {
+      hdLightboxState.moved = true;
+    }
+    hdLightboxState.x = nx;
+    hdLightboxState.y = ny;
+    applyHdLightboxTransform();
+  });
+
+  const endDrag = () => {
+    if (!hdLightboxState.dragging) return;
+    hdLightboxState.dragging = false;
+    img.classList.remove("is-dragging");
+    applyHdLightboxTransform();
+  };
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+
+  stage.addEventListener("click", (e) => {
+    if (hdLightboxState.moved) {
+      hdLightboxState.moved = false;
+      return;
+    }
+    if (e.target === stage && hdLightboxState.scale <= 1) {
+      closeHdLightbox();
+      return;
+    }
+    if (e.target === img) {
+      setHdLightboxZoom(hdLightboxState.scale > 1.2 ? 1 : 2);
+    }
+  });
 }
 
 function calcCart() {
@@ -1716,7 +1888,7 @@ async function compressAndUploadImage(file: File, maxDim: number, mime: "image/j
         return;
       }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL(mime, mime === "image/jpeg" ? 0.78 : undefined));
+      resolve(canvas.toDataURL(mime, mime === "image/jpeg" ? 0.9 : undefined));
     };
     img.onerror = () => reject(new Error("Nieprawidłowy obraz"));
     img.src = dataUrl;
@@ -2107,7 +2279,7 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-async function fileToResizedDataUrl(file: Blob, maxDim = 1080): Promise<string> {
+async function fileToResizedDataUrl(file: Blob, maxDim = 1600): Promise<string> {
   const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
@@ -2122,7 +2294,7 @@ async function fileToResizedDataUrl(file: Blob, maxDim = 1080): Promise<string> 
   const ctx = canvas.getContext("2d");
   if (!ctx) return rawUrl;
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.86);
+  return canvas.toDataURL("image/jpeg", 0.92);
 }
 
 async function renderViberCanvasPreview() {
@@ -2200,7 +2372,7 @@ async function renderViberCanvasPreview() {
       }
     }
 
-    state.viberWatermarkedDataUrl = canvas.toDataURL("image/jpeg", 0.84);
+    state.viberWatermarkedDataUrl = canvas.toDataURL("image/jpeg", 0.92);
     canvas.classList.remove("hidden");
     emptyEl?.classList.add("hidden");
     if (badgeEl) {
@@ -2947,6 +3119,13 @@ function bindEvents() {
       return;
     }
 
+    const hdZoomBtn = target.closest<HTMLElement>("[data-hd-zoom]");
+    if (hdZoomBtn?.dataset.hdZoom) {
+      e.stopPropagation();
+      openHdLightbox(hdZoomBtn.dataset.hdZoom);
+      return;
+    }
+
     const qvBtn = target.closest<HTMLElement>("[data-quick-view]");
     if (qvBtn?.dataset.quickView && !target.closest("button, input, a")) {
       openQuickView(qvBtn.dataset.quickView);
@@ -3103,6 +3282,18 @@ function bindEvents() {
         break;
       case "close-quick-view":
         closeQuickView();
+        break;
+      case "close-hd-lightbox":
+        closeHdLightbox();
+        break;
+      case "hd-zoom-in":
+        setHdLightboxZoom(hdLightboxState.scale + 0.5);
+        break;
+      case "hd-zoom-out":
+        setHdLightboxZoom(hdLightboxState.scale - 0.5);
+        break;
+      case "hd-zoom-reset":
+        setHdLightboxZoom(1);
         break;
       case "qv-add-cart":
         if (state.qvProductId) {
@@ -3361,6 +3552,10 @@ function bindEvents() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if (!document.getElementById("hdLightboxModal")?.classList.contains("hidden")) {
+      closeHdLightbox();
+      return;
+    }
     toggleNavDropdown(false);
     closeSearchDropdown();
     if (!document.getElementById("quickViewModal")?.classList.contains("hidden")) {
@@ -3409,7 +3604,7 @@ function bindEvents() {
   document.getElementById("prodImageFile")?.addEventListener("change", (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    void compressAndUploadImage(file, 720, "image/jpeg")
+    void compressAndUploadImage(file, 1440, "image/jpeg")
       .then((url) => {
         state.pendingImageUrl = url;
         (document.getElementById("prodImageUrl") as HTMLInputElement).value = url;
@@ -3417,7 +3612,7 @@ function bindEvents() {
         if (prev) {
           prev.innerHTML = `<img src="${escapeHtml(url)}" class="w-full h-full object-cover">`;
         }
-        showToast("Przesłano zdjęcie produktu!");
+        showToast("Przesłano zdjęcie produktu HD!");
       })
       .catch((err) => showToast(err instanceof Error ? err.message : "Błąd wysyłania zdjęcia", "error"));
   });
@@ -3425,7 +3620,7 @@ function bindEvents() {
   document.getElementById("customLogoFile")?.addEventListener("change", (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    void compressAndUploadImage(file, 320, "image/png")
+    void compressAndUploadImage(file, 640, "image/png")
       .then((url) =>
         apiJson<{ settings: StoreSettings }>("/api/admin/settings", {
           method: "PUT",
@@ -3445,7 +3640,7 @@ function bindEvents() {
   document.getElementById("viberImpFile")?.addEventListener("change", (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    void fileToResizedDataUrl(file, 1080)
+    void fileToResizedDataUrl(file, 1600)
       .then((dataUrl) => {
         state.viberRawDataUrl = dataUrl;
         return renderViberCanvasPreview();
@@ -3507,10 +3702,10 @@ function bindEvents() {
           if (isImageSearchOpen) {
             void handleImageSearchFile(blob);
           } else {
-            void fileToResizedDataUrl(blob, 1080)
+            void fileToResizedDataUrl(blob, 1600)
               .then((dataUrl) => {
                 state.viberRawDataUrl = dataUrl;
-                showToast("Wklejono zdjęcie ze schowka — nałożono podgląd logo!");
+                showToast("Wklejono zdjęcie HD ze schowka — nałożono podgląd logo!");
                 return renderViberCanvasPreview();
               })
               .catch((err) =>
@@ -3557,6 +3752,8 @@ function bindEvents() {
     void saveViberConfig(e as SubmitEvent);
   });
 
+  bindHdLightboxInteractions();
+
   document.querySelectorAll<HTMLImageElement>("img.js-hero-img").forEach((img) => {
     const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
     img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
@@ -3577,10 +3774,10 @@ async function init() {
       console.error("Bootstrap error:", err);
       return null;
     }),
-    fetch("/pimg/manifest.json")
+    fetch("/pimg/manifest.json?v=hd2")
       .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
       .catch((): Record<string, string> => ({})),
-    fetch("/pimg/extra-products.json")
+    fetch("/pimg/extra-products.json?v=hd2")
       .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
       .catch((): Product[] => []),
   ]);

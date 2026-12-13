@@ -60,3 +60,19 @@
 .animate-toast {
   animation: toastIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+.hd-product-img {
+  image-rendering: auto;
+  backface-visibility: hidden;
+  transform: translateZ(0);
+}
+
+#hdLightboxImg {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+#hdLightboxImg.is-dragging {
+  transition: none;
+}
+

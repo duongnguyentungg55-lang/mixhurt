@@ -176,8 +176,9 @@
 
             <div class="lg:col-span-8 relative rounded-3xl overflow-hidden bg-navy-900 min-h-[370px] sm:min-h-[440px] flex flex-col justify-end p-6 sm:p-10 group shadow-sm border border-navy-800">
                 <img
-                    src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1200&q=80"
+                    src="https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=1920&q=90"
                     alt="Hurtownia Wielobranżowa Mix Hurt Wolka"
+                    fetchpriority="high"
                     data-fallback-label="Mix Hurt Wolka"
                     class="js-hero-img absolute inset-0 w-full h-full object-cover object-center opacity-50 group-hover:scale-105 transition duration-700"
                 >
@@ -225,7 +226,7 @@
             <div class="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4 sm:gap-5">
                 <div data-scroll-category="Odzież" role="button" tabindex="0" class="relative rounded-3xl overflow-hidden bg-navy-900 min-h-[200px] p-6 flex flex-col justify-end group cursor-pointer shadow-sm border border-navy-800">
                     <img
-                        src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=800&q=80"
+                        src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1200&q=90"
                         alt="Odzież Hurtowa Paczki S-XXL"
                         data-fallback-label="Odzież Hurtowa"
                         class="js-hero-img absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700"
@@ -243,7 +244,7 @@
 
                 <div data-scroll-category="Kolekcja Świąteczna" role="button" tabindex="0" class="relative rounded-3xl overflow-hidden bg-navy-900 min-h-[200px] p-6 flex flex-col justify-end group cursor-pointer shadow-sm border border-navy-800">
                     <img
-                        src="https://images.unsplash.com/photo-1512909006721-3d6018887383?auto=format&fit=crop&w=800&q=80"
+                        src="https://images.unsplash.com/photo-1512909006721-3d6018887383?auto=format&fit=crop&w=1200&q=90"
                         alt="Kolekcja Świąteczna i Prezenty"
                         data-fallback-label="Kolekcja Świąteczna"
                         class="js-hero-img absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700"
@@ -495,10 +496,33 @@
     </div>
 
     <!-- PRODUCT QUICK VIEW MODAL -->
-    <div id="quickViewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
-        <div class="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl relative border border-line">
+    <div id="quickViewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+        <div class="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl relative border border-line">
             <button type="button" data-action="close-quick-view" class="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-white/95 hover:bg-surface text-navy-900 border border-line flex items-center justify-center transition cursor-pointer shadow-xs">✕</button>
             <div id="quickViewContent"></div>
+        </div>
+    </div>
+
+    <!-- FULL-SCREEN HD IMAGE LIGHTBOX -->
+    <div id="hdLightboxModal" class="hidden fixed inset-0 z-[70] bg-navy-950/92 backdrop-blur-md flex flex-col animate-fade-in">
+        <div class="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-navy-900/80 border-b border-white/10 text-white shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="px-2 py-0.5 rounded-md bg-amberbrand-500 text-navy-900 text-[10px] font-extrabold uppercase tracking-wider shrink-0">HD</span>
+                <p id="hdLightboxTitle" class="text-xs sm:text-sm font-bold truncate"></p>
+                <span id="hdLightboxRes" class="hidden sm:inline-block px-2 py-0.5 rounded-md bg-white/10 text-[11px] font-mono text-slate-300 shrink-0"></span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-action="hd-zoom-out" title="Pomniejsz" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm flex items-center justify-center transition cursor-pointer">−</button>
+                <button type="button" id="hdLightboxZoomLabel" data-action="hd-zoom-reset" title="Resetuj powiększenie" class="px-2.5 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white font-mono text-xs font-bold flex items-center justify-center transition cursor-pointer">100%</button>
+                <button type="button" data-action="hd-zoom-in" title="Powiększ HD" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm flex items-center justify-center transition cursor-pointer">+</button>
+                <button type="button" data-action="close-hd-lightbox" title="Zamknij (ESC)" class="ml-1 w-8 h-8 rounded-xl bg-white/15 hover:bg-rose-500 text-white font-bold text-sm flex items-center justify-center transition cursor-pointer">✕</button>
+            </div>
+        </div>
+        <div id="hdLightboxStage" class="flex-1 relative overflow-hidden flex items-center justify-center p-3 sm:p-6 select-none cursor-zoom-in">
+            <img id="hdLightboxImg" src="" alt="" draggable="false" class="max-w-full max-h-full object-contain rounded-xl shadow-2xl">
+        </div>
+        <div class="px-4 py-2 text-center text-[11px] text-slate-300 bg-navy-900/60 border-t border-white/10 shrink-0">
+            Kliknij zdjęcie lub użyj kółka myszy, aby powiększyć w jakości HD • Przeciągnij po powiększeniu • ESC zamknij
         </div>
     </div>
 

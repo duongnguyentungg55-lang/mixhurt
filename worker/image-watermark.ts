@@ -207,11 +207,11 @@ export async function processAndWatermarkImage(opts: {
       const baseInfo = await env.IMAGES.info(bytesToStream(baseBytes));
       const baseW = "width" in baseInfo && baseInfo.width ? baseInfo.width : 1000;
       const baseH = "height" in baseInfo && baseInfo.height ? baseInfo.height : 1000;
-      const targetBaseW = Math.min(baseW, 1080);
+      const targetBaseW = Math.min(baseW, 1600);
       const targetBaseH = Math.max(1, Math.round(baseH * (targetBaseW / baseW)));
 
       let pipeline = env.IMAGES.input(bytesToStream(baseBytes)).transform({
-        width: 1080,
+        width: 1600,
         fit: "scale-down",
       });
 
@@ -255,16 +255,16 @@ export async function processAndWatermarkImage(opts: {
         }
       }
 
-      const out = await pipeline.output({ format: "image/webp", quality: 82 });
+      const out = await pipeline.output({ format: "image/webp", quality: 88 });
       const outAb = await new Response(out.image()).arrayBuffer();
       if (outAb.byteLength > 0 && outAb.byteLength <= MAX_STORED_MEDIA_BYTES) {
         workingBytes = new Uint8Array(outAb);
         workingType = out.contentType() || "image/webp";
       } else if (outAb.byteLength > MAX_STORED_MEDIA_BYTES) {
-        // Retry with smaller dimensions to comfortably fit D1 row storage limit
+        // Retry with slightly smaller HD dimensions to comfortably fit D1 row storage limit
         const outSmall = await env.IMAGES.input(bytesToStream(new Uint8Array(outAb)))
-          .transform({ width: 760, fit: "scale-down" })
-          .output({ format: "image/webp", quality: 72 });
+          .transform({ width: 1200, fit: "scale-down" })
+          .output({ format: "image/webp", quality: 82 });
         const smallAb = await new Response(outSmall.image()).arrayBuffer();
         if (smallAb.byteLength > 0 && smallAb.byteLength <= MAX_STORED_MEDIA_BYTES) {
           workingBytes = new Uint8Array(smallAb);
