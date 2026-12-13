@@ -813,7 +813,6 @@ function renderCatalog() {
         const qty = state.cardQty[p.id] || 1;
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
-        const aiMatch = state.imageSearch.active ? state.imageSearch.scoreById[p.id] : undefined;
 
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group cursor-pointer ${
@@ -822,17 +821,12 @@ function renderCatalog() {
             <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-[4/3] bg-surface overflow-hidden cursor-pointer">
               <img
                 src="${escapeHtml(imgSrc)}"
-                alt="${escapeHtml(p.name)}"
+                alt="${escapeHtml(getDisplayProductName(p))}"
                 loading="lazy"
-                data-fallback-label="${escapeHtml(p.name)}"
+                data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
                 class="js-prod-img w-full h-full object-cover group-hover:scale-105 transition duration-500"
               >
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
-                ${
-                  aiMatch
-                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs bg-amberbrand-500 text-navy-900">AI ${aiMatch.matchPercent}%</span>`
-                    : ""
-                }
                 ${
                   p.badge
                     ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
