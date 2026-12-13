@@ -470,6 +470,9 @@ function updateAdminUI() {
   }
   if (state.products.length > 0) {
     renderCatalog();
+    if (state.imageSearch.active) {
+      renderImageSearchBanner();
+    }
   }
 }
 
@@ -1030,8 +1033,8 @@ function openQuickView(id: string) {
   content.innerHTML = `
     <div class="grid grid-cols-1 md:grid-cols-12">
       <div class="md:col-span-6 bg-surface min-h-[260px] md:min-h-[420px] relative">
-        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
-          p.name,
+        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+          getDisplayProductName(p),
         )}" class="js-qv-img w-full h-full object-cover">
         ${
           p.badge
@@ -1142,7 +1145,7 @@ function calcCart() {
     const p = state.products.find((x) => x.id === item.productId);
     if (!p) continue;
     totalCartons += item.cartons;
-    totalPieces += item.cartons * p.packSize;
+    totalPieces += item.cartons * getEffectivePackSize(p);
     baseSum += p.packPrice * item.cartons;
   }
   const volRate = totalCartons >= 10 ? 0.1 : totalCartons >= 3 ? 0.05 : 0;
@@ -1245,7 +1248,7 @@ function renderCartDrawer() {
             </div>
             <p class="text-[11px] text-slate-400 font-mono">${
               state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
-            }${p.packSize} szt./pak.</p>
+            }${getEffectivePackSize(p)} szt./pak.</p>
             <div class="flex items-center justify-between mt-2">
               <div class="flex items-center border border-line rounded-xl bg-surface">
                 <button type="button" data-cart-idx="${idx}" data-delta="-1" class="w-6 h-6 text-xs font-bold cursor-pointer">−</button>
@@ -1309,9 +1312,9 @@ function buildOrderMessage(orderCode?: string): string {
   state.cart.forEach((item, i) => {
     const p = state.products.find((x) => x.id === item.productId);
     if (!p) return;
-    const pcs = item.cartons * p.packSize;
+    const pcs = item.cartons * getEffectivePackSize(p);
     const lineSum = p.packPrice * item.cartons;
-    lines.push(`${i + 1}. ${p.name} [${p.sku}]`);
+    lines.push(`${i + 1}. ${getDisplayProductName(p)}`);
     lines.push(
       `   Ilość: ${item.cartons} kart./pak. (${pcs} szt.) × ${formatPLN(p.packPrice)} = ${formatPLN(lineSum)}`,
     );
@@ -2830,6 +2833,7 @@ function resetFilters() {
   if (sm) sm.value = "";
   if (ss) ss.value = "featured";
   toggleNavDropdown(false);
+  closeSearchDropdown();
   renderCategoryPills();
   renderImageSearchBanner();
   renderCatalog();
@@ -3296,7 +3300,7 @@ function bindEvents() {
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>
-                    <p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.category)} • <strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span></p>
+                    <p class="text-[11px] text-slate-500 truncate">${escapeHtml(p.category)} • 📦 ${getEffectivePackSize(p)} szt./pak. • <strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span></p>
                   </div>
                 </button>
               `;
@@ -3345,6 +3349,27 @@ function bindEvents() {
       }
     });
   }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    toggleNavDropdown(false);
+    closeSearchDropdown();
+    if (!document.getElementById("quickViewModal")?.classList.contains("hidden")) {
+      closeQuickView();
+    }
+    if (!document.getElementById("imageSearchModal")?.classList.contains("hidden")) {
+      closeImageSearchModal();
+    }
+    if (!document.getElementById("cartDrawerOverlay")?.classList.contains("hidden")) {
+      closeCartDrawer();
+    }
+    if (!document.getElementById("adminLoginModal")?.classList.contains("hidden")) {
+      closeAdminLogin();
+    }
+    if (!document.getElementById("adminPanelModal")?.classList.contains("hidden")) {
+      closeAdminPanel();
+    }
+  });
   document.getElementById("categorySelect")?.addEventListener("change", (e) => {
     selectCategory((e.target as HTMLSelectElement).value);
   });
