@@ -635,6 +635,41 @@ function getAvailableGroups(categoryFilter: string): Array<{ group: string; coun
     .sort((a, b) => b.count - a.count || a.group.localeCompare(b.group, "pl"));
 }
 
+function buildShareUrl(opts?: {
+  category?: string;
+  group?: string;
+  search?: string;
+  productId?: string;
+}): string {
+  const url = new URL(window.location.href);
+  url.search = "";
+  url.hash = "";
+  const cat = opts?.category !== undefined ? opts.category : state.category;
+  const grp = opts?.group !== undefined ? opts.group : state.productGroup;
+  const q = opts?.search !== undefined ? opts.search : state.search.trim();
+  const pid = opts?.productId;
+
+  if (pid) {
+    url.searchParams.set("produkt", pid);
+  } else {
+    if (cat && cat !== "Wszystkie") url.searchParams.set("kategoria", cat);
+    if (grp && grp !== "Wszystkie") url.searchParams.set("grupa", grp);
+    if (q) url.searchParams.set("szukaj", q);
+  }
+  return url.toString();
+}
+
+function syncUrlWithState(productId?: string) {
+  try {
+    const nextUrl = buildShareUrl(productId ? { productId } : undefined);
+    if (window.location.href !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  } catch {
+    // Ignore history API restrictions
+  }
+}
+
 function renderCategoryPills() {
   const validProducts = state.products.filter(isProductImageAvailable);
   const catSelect = document.getElementById("categorySelect") as HTMLSelectElement | null;
@@ -692,7 +727,7 @@ function renderCategoryPills() {
     navCats.innerHTML = activeCategories
       .map(
         (cat) => `
-        <button type="button" data-scroll-category="${escapeHtml(cat.id)}" class="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+        <a href="${escapeHtml(buildShareUrl({ category: cat.id, group: "Wszystkie" }))}" data-scroll-category="${escapeHtml(cat.id)}" class="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
           state.category === cat.id
             ? "bg-navy-900 text-white"
             : "text-navy-900 hover:bg-surface"
@@ -701,7 +736,7 @@ function renderCategoryPills() {
           <span class="text-[10px] px-1.5 py-0.5 rounded-full ${
             state.category === cat.id ? "bg-amberbrand-500 text-navy-900" : "bg-surface text-slate-500"
           }">${cat.count}</span>
-        </button>
+        </a>
       `,
       )
       .join("");
@@ -712,14 +747,14 @@ function renderCategoryPills() {
     navGroups.innerHTML = allGroups
       .map(
         (g) => `
-        <button type="button" data-select-group="${escapeHtml(g.group)}" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+        <a href="${escapeHtml(buildShareUrl({ category: "Wszystkie", group: g.group }))}" data-select-group="${escapeHtml(g.group)}" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
           state.productGroup === g.group
             ? "bg-amberbrand-50 text-amberbrand-600 font-bold"
             : "text-slate-700 hover:bg-surface hover:text-navy-900"
         }">
           <span class="truncate">${escapeHtml(g.group)}</span>
           <span class="text-[10px] text-slate-400 font-bold ml-2 shrink-0">${g.count}</span>
-        </button>
+        </a>
       `,
       )
       .join("");
@@ -1043,7 +1078,7 @@ function openQuickView(id: string) {
           </div>
         </div>
 
-        <div class="flex items-center gap-3 pt-2">
+        <div class="flex items-center gap-2 sm:gap-3 pt-2">
           <div class="flex items-center border border-line rounded-2xl bg-surface">
             <button type="button" data-qv-delta="-1" class="w-10 h-12 font-bold text-slate-600 hover:text-navy-900 cursor-pointer">−</button>
             <span id="qvQtyVal" class="w-8 text-center text-sm font-extrabold text-navy-900">1</span>
@@ -1057,6 +1092,9 @@ function openQuickView(id: string) {
               : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
           } font-bold text-sm rounded-2xl transition shadow-sm">
             ${isSoldOut ? "Produkt wyprzedany" : "Dodaj do koszyka"}
+          </button>
+          <button type="button" data-action="copy-product-link" title="Kopiuj link do tego produktu" class="h-12 px-3.5 rounded-2xl bg-surface hover:bg-amberbrand-50 text-navy-900 border border-line text-xs font-bold transition cursor-pointer shrink-0">
+            🔗
           </button>
         </div>
       </div>
@@ -1074,11 +1112,13 @@ function openQuickView(id: string) {
 
   document.getElementById("quickViewModal")?.classList.remove("hidden");
   document.body.style.overflow = "hidden";
+  syncUrlWithState(id);
 }
 
 function closeQuickView() {
   document.getElementById("quickViewModal")?.classList.add("hidden");
   document.body.style.overflow = "";
+  syncUrlWithState();
 }
 
 function calcCart() {
@@ -2474,6 +2514,7 @@ function selectCategory(cat: string) {
   toggleNavDropdown(false);
   renderCategoryPills();
   renderCatalog();
+  syncUrlWithState();
 }
 
 function selectCategoryAndScroll(cat: string) {
@@ -2490,6 +2531,7 @@ function selectProductGroup(group: string, scroll = true) {
   toggleNavDropdown(false);
   renderCategoryPills();
   renderCatalog();
+  syncUrlWithState();
   if (scroll) {
     document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
   }
@@ -2778,6 +2820,7 @@ function resetFilters() {
   renderCategoryPills();
   renderImageSearchBanner();
   renderCatalog();
+  syncUrlWithState();
 }
 
 function setViewMode(mode: "grid" | "table") {
@@ -2858,12 +2901,16 @@ function bindEvents() {
 
     const scrollCatBtn = target.closest<HTMLElement>("[data-scroll-category]");
     if (scrollCatBtn?.dataset.scrollCategory) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
       selectCategoryAndScroll(scrollCatBtn.dataset.scrollCategory);
       return;
     }
 
     const groupBtn = target.closest<HTMLElement>("[data-select-group]");
     if (groupBtn?.dataset.selectGroup) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
       selectProductGroup(groupBtn.dataset.selectGroup, true);
       return;
     }
@@ -3197,6 +3244,17 @@ function bindEvents() {
         closeSearchDropdown();
         document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
         break;
+      case "copy-view-link":
+        void copyText(buildShareUrl(), "Skopiowano bezpośredni link do tego działu!");
+        break;
+      case "copy-product-link":
+        if (state.qvProductId) {
+          void copyText(
+            buildShareUrl({ productId: state.qvProductId }),
+            "Skopiowano bezpośredni link do produktu!",
+          );
+        }
+        break;
     }
   });
 
@@ -3498,6 +3556,26 @@ async function init() {
     showToast("Nie udało się połączyć z bazą produktów.", "error");
   }
 
+  const params = new URLSearchParams(window.location.search);
+  const urlCat = params.get("kategoria")?.trim() || "";
+  const urlGroup = params.get("grupa")?.trim() || "";
+  const urlSearch = params.get("szukaj")?.trim() || "";
+  const urlProduct = params.get("produkt")?.trim() || "";
+
+  if (urlCat && CATEGORY_LIST.some((c) => c.id === urlCat)) {
+    state.category = urlCat;
+  }
+  if (urlGroup) {
+    state.productGroup = urlGroup;
+  }
+  if (urlSearch) {
+    state.search = urlSearch;
+    const sd = document.getElementById("searchDesktop") as HTMLInputElement | null;
+    const sm = document.getElementById("searchMobile") as HTMLInputElement | null;
+    if (sd) sd.value = urlSearch;
+    if (sm) sm.value = urlSearch;
+  }
+
   syncCardQty();
   renderBrandLogos();
   renderCategoryPills();
@@ -3505,6 +3583,12 @@ async function init() {
   updateCartBadges();
   updateContactLinks();
   updateAdminUI();
+
+  if (urlProduct) {
+    openQuickView(urlProduct);
+  } else if (urlCat || urlGroup || urlSearch) {
+    document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
+  }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
