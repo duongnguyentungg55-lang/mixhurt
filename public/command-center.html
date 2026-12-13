@@ -2595,9 +2595,13 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
               body: JSON.stringify({ model, payload: { contents: [{ parts: [{ text: 'OK' }] }] } })
             });
             const d = await r.json().catch(() => ({}));
-            geminiStatus = r.ok
-              ? `✅ Gemini (${model} • Server Proxy): Kết nối tốt!`
-              : `⚠️ Server Proxy (${r.status}): ${d?.error?.message || d?.error || 'Chưa có GEMINI_API_KEY trên server — có thể nhập key riêng bên trên'}`;
+            if (r.ok && d?.fallbackProvider === 'cloudflare-workers-ai') {
+              geminiStatus = `✅ AI Server Proxy (Cloudflare Workers AI dự phòng): Kết nối tốt!`;
+            } else {
+              geminiStatus = r.ok
+                ? `✅ Gemini (${model} • Server Proxy): Kết nối tốt!`
+                : `⚠️ Server Proxy (${r.status}): ${d?.error?.message || d?.error || 'Chưa có GEMINI_API_KEY trên server — có thể nhập key riêng bên trên'}`;
+            }
           } catch (e) {
             geminiStatus = `❌ Gemini Server Proxy lỗi mạng: ${e.message}`;
           }

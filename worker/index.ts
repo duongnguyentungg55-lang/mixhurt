@@ -2226,15 +2226,93 @@ app.delete("/api/admin/viber/items/:id", async (c) => {
   return c.json({ ok: true, id });
 });
 
-// Admin-only server Gemini proxy for Command Center (uses Worker GEMINI_API_KEY secret when no browser key is entered)
+// Admin-only server Gemini proxy for Command Center (with automatic Gemini model fallback + Cloudflare Workers AI 429 fallback)
+async function runWorkersAiFallback(
+  ai: Ai,
+  payload: Record<string, unknown>,
+): Promise<{ text: string; model: string } | null> {
+  const contents = Array.isArray(payload.contents) ? payload.contents : [];
+  const textChunks: string[] = [];
+  const imageDataUrls: string[] = [];
+
+  for (const item of contents) {
+    const parts = Array.isArray((item as { parts?: unknown })?.parts)
+      ? ((item as { parts: unknown[] }).parts)
+      : [];
+    for (const part of parts) {
+      if (part && typeof part === "object") {
+        const p = part as {
+          text?: unknown;
+          inlineData?: { mimeType?: unknown; data?: unknown };
+        };
+        if (typeof p.text === "string" && p.text.trim()) {
+          textChunks.push(p.text);
+        }
+        if (p.inlineData && typeof p.inlineData.data === "string" && p.inlineData.data) {
+          const mime =
+            typeof p.inlineData.mimeType === "string" && p.inlineData.mimeType
+              ? p.inlineData.mimeType
+              : "image/jpeg";
+          imageDataUrls.push(`data:${mime};base64,${p.inlineData.data}`);
+        }
+      }
+    }
+  }
+
+  const promptText = textChunks.join("\n\n").trim() || "OK";
+  const hasImages = imageDataUrls.length > 0;
+
+  if (hasImages) {
+    const userContent: Array<
+      | { type: "text"; text: string }
+      | { type: "image_url"; image_url: { url: string } }
+    > = [{ type: "text", text: promptText }];
+    for (const url of imageDataUrls.slice(0, 4)) {
+      userContent.push({ type: "image_url", image_url: { url } });
+    }
+    const visionModels = [
+      "@cf/mistralai/mistral-small-3.1-24b-instruct",
+      "@cf/meta/llama-4-scout-17b-16e-instruct",
+    ] as const;
+    for (const modelId of visionModels) {
+      try {
+        const out = (await ai.run(modelId as keyof AiModels, {
+          messages: [{ role: "user", content: userContent }],
+          max_tokens: 1400,
+          temperature: 0.2,
+        })) as { response?: unknown };
+        const txt = typeof out?.response === "string" ? out.response.trim() : "";
+        if (txt) return { text: txt, model: modelId };
+      } catch {
+        // try next vision model
+      }
+    }
+    return null;
+  }
+
+  const textModels = [
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "@cf/mistralai/mistral-small-3.1-24b-instruct",
+  ] as const;
+  for (const modelId of textModels) {
+    try {
+      const out = (await ai.run(modelId as keyof AiModels, {
+        messages: [{ role: "user", content: promptText }],
+        max_tokens: 1400,
+        temperature: 0.2,
+      })) as { response?: unknown };
+      const txt = typeof out?.response === "string" ? out.response.trim() : "";
+      if (txt) return { text: txt, model: modelId };
+    } catch {
+      // try next text model
+    }
+  }
+  return null;
+}
+
 app.post("/api/admin/gemini", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
-
-  const serverKey = (c.env.GEMINI_API_KEY || "").trim();
-  if (!serverKey) {
-    return c.json({ error: "Brak skonfigurowanego GEMINI_API_KEY na serwerze." }, 400);
-  }
 
   let body: { model?: unknown; payload?: unknown };
   try {
@@ -2251,21 +2329,98 @@ app.post("/api/admin/gemini", async (c) => {
     return c.json({ error: "Brak parametru payload." }, 400);
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(rawModel)}:generateContent`;
-  const upstream = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": serverKey,
-    },
-    body: JSON.stringify(body.payload),
-  });
+  const serverKey = (c.env.GEMINI_API_KEY || "").trim();
+  const payloadObj = body.payload as Record<string, unknown>;
+  const { tools: _ignoredTools, ...payloadNoTools } = payloadObj;
 
-  const text = await upstream.text();
-  return new Response(text, {
-    status: upstream.status,
+  let lastStatus = 503;
+  let lastText = JSON.stringify({ error: "Brak skonfigurowanego GEMINI_API_KEY na serwerze." });
+  let lastContentType = "application/json; charset=utf-8";
+
+  if (serverKey) {
+    const candidateModels = Array.from(
+      new Set([
+        rawModel,
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+      ]),
+    );
+
+    for (const model of candidateModels) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const upstream = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": serverKey,
+        },
+        body: JSON.stringify(payloadObj),
+      });
+
+      if (upstream.ok) {
+        const okText = await upstream.text();
+        return new Response(okText, {
+          status: 200,
+          headers: {
+            "Content-Type": upstream.headers.get("Content-Type") || "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+
+      lastStatus = upstream.status;
+      lastText = await upstream.text();
+      lastContentType = upstream.headers.get("Content-Type") || "application/json; charset=utf-8";
+
+      // Retry same model without search tools if 400/429
+      if (payloadObj.tools && (upstream.status === 400 || upstream.status === 429)) {
+        const retryNoTools = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": serverKey,
+          },
+          body: JSON.stringify(payloadNoTools),
+        });
+        if (retryNoTools.ok) {
+          const okText = await retryNoTools.text();
+          return new Response(okText, {
+            status: 200,
+            headers: {
+              "Content-Type": retryNoTools.headers.get("Content-Type") || "application/json; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
+          });
+        }
+      }
+
+      // Only continue fallback loop on quota/model-unavailable errors
+      if (upstream.status !== 429 && upstream.status !== 404 && upstream.status !== 503) {
+        break;
+      }
+    }
+  }
+
+  // Automatic Cloudflare Workers AI fallback when Gemini free-tier quota is exhausted (429) or key is missing
+  if (c.env.AI && (lastStatus === 429 || lastStatus === 404 || lastStatus === 503 || !serverKey)) {
+    const aiRes = await runWorkersAiFallback(c.env.AI, payloadObj);
+    if (aiRes) {
+      return c.json(
+        {
+          candidates: [{ content: { parts: [{ text: aiRes.text }] } }],
+          fallbackProvider: "cloudflare-workers-ai",
+          fallbackModel: aiRes.model,
+        },
+        200,
+      );
+    }
+  }
+
+  return new Response(lastText, {
+    status: lastStatus,
     headers: {
-      "Content-Type": upstream.headers.get("Content-Type") || "application/json; charset=utf-8",
+      "Content-Type": lastContentType,
       "Cache-Control": "no-store",
     },
   });
