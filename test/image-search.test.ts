@@ -1,6 +1,7 @@
 import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  analyzeImageForSearch,
   normalizePl,
   rankProductsForVisualQuery,
   type SearchableProduct,
@@ -104,5 +105,49 @@ describe("AI Image Search", () => {
       body: JSON.stringify({ imageDataUrl: `data:image/jpeg;base64,${hugeBase64}` }),
     });
     expect(bigRes.status).toBe(413);
+  });
+
+  it("uses Google Gemini Vision API when geminiApiKey is provided without needing Cloudflare AI", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      summary: "Perfumy damskie flakon 100ml",
+                      category: "Perfumy, Kosmetyki i Zapachy",
+                      productType: "perfumy",
+                      keywords: ["perfumy", "zapach", "damskie", "woda perfumowana"],
+                      colors: ["złoty", "przezroczysty"],
+                      material: "szkło",
+                      detectedSku: "",
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    try {
+      const analysis = await analyzeImageForSearch({
+        geminiApiKey: "test-gemini-key",
+        imageDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+        categories: ["Odzież", "Perfumy, Kosmetyki i Zapachy"],
+      });
+      expect(analysis.aiUsed).toBe(true);
+      expect(analysis.model).toBe("gemini-2.5-flash");
+      expect(analysis.category).toBe("Perfumy, Kosmetyki i Zapachy");
+      expect(analysis.productType).toBe("perfumy");
+      expect(analysis.keywords).toContain("perfumy");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

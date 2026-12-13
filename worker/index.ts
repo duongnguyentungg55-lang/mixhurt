@@ -34,7 +34,7 @@ import {
   rankProductsForVisualQuery,
 } from "./image-search";
 
-type AppEnv = Env & { VIBER_AUTH_TOKEN?: string };
+type AppEnv = Env & { VIBER_AUTH_TOKEN?: string; GEMINI_API_KEY?: string };
 type AppContext = Context<{ Bindings: AppEnv }>;
 
 interface ProductRow {
@@ -714,6 +714,7 @@ app.post("/api/search/image", async (c) => {
 
   const analysis = await analyzeImageForSearch({
     ai: c.env.AI,
+    geminiApiKey: c.env.GEMINI_API_KEY,
     imageDataUrl,
     categories,
     hint,

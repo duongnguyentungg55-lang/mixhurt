@@ -151,6 +151,7 @@ function tryParseAiJson(raw: unknown): Record<string, unknown> | null {
 
 export async function analyzeImageForSearch(opts: {
   ai?: Ai;
+  geminiApiKey?: string;
   imageDataUrl: string;
   categories: string[];
   hint?: string;
@@ -166,15 +167,16 @@ export async function analyzeImageForSearch(opts: {
   const categoryListStr =
     uniqueCategories.length > 0
       ? uniqueCategories.join(", ")
-      : "Odzież, AGD, Zabawki, Prezenty, Kolekcja Świąteczna, Palety i Kartony, Akcesoria, Obuwie, Skarpety";
+      : "Odzież, Perfumy, Kosmetyki i Zapachy, AGD, Zabawki, Prezenty, Kolekcja Świąteczna, Akcesoria, Obuwie, Skarpety";
 
   const fallbackColors = (opts.dominantColors || [])
     .map((c) => c.trim())
     .filter((c) => c.length >= 2)
     .slice(0, 3);
   const hintKeywords = tokenize(opts.hint || "").slice(0, 8);
+  const geminiKey = (opts.geminiApiKey || "").trim();
 
-  if (!opts.ai) {
+  if (!geminiKey && !opts.ai) {
     return {
       summary: hintKeywords.length
         ? `Wyszukiwanie: ${opts.hint?.trim().slice(0, 90)}`
@@ -203,19 +205,146 @@ export async function analyzeImageForSearch(opts: {
     "5) colors: 1 to 3 dominant colors in Polish (e.g. 'czarny', 'biały', 'beżowy', 'granatowy', 'czerwony').",
     "6) material: main material in Polish if visible (e.g. 'bawełna', 'welur', 'dzianina', 'stal', 'silikon', 'plusz', 'skóra'), otherwise empty string.",
     "7) detectedSku: any printed product code, SKU, or brand text visible on the image/tag, otherwise empty string.",
-    "Return ONLY valid JSON matching the schema.",
+    "Return ONLY valid JSON matching the schema with keys: summary, category, productType, keywords, colors, material, detectedSku.",
   ].join("\n");
 
-  const candidateModels = [
-    "@cf/mistralai/mistral-small-3.1-24b-instruct",
-    "@cf/meta/llama-4-scout-17b-16e-instruct",
-  ] as const;
+  const userPromptText = opts.hint?.trim()
+    ? `Przeanalizuj to zdjęcie produktu (wskazówka: ${opts.hint.trim().slice(0, 120)}) i zwróć atrybuty do wyszukiwania w katalogu hurtowni.`
+    : "Przeanalizuj to zdjęcie produktu i zwróć atrybuty do wyszukiwania w katalogu hurtowni.";
+
+  const buildAnalysisResult = (
+    parsed: Record<string, unknown>,
+    modelId: string,
+  ): VisualSearchAnalysis => {
+    const summary =
+      typeof parsed.summary === "string" ? parsed.summary.trim().slice(0, 140) : "";
+    const category =
+      typeof parsed.category === "string" ? parsed.category.trim().slice(0, 60) : "";
+    const productType =
+      typeof parsed.productType === "string" ? parsed.productType.trim().slice(0, 60) : "";
+    const keywords = Array.from(
+      new Set([
+        ...(Array.isArray(parsed.keywords)
+          ? parsed.keywords
+              .map((k) => (typeof k === "string" ? k.trim() : ""))
+              .filter((k) => k.length >= 2)
+              .slice(0, 14)
+          : []),
+        ...hintKeywords,
+      ]),
+    ).slice(0, 16);
+    const colors = Array.isArray(parsed.colors)
+      ? parsed.colors
+          .map((c) => (typeof c === "string" ? c.trim() : ""))
+          .filter((c) => c.length >= 2)
+          .slice(0, 5)
+      : fallbackColors;
+    const material =
+      typeof parsed.material === "string" ? parsed.material.trim().slice(0, 50) : "";
+    const detectedSku =
+      typeof parsed.detectedSku === "string"
+        ? parsed.detectedSku.trim().toUpperCase().slice(0, 48)
+        : "";
+
+    return {
+      summary: summary || productType || "Rozpoznano produkt na zdjęciu",
+      category,
+      productType,
+      keywords,
+      colors,
+      material,
+      detectedSku,
+      aiUsed: true,
+      quotaExceeded: false,
+      model: modelId,
+    };
+  };
 
   let quotaExceeded = false;
 
+  // 1) Prefer Google Gemini Vision API (free tier via Google AI Studio — 0 Cloudflare AI neurons)
+  if (geminiKey) {
+    const dataUrlMatch = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+      opts.imageDataUrl,
+    );
+    if (dataUrlMatch) {
+      const mimeType = dataUrlMatch[1] === "image/jpg" ? "image/jpeg" : dataUrlMatch[1];
+      const base64Data = dataUrlMatch[2];
+      const geminiModels = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+
+      for (const geminiModel of geminiModels) {
+        try {
+          const resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: systemPrompt }] },
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      { text: userPromptText },
+                      { inline_data: { mime_type: mimeType, data: base64Data } },
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  responseMimeType: "application/json",
+                  temperature: 0.1,
+                  maxOutputTokens: 450,
+                },
+              }),
+            },
+          );
+
+          if (!resp.ok) {
+            const errText = await resp.text().catch(() => `HTTP ${resp.status}`);
+            if (resp.status === 429) quotaExceeded = true;
+            console.warn(
+              JSON.stringify({
+                event: "image_search_gemini_error",
+                model: geminiModel,
+                status: resp.status,
+                error: errText.slice(0, 240),
+              }),
+            );
+            continue;
+          }
+
+          const json = (await resp.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+          const parsed = tryParseAiJson(rawText);
+          if (parsed) {
+            return buildAnalysisResult(parsed, geminiModel);
+          }
+        } catch (err) {
+          console.warn(
+            JSON.stringify({
+              event: "image_search_gemini_exception",
+              model: geminiModel,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        }
+      }
+    }
+  }
+
+  // 2) Fallback to Cloudflare Workers AI Vision
+  const candidateModels = opts.ai
+    ? ([
+        "@cf/mistralai/mistral-small-3.1-24b-instruct",
+        "@cf/meta/llama-4-scout-17b-16e-instruct",
+      ] as const)
+    : ([] as const);
+
   for (const modelId of candidateModels) {
     try {
-      const output = (await opts.ai.run(modelId, {
+      const output = (await opts.ai!.run(modelId, {
         messages: [
           { role: "system", content: systemPrompt },
           {
@@ -241,49 +370,7 @@ export async function analyzeImageForSearch(opts: {
 
       const parsed = tryParseAiJson(output?.response);
       if (!parsed) continue;
-
-      const summary =
-        typeof parsed.summary === "string" ? parsed.summary.trim().slice(0, 140) : "";
-      const category =
-        typeof parsed.category === "string" ? parsed.category.trim().slice(0, 60) : "";
-      const productType =
-        typeof parsed.productType === "string" ? parsed.productType.trim().slice(0, 60) : "";
-      const keywords = Array.from(
-        new Set([
-          ...(Array.isArray(parsed.keywords)
-            ? parsed.keywords
-                .map((k) => (typeof k === "string" ? k.trim() : ""))
-                .filter((k) => k.length >= 2)
-                .slice(0, 14)
-            : []),
-          ...hintKeywords,
-        ]),
-      ).slice(0, 16);
-      const colors = Array.isArray(parsed.colors)
-        ? parsed.colors
-            .map((c) => (typeof c === "string" ? c.trim() : ""))
-            .filter((c) => c.length >= 2)
-            .slice(0, 5)
-        : fallbackColors;
-      const material =
-        typeof parsed.material === "string" ? parsed.material.trim().slice(0, 50) : "";
-      const detectedSku =
-        typeof parsed.detectedSku === "string"
-          ? parsed.detectedSku.trim().toUpperCase().slice(0, 48)
-          : "";
-
-      return {
-        summary: summary || productType || "Rozpoznano produkt na zdjęciu",
-        category,
-        productType,
-        keywords,
-        colors,
-        material,
-        detectedSku,
-        aiUsed: true,
-        quotaExceeded: false,
-        model: modelId,
-      };
+      return buildAnalysisResult(parsed, modelId);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
       if (/10,000 neurons|daily free allocation|rate limit|429/i.test(errMsg)) {
