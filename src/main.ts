@@ -566,6 +566,18 @@ function isProductImageAvailable(p: Product): boolean {
   return true;
 }
 
+function getDisplayProductName(p: Product): string {
+  const raw = (p.name || "").trim();
+  if (state.isAdmin) return raw;
+  const cleaned = raw
+    .replace(/\s*Kod:\s*[A-Za-z0-9#/_-]+/gi, "")
+    .replace(/\s+\b\d{5,9}\b\s*$/g, "")
+    .replace(/\s+[A-Z0-9]{2,}[#/-][A-Z0-9#-]+\s*$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || raw;
+}
+
 function getFilteredProducts(): Product[] {
   let list = state.products.filter(isProductImageAvailable);
   if (state.imageSearch.active) {
@@ -581,8 +593,8 @@ function getFilteredProducts(): Product[] {
     const q = state.search.toLowerCase().trim();
     list = list.filter(
       (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
+        getDisplayProductName(p).toLowerCase().includes(q) ||
+        (state.isAdmin && p.sku.toLowerCase().includes(q)) ||
         (p.variant || "").toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         getProductGroup(p).toLowerCase().includes(q),
@@ -808,7 +820,11 @@ function renderCatalog() {
 
             <div class="p-4 sm:p-5 flex-1 flex flex-col">
               <div class="flex items-center justify-between gap-2 text-[11px] mb-1.5">
-                <span class="font-mono font-semibold text-slate-400">${escapeHtml(p.sku)}</span>
+                ${
+                  state.isAdmin
+                    ? `<span class="font-mono font-semibold text-slate-400">${escapeHtml(p.sku)}</span>`
+                    : `<span></span>`
+                }
                 <span class="px-2 py-0.5 rounded-lg bg-amberbrand-50 text-amberbrand-600 font-bold text-[10px]">${escapeHtml(
                   p.category,
                 )}</span>
@@ -817,7 +833,7 @@ function renderCatalog() {
               <h3 data-quick-view="${escapeHtml(
                 p.id,
               )}" class="font-display font-bold text-navy-900 text-sm sm:text-[15px] leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2">
-                ${escapeHtml(p.name)}
+                ${escapeHtml(getDisplayProductName(p))}
               </h3>
 
               <p class="text-xs text-slate-500 mb-3 line-clamp-1">${escapeHtml(
@@ -899,9 +915,11 @@ function renderCatalog() {
                   <p data-quick-view="${escapeHtml(
                     p.id,
                   )}" class="font-bold text-navy-900 hover:text-amberbrand-600 cursor-pointer truncate max-w-xs">${escapeHtml(
-                    p.name,
+                    getDisplayProductName(p),
                   )}</p>
-                  <p class="text-[11px] font-mono text-slate-400">${escapeHtml(p.sku)} • ${escapeHtml(
+                  <p class="text-[11px] font-mono text-slate-400">${
+                    state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
+                  }${escapeHtml(
                     p.category,
                   )}</p>
                 </div>
@@ -984,13 +1002,17 @@ function openQuickView(id: string) {
             <span class="px-2.5 py-1 rounded-full font-bold bg-amberbrand-50 text-amberbrand-600">${escapeHtml(
               p.category,
             )}</span>
-            <span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span>
+            ${
+              state.isAdmin
+                ? `<span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span>`
+                : ""
+            }
             <span class="px-2.5 py-1 rounded-full font-semibold ${
               isSoldOut ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"
             }">${escapeHtml(p.stock)}</span>
           </div>
           <h3 class="font-display text-xl sm:text-2xl font-extrabold text-navy-900 leading-tight">${escapeHtml(
-            p.name,
+            getDisplayProductName(p),
           )}</h3>
           <p class="text-xs font-semibold text-slate-500">${escapeHtml(
             p.variant || `Pakiet ${p.packSize} szt.`,
@@ -1165,10 +1187,12 @@ function renderCartDrawer() {
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex justify-between gap-2">
-              <h4 class="font-bold text-xs text-navy-900 truncate">${escapeHtml(p.name)}</h4>
+              <h4 class="font-bold text-xs text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</h4>
               <button type="button" data-cart-remove="${idx}" class="text-slate-400 hover:text-rose-600 text-xs cursor-pointer">✕</button>
             </div>
-            <p class="text-[11px] text-slate-400 font-mono">${escapeHtml(p.sku)} • ${p.packSize} szt./pak.</p>
+            <p class="text-[11px] text-slate-400 font-mono">${
+              state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
+            }${p.packSize} szt./pak.</p>
             <div class="flex items-center justify-between mt-2">
               <div class="flex items-center border border-line rounded-xl bg-surface">
                 <button type="button" data-cart-idx="${idx}" data-delta="-1" class="w-6 h-6 text-xs font-bold cursor-pointer">−</button>
