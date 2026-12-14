@@ -2530,7 +2530,7 @@ async function resolveAndVerifyFbToken(
   const cleanToken = inputToken.trim();
   const targetPageId = preferredPageId.trim() || DEFAULT_FB_PAGE_ID;
 
-  // 1) Try /me/accounts first: if inputToken is a User Access Token with pages_show_list, extract the Page Access Token!
+  // 1) Try /me/accounts first: if inputToken is a User Access Token with pages_show_list, extract ONLY the exact targetPageId!
   try {
     const accRes = await fetch(
       `https://graph.facebook.com/${FB_GRAPH_VER}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(cleanToken)}`,
@@ -2539,9 +2539,7 @@ async function resolveAndVerifyFbToken(
       data?: Array<{ id?: string; name?: string; access_token?: string }>;
     };
     if (accRes.ok && Array.isArray(accData.data) && accData.data.length > 0) {
-      const matched =
-        accData.data.find((p) => p.id === targetPageId && p.access_token) ||
-        accData.data.find((p) => p.access_token);
+      const matched = accData.data.find((p) => p.id === targetPageId && p.access_token);
       if (matched?.access_token) {
         const permErr = await checkPagePostingPermissions(matched.access_token);
         if (permErr) {
@@ -2562,12 +2560,23 @@ async function resolveAndVerifyFbToken(
           exchangedFromUserToken: true,
         };
       }
+      const available = accData.data
+        .map((p) => `${p.name || "Page"} (ID: ${p.id})`)
+        .join(", ");
+      return {
+        ok: false,
+        pageId: targetPageId,
+        pageName: "",
+        resolvedToken: "",
+        exchangedFromUserToken: false,
+        error: `Token KHÔNG có quyền trên Page ID ${targetPageId}! Token hiện chỉ được cấp quyền cho: ${available}. Khi bấm Generate Access Token trong Graph API Explorer, hãy bấm "Chỉnh sửa quyền truy cập" (Edit Access) và tích chọn đúng Fanpage có ID ${targetPageId}!`,
+      };
     }
   } catch {
     // Continue to /me check
   }
 
-  // 2) Check /me?fields=id,name — for a real Page Access Token, /me IS the Page itself (meData.id === targetPageId).
+  // 2) Check /me?fields=id,name — for a real Page Access Token, /me MUST equal targetPageId.
   try {
     const meRes = await fetch(
       `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name&access_token=${encodeURIComponent(cleanToken)}`,
@@ -2598,42 +2607,13 @@ async function resolveAndVerifyFbToken(
           exchangedFromUserToken: false,
         };
       }
-      // Check if it's a Page token for a different managed Page (e.g. user entered wrong Page ID, or it's a User Token!)
-      const isPageCheck = await fetch(
-        `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name,category&access_token=${encodeURIComponent(cleanToken)}`,
-      );
-      const isPageData = (await isPageCheck.json().catch(() => ({}))) as {
-        id?: string;
-        name?: string;
-        category?: string;
-      };
-      if (isPageCheck.ok && isPageData.category && isPageData.id) {
-        const permErr = await checkPagePostingPermissions(cleanToken);
-        if (permErr) {
-          return {
-            ok: false,
-            pageId: isPageData.id,
-            pageName: isPageData.name || "Facebook Page",
-            resolvedToken: cleanToken,
-            exchangedFromUserToken: false,
-            error: permErr,
-          };
-        }
-        return {
-          ok: true,
-          pageId: isPageData.id,
-          pageName: isPageData.name || "Facebook Page",
-          resolvedToken: cleanToken,
-          exchangedFromUserToken: false,
-        };
-      }
       return {
         ok: false,
         pageId: targetPageId,
         pageName: "",
-        resolvedToken: cleanToken,
+        resolvedToken: "",
         exchangedFromUserToken: false,
-        error: `Token bạn nhập là User Token của tài khoản "${meData.name || meData.id}", KHÔNG phải Page Access Token của Page ${targetPageId} (và không có quyền pages_show_list để tự đổi). Trong Graph API Explorer, tại mục "User or Page" hãy chọn "Get Page Access Token" → chọn đúng Fanpage "Hurtownia MixHurt Wólka"!`,
+        error: `Token bạn nhập thuộc về "${meData.name || meData.id}" (ID: ${meData.id}), KHÔNG khớp với Page ID mục tiêu ${targetPageId}. Để tránh đăng nhầm trang, vui lòng nhập đúng Page ID hoặc tạo lại Page Access Token cho đúng trang ${targetPageId}.`,
       };
     }
     return {
