@@ -2491,6 +2491,31 @@ function formatFbGraphError(errObj: { message?: string; code?: number } | undefi
   return msg;
 }
 
+async function checkPagePostingPermissions(pageToken: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${FB_GRAPH_VER}/me/permissions?access_token=${encodeURIComponent(pageToken)}`,
+    );
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => ({}))) as {
+      data?: Array<{ permission?: string; status?: string }>;
+    };
+    if (!Array.isArray(data.data)) return null;
+    const granted = new Set(
+      data.data.filter((p) => p.status === "granted" && p.permission).map((p) => p.permission!),
+    );
+    const missing: string[] = [];
+    if (!granted.has("pages_manage_posts")) missing.push("pages_manage_posts");
+    if (!granted.has("pages_read_engagement")) missing.push("pages_read_engagement");
+    if (missing.length > 0) {
+      return `Page Token thiếu quyền bắt buộc để đăng bài: ${missing.join(", ")}. Hãy cấp đủ cả 2 quyền pages_manage_posts và pages_read_engagement (với quyền Quản trị viên / Toàn quyền trên Fanpage) rồi tạo lại token.`;
+    }
+  } catch {
+    // ignore if /me/permissions is unavailable
+  }
+  return null;
+}
+
 async function resolveAndVerifyFbToken(
   inputToken: string,
   preferredPageId: string,
@@ -2518,6 +2543,17 @@ async function resolveAndVerifyFbToken(
         accData.data.find((p) => p.id === targetPageId && p.access_token) ||
         accData.data.find((p) => p.access_token);
       if (matched?.access_token) {
+        const permErr = await checkPagePostingPermissions(matched.access_token);
+        if (permErr) {
+          return {
+            ok: false,
+            pageId: matched.id || targetPageId,
+            pageName: matched.name || "Facebook Page",
+            resolvedToken: matched.access_token,
+            exchangedFromUserToken: true,
+            error: permErr,
+          };
+        }
         return {
           ok: true,
           pageId: matched.id || targetPageId,
@@ -2543,6 +2579,17 @@ async function resolveAndVerifyFbToken(
     };
     if (meRes.ok && meData.id) {
       if (meData.id === targetPageId) {
+        const permErr = await checkPagePostingPermissions(cleanToken);
+        if (permErr) {
+          return {
+            ok: false,
+            pageId: meData.id,
+            pageName: meData.name || "Facebook Page",
+            resolvedToken: cleanToken,
+            exchangedFromUserToken: false,
+            error: permErr,
+          };
+        }
         return {
           ok: true,
           pageId: meData.id,
@@ -2561,6 +2608,17 @@ async function resolveAndVerifyFbToken(
         category?: string;
       };
       if (isPageCheck.ok && isPageData.category && isPageData.id) {
+        const permErr = await checkPagePostingPermissions(cleanToken);
+        if (permErr) {
+          return {
+            ok: false,
+            pageId: isPageData.id,
+            pageName: isPageData.name || "Facebook Page",
+            resolvedToken: cleanToken,
+            exchangedFromUserToken: false,
+            error: permErr,
+          };
+        }
         return {
           ok: true,
           pageId: isPageData.id,
