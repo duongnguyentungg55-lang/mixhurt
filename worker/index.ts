@@ -2733,6 +2733,14 @@ app.put("/api/admin/facebook/config", async (c) => {
   let exchanged = false;
 
   const tokenToVerify = rawToken || (rawPageId !== existing?.page_id ? (existing?.page_token || "").trim() : "");
+  // Block changing Page ID without any token: the new Page ID would be saved unverified.
+  // Compare against the effective current Page ID so first-time saves of the default ID without a token still work.
+  if (!tokenToVerify && rawPageId !== (existing?.page_id || DEFAULT_FB_PAGE_ID)) {
+    return c.json(
+      { error: "Đổi Facebook Page ID yêu cầu nhập Page Access Token (bắt đầu bằng EAA...) của đúng Fanpage đó để xác thực." },
+      400,
+    );
+  }
   if (tokenToVerify) {
     if (!tokenToVerify.startsWith("EAA")) {
       return c.json(
