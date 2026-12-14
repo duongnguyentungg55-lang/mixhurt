@@ -409,7 +409,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span id="fbSelectedCountLabel" class="font-semibold text-emerald-400">Đã chọn 0/8 sản phẩm cho bài đăng</span>
                 <div class="flex items-center gap-2.5">
-                  <button type="button" onclick="FBComposer.insertSelectedLinks()" class="text-[10px] text-mhw-lime hover:underline font-bold">+ Chèn Link Check Giá</button>
+                  <span class="text-[10px] font-mono text-sky-400">🔗 Link check giá tự gắn vào mô tả từng ảnh</span>
                   <button type="button" onclick="StoreCatalog.clearFbSelection()" class="text-[10px] text-rose-400 hover:underline font-semibold">Xóa tất cả</button>
                 </div>
               </div>
@@ -1289,7 +1289,13 @@ KRYTYCZNE ZASADY BIZNESOWE:
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message,
-            images: (images || []).map(img => img?.dataUrl).filter(Boolean).slice(0, 8),
+            images: (images || [])
+              .filter(img => img?.dataUrl)
+              .slice(0, 8)
+              .map(img => ({
+                dataUrl: img.dataUrl,
+                caption: typeof img.caption === 'string' ? img.caption : ''
+              })),
             pageId: (fbPageId || '').trim() || undefined,
             token: cleanToken || undefined
           })
@@ -1501,6 +1507,15 @@ KRYTYCZNE ZASADY BIZNESOWE:
         renderImageGrids();
       };
 
+      const removeImageByProductId = (productId) => {
+        if (!productId) return;
+        const next = attachedImages.filter(img => img?.productId !== productId);
+        if (next.length !== attachedImages.length) {
+          attachedImages = next;
+          renderImageGrids();
+        }
+      };
+
       const clearImages = () => {
         attachedImages = [];
         renderImageGrids();
@@ -1514,9 +1529,10 @@ KRYTYCZNE ZASADY BIZNESOWE:
         const prevEl = document.getElementById('fbPreviewImages');
 
         thumbEl.innerHTML = attachedImages.map((img, idx) => `
-          <div class="relative aspect-square rounded-lg overflow-hidden border border-mhw-border bg-mhw-bg group">
+          <div class="relative aspect-square rounded-lg overflow-hidden border ${img.caption ? 'border-emerald-500/50' : 'border-mhw-border'} bg-mhw-bg group" title="${escapeHtml(img.caption || '')}">
             <img src="${img.dataUrl}" class="w-full h-full object-cover" />
             <button type="button" onclick="FBComposer.removeImage(${idx})" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-rose-400 hover:text-white text-[11px] font-bold flex items-center justify-center" title="Xóa ảnh này">×</button>
+            ${img.caption ? `<span class="absolute bottom-1 left-1 bg-emerald-600/90 text-[9px] font-mono font-bold px-1 py-0.5 rounded text-white">🔗 Link</span>` : ''}
             <span class="absolute bottom-1 right-1 bg-black/70 text-[10px] px-1.5 rounded text-white">${idx + 1}</span>
           </div>
         `).join('');
@@ -1531,7 +1547,10 @@ KRYTYCZNE ZASADY BIZNESOWE:
         const cols = attachedImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2';
         prevEl.className = `grid ${cols} gap-0.5 bg-[#18191A] border-y border-[#3E4042]`;
         prevEl.innerHTML = attachedImages.map(img => `
-          <img src="${img.dataUrl}" class="w-full h-44 object-cover" />
+          <div class="relative">
+            <img src="${img.dataUrl}" class="w-full h-44 object-cover" />
+            ${img.caption ? `<span class="absolute bottom-1 left-1 bg-black/75 text-[9px] text-mhw-lime px-1.5 py-0.5 rounded">🔗 Có link SP trong mô tả ảnh</span>` : ''}
+          </div>
         `).join('');
       };
 
@@ -1541,43 +1560,6 @@ KRYTYCZNE ZASADY BIZNESOWE:
           .replace(/\s+\d{5,}$/g, '')
           .replace(/\s{2,}/g, ' ')
           .trim() || String(name || 'Produkt hurtowy');
-      };
-
-      const buildProductLinksBlock = (items) => {
-        if (!Array.isArray(items) || items.length === 0) return '';
-        const header = items.length === 1
-          ? '🔗 Sprawdź cenę hurtową i zamów ten produkt online:'
-          : '🔗 Sprawdź ceny hurtowe i zamów wybrane produkty online:';
-        const lines = items.map((p, idx) => {
-          const url = `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`;
-          const label = cleanPublicProductName(p.name);
-          return items.length === 1
-            ? `👉 ${label}\n${url}`
-            : `${idx + 1}. ${label} 👉 ${url}`;
-        });
-        return `${header}\n${lines.join('\n')}`;
-      };
-
-      const ensureProductLinks = (text, items) => {
-        if (!Array.isArray(items) || items.length === 0) return text;
-        const missing = items.filter(p => !text.includes(`?produkt=${encodeURIComponent(p.id)}`) && !text.includes(`?produkt=${p.id}`));
-        if (missing.length === 0) return text;
-        const block = buildProductLinksBlock(missing);
-        return `${text.trim()}\n\n${block}`;
-      };
-
-      const insertSelectedLinks = () => {
-        const selected = typeof StoreCatalog !== 'undefined' && StoreCatalog.getSelectedForFb
-          ? StoreCatalog.getSelectedForFb()
-          : [];
-        if (selected.length === 0) {
-          showToast('Hãy chọn ít nhất 1 sản phẩm từ kho (+ Nạp FB) để chèn link!', 'info');
-          return;
-        }
-        const textarea = document.getElementById('fbPostText');
-        textarea.value = ensureProductLinks(textarea.value, selected);
-        updatePreview();
-        showToast(`Đã chèn link check giá cho ${selected.length} sản phẩm vào bài đăng!`, 'success');
       };
 
       const generateWithAI = async () => {
@@ -1590,30 +1572,35 @@ KRYTYCZNE ZASADY BIZNESOWE:
         const selected = typeof StoreCatalog !== 'undefined' && StoreCatalog.getSelectedForFb
           ? StoreCatalog.getSelectedForFb()
           : [];
-        const linksPromptBlock = selected.length > 0
-          ? `\nBEZPOŚREDNIE LINKI DO SPRAWDZENIA CENY NA STRONIE (OBOWIĄZKOWO umieść dokładny link przy każdym produkcie, NIE zmieniaj URL):\n` +
-            selected.map((p, i) => `${i + 1}. ${cleanPublicProductName(p.name)} -> https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`).join('\n')
-          : '';
+        const hasPhotoLinks = selected.length > 0;
 
         const btn = document.getElementById('btnGenFbAi');
         btn.disabled = true;
         btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang viết bài PL...</span>`;
 
         try {
-          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie na https://mixhurtwolka.shop (a jeśli tam nie ma, sprawdź na https://wolka-centrum.eu/) dla tematu:\n"${topic}"${linksPromptBlock}\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n- ZERO cen publicznych w treści posta — zamiast ceny kieruj klienta w bezpośredni link produktu na stronie mixhurtwolka.shop, aby sprawdził aktualną cenę hurtową!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Jeśli w temacie podano kilka produktów, opisz je spójnie w jednym poście i PRZY KAŻDYM PRODUKCIE wstaw jego dokładny link https://mixhurtwolka.shop/?produkt=... z listy powyżej.\n- Zakończ CTA: "💬 Sprawdź ceny hurtowe w linkach powyżej lub napisz na Messenger / WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop" oraz polskimi hashtagami B2B.\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
+          const linkRule = hasPhotoLinks
+            ? '- NIE wstawiaj ŻADNYCH linków URL (ani https://...) w treści głównego posta! Linki do sprawdzenia ceny każdego produktu są przypisane bezpośrednio w opisie każdego zdjęcia — napisz wyraźnie w poście: "👇 Kliknij w wybrane zdjęcie, aby otworzyć link produktu i sprawdzić aktualną cenę hurtową!"'
+            : '- ZERO cen publicznych w treści posta!';
+
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie dla tematu:\n"${topic}"\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n${linkRule}\n- ZERO cen publicznych w treści posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Jeśli w temacie podano kilka produktów, opisz je spójnie w jednym poście jako ofertę / zestawienie nowości w hurtowni.\n- Zakończ CTA: "💬 Zapytaj o ofertę na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992" oraz polskimi hashtagami B2B (BEZ linków w treści posta!).\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
 
           const result = await GeminiService.callWithRetry({
             contents: [{ parts: [{ text: prompt }] }],
             tools: [{ google_search: {} }]
           });
 
-          const finalPost = ensureProductLinks(result.trim(), selected);
-          document.getElementById('fbPostText').value = finalPost;
+          // Strip any stray product URLs from main post text so links stay ONLY in individual photo descriptions
+          const cleanedPost = hasPhotoLinks
+            ? result.trim().replace(/https?:\/\/\S+/gi, '').replace(/\n{3,}/g, '\n\n').trim()
+            : result.trim();
+
+          document.getElementById('fbPostText').value = cleanedPost;
           updatePreview();
-          Logger.push('INFO', 'FBComposer', 'Wygenerowano post B2B po polsku z linkami produktów.');
+          Logger.push('INFO', 'FBComposer', 'Wygenerowano post B2B po polsku (linki przypisane do opisów zdjęć).');
           showToast(
-            selected.length > 0
-              ? `Đã tạo bài tiếng Ba Lan kèm link check giá cho ${selected.length} sản phẩm!`
+            hasPhotoLinks
+              ? `Đã tạo bài viết sạch (không gắn link trên bài) — link check giá đã gắn riêng vào từng ảnh!`
               : 'Đã tạo bài đăng tiếng Ba Lan chuẩn B2B!',
             'success'
           );
@@ -1628,22 +1615,10 @@ KRYTYCZNE ZASADY BIZNESOWE:
       };
 
       const publishDirect = async () => {
-        const textarea = document.getElementById('fbPostText');
-        let text = textarea.value.trim();
+        const text = document.getElementById('fbPostText').value.trim();
         if (!text) {
           showToast('Vui lòng nhập nội dung bài đăng trước!', 'error');
           return;
-        }
-        const selected = typeof StoreCatalog !== 'undefined' && StoreCatalog.getSelectedForFb
-          ? StoreCatalog.getSelectedForFb()
-          : [];
-        if (selected.length > 0) {
-          const withLinks = ensureProductLinks(text, selected);
-          if (withLinks !== text) {
-            text = withLinks;
-            textarea.value = text;
-            updatePreview();
-          }
         }
         const btn = document.getElementById('btnPublishGraph');
         btn.disabled = true;
@@ -1677,12 +1652,13 @@ KRYTYCZNE ZASADY BIZNESOWE:
       return {
         applyTemplate,
         insertSnippet,
-        insertSelectedLinks,
+        cleanPublicProductName,
         updatePreview,
         handleImageUpload,
         setImagesDirectly,
         addImages,
         removeImage,
+        removeImageByProductId,
         clearImages,
         generateWithAI,
         publishDirect,
@@ -3247,18 +3223,24 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             const blob = await res.blob();
             const file = new File([blob], `${p.id}.jpg`, { type: blob.type || 'image/jpeg' });
             const compressed = await ImagePipeline.compressFile(file, 1280, 0.88);
+            const cleanName = FBComposer.cleanPublicProductName(p.name);
+            const prodUrl = `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`;
+            compressed.productId = p.id;
+            compressed.productUrl = prodUrl;
+            compressed.caption = `🛍️ ${cleanName}\n📦 Pakiet: ${p.packSize || 1} szt. • Wysyłka 24h PL & UE\n🔗 Sprawdź cenę hurtową i zamów online:\n👉 ${prodUrl}`;
             FBComposer.addImages([compressed]);
           } catch (err) {
             Logger.push('WARN', 'StoreCatalog', 'Nie udało się załadować zdjęcia produktu: ' + err.message);
           }
         }
-        showToast(`Đã nạp SP #${selectedForFb.length} ("${p.name.slice(0, 32)}...") vào bài đăng!`, 'success');
+        showToast(`Đã nạp ảnh SP #${selectedForFb.length} kèm link check giá trong mô tả ảnh!`, 'success');
       };
 
       const removeFbProduct = (productId) => {
         const idx = selectedForFb.findIndex(x => x.id === productId);
         if (idx === -1) return;
         selectedForFb.splice(idx, 1);
+        FBComposer.removeImageByProductId(productId);
         syncFbSelectionUI();
         renderPicker(true);
         if (selectedForFb.length === 0) {

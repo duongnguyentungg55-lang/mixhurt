@@ -2828,8 +2828,29 @@ app.post("/api/admin/facebook/publish", async (c) => {
     );
   }
 
-  const images = Array.isArray(body.images)
-    ? body.images.filter((v): v is string => typeof v === "string" && v.startsWith("data:image/")).slice(0, 8)
+  interface PublishImageItem {
+    dataUrl: string;
+    caption: string;
+  }
+  const images: PublishImageItem[] = Array.isArray(body.images)
+    ? body.images
+        .map((v): PublishImageItem | null => {
+          if (typeof v === "string" && v.startsWith("data:image/")) {
+            return { dataUrl: v, caption: "" };
+          }
+          if (v && typeof v === "object") {
+            const obj = v as { dataUrl?: unknown; caption?: unknown };
+            if (typeof obj.dataUrl === "string" && obj.dataUrl.startsWith("data:image/")) {
+              return {
+                dataUrl: obj.dataUrl,
+                caption: typeof obj.caption === "string" ? obj.caption.trim().slice(0, 2000) : "",
+              };
+            }
+          }
+          return null;
+        })
+        .filter((x): x is PublishImageItem => x !== null)
+        .slice(0, 8)
     : [];
 
   if (images.length === 0) {
@@ -2850,7 +2871,7 @@ app.post("/api/admin/facebook/publish", async (c) => {
 
   const attachedMedia: Array<{ media_fbid: string }> = [];
   for (let i = 0; i < images.length; i++) {
-    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(images[i]);
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(images[i].dataUrl);
     if (!match) continue;
     const mime = match[1] === "image/jpg" ? "image/jpeg" : match[1];
     const bin = atob(match[2]);
@@ -2860,6 +2881,9 @@ app.post("/api/admin/facebook/publish", async (c) => {
     const formData = new FormData();
     formData.append("source", new Blob([bytes], { type: mime }), `product-${i + 1}.jpg`);
     formData.append("published", "false");
+    if (images[i].caption) {
+      formData.append("caption", images[i].caption);
+    }
     formData.append("access_token", pageToken);
 
     const upRes = await fetch(
