@@ -2805,16 +2805,43 @@ app.post("/api/admin/facebook/publish", async (c) => {
   }
 
   const saved = await getFbConfigRow(c.env.DB);
-  const pageId =
+  const requestedPageId =
     typeof body.pageId === "string" && body.pageId.trim()
       ? body.pageId.trim()
       : saved?.page_id || DEFAULT_FB_PAGE_ID;
-  const rawToken =
-    typeof body.token === "string" && body.token.trim()
-      ? body.token.trim()
-      : (saved?.page_token || "").trim();
+  const savedToken = (saved?.page_token || "").trim();
+  const bodyToken = typeof body.token === "string" ? body.token.trim() : "";
 
-  if (!rawToken) {
+  let pageId = requestedPageId;
+  let pageToken = savedToken;
+
+  // If no saved Page Token in D1 (or user passed a fresh token while none saved), resolve/exchange it to a real Page Access Token!
+  if (!pageToken && bodyToken) {
+    const resolved = await resolveAndVerifyFbToken(bodyToken, requestedPageId);
+    if (!resolved.ok) {
+      return c.json({ error: resolved.error || "Token Facebook không hợp lệ." }, 400);
+    }
+    pageToken = resolved.resolvedToken;
+    pageId = resolved.pageId;
+  } else if (pageToken) {
+    // Ensure saved token is genuinely a Page Token (if an older User Token was saved before, auto-exchange it now)
+    const resolved = await resolveAndVerifyFbToken(pageToken, pageId);
+    if (resolved.ok) {
+      pageToken = resolved.resolvedToken;
+      pageId = resolved.pageId;
+    } else if (bodyToken) {
+      const retry = await resolveAndVerifyFbToken(bodyToken, requestedPageId);
+      if (!retry.ok) {
+        return c.json({ error: retry.error || resolved.error || "Token Facebook không hợp lệ." }, 400);
+      }
+      pageToken = retry.resolvedToken;
+      pageId = retry.pageId;
+    } else {
+      return c.json({ error: resolved.error || "Token Facebook đã lưu không phải Page Access Token hợp lệ." }, 400);
+    }
+  }
+
+  if (!pageToken) {
     return c.json(
       { error: "Chưa cấu hình Facebook Page Access Token trong Quản trị hệ thống (Cấu hình API)." },
       400,
@@ -2829,7 +2856,7 @@ app.post("/api/admin/facebook/publish", async (c) => {
     const res = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, access_token: rawToken }),
+      body: JSON.stringify({ message, access_token: pageToken }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       id?: string;
@@ -2853,7 +2880,7 @@ app.post("/api/admin/facebook/publish", async (c) => {
     const formData = new FormData();
     formData.append("source", new Blob([bytes], { type: mime }), `product-${i + 1}.jpg`);
     formData.append("published", "false");
-    formData.append("access_token", rawToken);
+    formData.append("access_token", pageToken);
 
     const upRes = await fetch(
       `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/photos`,
@@ -2877,7 +2904,7 @@ app.post("/api/admin/facebook/publish", async (c) => {
       body: JSON.stringify({
         message,
         attached_media: attachedMedia,
-        access_token: rawToken,
+        access_token: pageToken,
       }),
     },
   );

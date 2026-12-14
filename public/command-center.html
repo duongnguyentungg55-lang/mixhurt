@@ -1270,61 +1270,35 @@ KRYTYCZNE ZASADY BIZNESOWE:
     })();
 
     /**
-     * 6. META GRAPH API SERVICE (Direct Multi-Photo & Text Publishing)
+     * 6. META GRAPH API SERVICE (Direct Multi-Photo & Text Publishing via System Admin API)
      */
     const MetaGraphService = (() => {
-      const API_VER = 'v21.0';
-
       async function publishPost(message, images = []) {
         const { fbPageId, fbToken } = Store.get().config;
-        if (!fbPageId || !fbToken) {
-          UI.openModal('apiModal');
-          throw new Error('Chưa cấu hình Facebook Page ID hoặc Page Access Token.');
-        }
-        if (!fbToken.startsWith('EAA')) {
+        const cleanToken = (fbToken || '').trim();
+        if (cleanToken && !cleanToken.startsWith('EAA')) {
           throw new Error('Token Facebook không hợp lệ! Page Access Token chuẩn phải bắt đầu bằng "EAA..." (không dùng App Secret).');
         }
 
-        if (images.length === 0) {
-          const res = await fetch(`https://graph.facebook.com/${API_VER}/${encodeURIComponent(fbPageId)}/feed`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message, access_token: fbToken })
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.error?.message || 'Lỗi Graph API khi đăng bài.');
-          return data;
-        }
-
-        const attachedMedia = [];
-        for (const img of images) {
-          const blob = ImagePipeline.dataUrlToBlob(img.dataUrl);
-          const formData = new FormData();
-          formData.append('source', blob, img.name || 'product.jpg');
-          formData.append('published', 'false');
-          formData.append('access_token', fbToken);
-
-          const upRes = await fetch(`https://graph.facebook.com/${API_VER}/${encodeURIComponent(fbPageId)}/photos`, {
-            method: 'POST',
-            body: formData
-          });
-          const upData = await upRes.json();
-          if (!upRes.ok) throw new Error(upData?.error?.message || 'Lỗi tải ảnh lên Graph API.');
-          attachedMedia.push({ media_fbid: upData.id });
-        }
-
-        const postRes = await fetch(`https://graph.facebook.com/${API_VER}/${encodeURIComponent(fbPageId)}/feed`, {
+        const res = await fetch('/api/admin/facebook/publish', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message,
-            attached_media: attachedMedia,
-            access_token: fbToken
+            images: (images || []).map(img => img?.dataUrl).filter(Boolean).slice(0, 8),
+            pageId: (fbPageId || '').trim() || undefined,
+            token: cleanToken || undefined
           })
         });
-        const postData = await postRes.json();
-        if (!postRes.ok) throw new Error(postData?.error?.message || 'Lỗi tạo bài đăng đa ảnh.');
-        return postData;
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 400 && /Chưa cấu hình Facebook/i.test(data?.error || '')) {
+            UI.openModal('apiModal');
+          }
+          throw new Error(data?.error || 'Lỗi Graph API khi đăng bài.');
+        }
+        return data;
       }
 
       return { publishPost };
@@ -2631,10 +2605,15 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
               return;
             }
             if (data?.pageId) {
-              Store.set(s => { s.config.fbPageId = data.pageId; });
+              Store.set(s => {
+                s.config.fbPageId = data.pageId;
+                s.config.fbToken = '';
+              });
               Store.saveNow();
               const pageEl = document.getElementById('cfgFbPageId');
               if (pageEl) pageEl.value = data.pageId;
+              const tokEl = document.getElementById('cfgFbToken');
+              if (tokEl) tokEl.value = '';
             }
             updateFbServerBadge(data);
             if (data?.exchangedFromUserToken) {
