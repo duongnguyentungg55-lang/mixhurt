@@ -2530,7 +2530,44 @@ async function resolveAndVerifyFbToken(
   const cleanToken = inputToken.trim();
   const targetPageId = preferredPageId.trim() || DEFAULT_FB_PAGE_ID;
 
-  // 1) Try /me/accounts first: if inputToken is a User Access Token with pages_show_list, extract ONLY the exact targetPageId!
+  // 0) If inputToken is a User Token, /me/permissions works and lets us catch missing posting permissions immediately
+  const userPermErr = await checkPagePostingPermissions(cleanToken);
+  if (userPermErr) {
+    return {
+      ok: false,
+      pageId: targetPageId,
+      pageName: "",
+      resolvedToken: "",
+      exchangedFromUserToken: false,
+      error: userPermErr,
+    };
+  }
+
+  // 1) Try direct /{targetPageId}?fields=id,name,category,access_token first (works even when /me/accounts is empty!)
+  try {
+    const directRes = await fetch(
+      `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(targetPageId)}?fields=id,name,category,access_token&access_token=${encodeURIComponent(cleanToken)}`,
+    );
+    const directData = (await directRes.json().catch(() => ({}))) as {
+      id?: string;
+      name?: string;
+      category?: string;
+      access_token?: string;
+    };
+    if (directRes.ok && directData.id === targetPageId && directData.category && directData.access_token) {
+      return {
+        ok: true,
+        pageId: directData.id,
+        pageName: directData.name || "Facebook Page",
+        resolvedToken: directData.access_token,
+        exchangedFromUserToken: directData.access_token !== cleanToken,
+      };
+    }
+  } catch {
+    // Continue to /me/accounts check
+  }
+
+  // 2) Try /me/accounts: if inputToken is a User Access Token with pages_show_list, extract ONLY the exact targetPageId!
   try {
     const accRes = await fetch(
       `https://graph.facebook.com/${FB_GRAPH_VER}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(cleanToken)}`,
@@ -2541,17 +2578,6 @@ async function resolveAndVerifyFbToken(
     if (accRes.ok && Array.isArray(accData.data) && accData.data.length > 0) {
       const matched = accData.data.find((p) => p.id === targetPageId && p.access_token);
       if (matched?.access_token) {
-        const permErr = await checkPagePostingPermissions(matched.access_token);
-        if (permErr) {
-          return {
-            ok: false,
-            pageId: matched.id || targetPageId,
-            pageName: matched.name || "Facebook Page",
-            resolvedToken: matched.access_token,
-            exchangedFromUserToken: true,
-            error: permErr,
-          };
-        }
         return {
           ok: true,
           pageId: matched.id || targetPageId,
@@ -2576,35 +2602,35 @@ async function resolveAndVerifyFbToken(
     // Continue to /me check
   }
 
-  // 2) Check /me?fields=id,name — for a real Page Access Token, /me MUST equal targetPageId.
+  // 3) Check /me?fields=id,name,category — for a real Page Access Token, /me MUST equal targetPageId AND have a Page category (rejects personal User Profile IDs!).
   try {
     const meRes = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name&access_token=${encodeURIComponent(cleanToken)}`,
+      `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name,category&access_token=${encodeURIComponent(cleanToken)}`,
     );
     const meData = (await meRes.json().catch(() => ({}))) as {
       id?: string;
       name?: string;
+      category?: string;
       error?: { message?: string; code?: number };
     };
     if (meRes.ok && meData.id) {
-      if (meData.id === targetPageId) {
-        const permErr = await checkPagePostingPermissions(cleanToken);
-        if (permErr) {
-          return {
-            ok: false,
-            pageId: meData.id,
-            pageName: meData.name || "Facebook Page",
-            resolvedToken: cleanToken,
-            exchangedFromUserToken: false,
-            error: permErr,
-          };
-        }
+      if (meData.id === targetPageId && meData.category) {
         return {
           ok: true,
           pageId: meData.id,
           pageName: meData.name || "Facebook Page",
           resolvedToken: cleanToken,
           exchangedFromUserToken: false,
+        };
+      }
+      if (!meData.category) {
+        return {
+          ok: false,
+          pageId: targetPageId,
+          pageName: "",
+          resolvedToken: "",
+          exchangedFromUserToken: false,
+          error: `ID "${meData.id}" (${meData.name || "User"}) là TÀI KHOẢN CÁ NHÂN, KHÔNG phải Fanpage! Hãy nhập đúng Facebook Page ID (ví dụ: ${DEFAULT_FB_PAGE_ID} cho fb.com/mixhurtwolka) và dùng Page Access Token của Fanpage đó.`,
         };
       }
       return {
@@ -2678,14 +2704,15 @@ app.put("/api/admin/facebook/config", async (c) => {
   let finalPageName = existing?.page_name || "";
   let exchanged = false;
 
-  if (rawToken) {
-    if (!rawToken.startsWith("EAA")) {
+  const tokenToVerify = rawToken || (rawPageId !== existing?.page_id ? (existing?.page_token || "").trim() : "");
+  if (tokenToVerify) {
+    if (!tokenToVerify.startsWith("EAA")) {
       return c.json(
         { error: "Facebook Token không đúng định dạng (phải bắt đầu bằng EAA..., không dùng App Secret)." },
         400,
       );
     }
-    const check = await resolveAndVerifyFbToken(rawToken, rawPageId);
+    const check = await resolveAndVerifyFbToken(tokenToVerify, rawPageId);
     if (!check.ok) {
       return c.json({ error: check.error || "Không xác thực được Facebook Token." }, 400);
     }
@@ -3018,7 +3045,7 @@ app.post("/api/admin/facebook/publish", async (c) => {
 
 // Serve Enterprise B2B AI Command Center at /command-center (with tailored CSP + noindex; admin session gate inside UI + API)
 const COMMAND_CENTER_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://graph.facebook.com https://en.wikipedia.org https://commons.wikimedia.org; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://graph.facebook.com https://en.wikipedia.org https://commons.wikimedia.org https://cloudflareinsights.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 async function serveCommandCenter(c: AppContext) {
   const assetRes = await c.env.ASSETS.fetch(new Request("https://local.assets/command-center.html"));
