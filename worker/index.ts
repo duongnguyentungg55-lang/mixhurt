@@ -557,7 +557,7 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
   return null;
 }
 
-const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.internal/cache/bootstrap-v3";
+const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v3";
 const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
 const IMAGE_SEARCH_RATE_LIMIT = 12;
 const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
@@ -888,7 +888,7 @@ app.get("/api/media/:id", async (c) => {
     return c.json({ error: "Nieprawidłowy identyfikator pliku." }, 400);
   }
 
-  const cacheKey = new Request(`https://mixhurtwolka.internal/cache/media/${id}`);
+  const cacheKey = new Request(`https://mixhurtwolka.shop/__cache/media/${id}`);
   const edgeCache =
     typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
 

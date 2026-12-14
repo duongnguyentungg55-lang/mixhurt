@@ -265,13 +265,13 @@
     </section>
 
     <!-- 4. CATALOG SECTION -->
-    <main id="katalog" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
+    <main id="katalog" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 scroll-mt-20 sm:scroll-mt-24">
 
         <div class="sticky top-16 sm:top-20 z-30 bg-surface/95 backdrop-blur-md py-3 -mx-4 px-4 sm:mx-0 sm:px-0 border-b border-line mb-6">
             <div class="flex flex-wrap items-center gap-2.5">
                 <div class="relative flex-1 min-w-[180px] sm:flex-none sm:w-64">
                     <label for="categorySelect" class="sr-only">Kategoria</label>
-                    <select id="categorySelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer">
+                    <select id="categorySelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
                         <option value="Wszystkie">Wszystkie kategorie</option>
                     </select>
                     <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -281,7 +281,7 @@
 
                 <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-80">
                     <label for="productGroupSelect" class="sr-only">Grupa / Rodzaj produktu</label>
-                    <select id="productGroupSelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer">
+                    <select id="productGroupSelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
                         <option value="Wszystkie">Wszystkie rodzaje produktów</option>
                     </select>
                     <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -645,7 +645,7 @@
     </div>
 
     <!-- ADMIN LOGIN MODAL -->
-    <div id="adminLoginModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+    <div id="adminLoginModal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
         <div class="bg-white rounded-3xl max-w-md w-full p-7 shadow-2xl relative border border-line">
             <button type="button" data-action="close-admin-login" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-surface hover:bg-slate-200 text-navy-900 flex items-center justify-center cursor-pointer">✕</button>
 
@@ -675,7 +675,7 @@
     </div>
 
     <!-- ADMIN PANEL DASHBOARD MODAL -->
-    <div id="adminPanelModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+    <div id="adminPanelModal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
         <div class="bg-white rounded-3xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-line">
             <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between shrink-0">
                 <div class="flex items-center gap-3">
