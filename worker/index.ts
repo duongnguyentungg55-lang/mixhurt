@@ -2473,8 +2473,14 @@ function maskFbToken(token: string): string {
 function formatFbGraphError(errObj: { message?: string; code?: number } | undefined, status: number): string {
   const msg = errObj?.message || `HTTP ${status}`;
   const code = errObj?.code;
+  if (/Unpublished posts must be posted to a page as the page itself/i.test(msg)) {
+    return `${msg} — Token hiện tại là User Token (tài khoản cá nhân), KHÔNG phải Page Access Token của Fanpage! Trong Graph API Explorer, tại mục "User or Page" hãy bấm "Get Page Access Token" → chọn đúng Fanpage "Hurtownia MixHurt Wólka" rồi copy lại token EAA... mới.`;
+  }
+  if (/publish_actions is deprecated/i.test(msg)) {
+    return `${msg} — Token hiện tại là User Token nên Facebook chặn đăng bài. Hãy chọn "Get Page Access Token" cho đúng Fanpage trong Graph API Explorer rồi lưu lại.`;
+  }
   if (code === 283 || /pages_manage_metadata/i.test(msg)) {
-    return `${msg} — Lưu ý: Token bạn nhập đang là User Token hoặc thiếu quyền Page. Trong Graph API Explorer hãy chọn đúng Page ở mục "User or Page" (lấy Page Access Token bắt đầu bằng EAA...) và bật đủ quyền: pages_show_list, pages_read_engagement, pages_manage_posts, pages_manage_metadata.`;
+    return `${msg} — Lưu ý: Token bạn nhập đang là User Token hoặc thiếu quyền Page. Trong Graph API Explorer hãy chọn đúng Page ở mục "User or Page" (Get Page Access Token) và bật đủ quyền: pages_show_list, pages_read_engagement, pages_manage_posts, pages_manage_metadata.`;
   }
   if (code === 200 || /pages_manage_posts/i.test(msg)) {
     return `${msg} — Token thiếu quyền đăng bài (pages_manage_posts). Hãy cấp quyền pages_manage_posts + pages_read_engagement cho Page Access Token.`;
@@ -2499,7 +2505,7 @@ async function resolveAndVerifyFbToken(
   const cleanToken = inputToken.trim();
   const targetPageId = preferredPageId.trim() || DEFAULT_FB_PAGE_ID;
 
-  // 1) Try /me/accounts first: if inputToken is a User Access Token, this returns managed Pages + Page Access Tokens!
+  // 1) Try /me/accounts first: if inputToken is a User Access Token with pages_show_list, extract the Page Access Token!
   try {
     const accRes = await fetch(
       `https://graph.facebook.com/${FB_GRAPH_VER}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(cleanToken)}`,
@@ -2525,7 +2531,7 @@ async function resolveAndVerifyFbToken(
     // Continue to /me check
   }
 
-  // 2) Try /me?fields=id,name directly (works for Page Access Tokens without needing pages_manage_metadata on /{pageId})
+  // 2) Check /me?fields=id,name — for a real Page Access Token, /me IS the Page itself (meData.id === targetPageId).
   try {
     const meRes = await fetch(
       `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name&access_token=${encodeURIComponent(cleanToken)}`,
@@ -2536,7 +2542,6 @@ async function resolveAndVerifyFbToken(
       error?: { message?: string; code?: number };
     };
     if (meRes.ok && meData.id) {
-      // Check if /me is already the target Page or a User profile without Page permission
       if (meData.id === targetPageId) {
         return {
           ok: true,
@@ -2546,20 +2551,20 @@ async function resolveAndVerifyFbToken(
           exchangedFromUserToken: false,
         };
       }
-      // Verify access to targetPageId specifically
-      const pageRes = await fetch(
-        `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(targetPageId)}?fields=id,name&access_token=${encodeURIComponent(cleanToken)}`,
+      // Check if it's a Page token for a different managed Page (e.g. user entered wrong Page ID, or it's a User Token!)
+      const isPageCheck = await fetch(
+        `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name,category&access_token=${encodeURIComponent(cleanToken)}`,
       );
-      const pageData = (await pageRes.json().catch(() => ({}))) as {
+      const isPageData = (await isPageCheck.json().catch(() => ({}))) as {
         id?: string;
         name?: string;
-        error?: { message?: string; code?: number };
+        category?: string;
       };
-      if (pageRes.ok && pageData.id) {
+      if (isPageCheck.ok && isPageData.category && isPageData.id) {
         return {
           ok: true,
-          pageId: pageData.id,
-          pageName: pageData.name || "Facebook Page",
+          pageId: isPageData.id,
+          pageName: isPageData.name || "Facebook Page",
           resolvedToken: cleanToken,
           exchangedFromUserToken: false,
         };
@@ -2570,7 +2575,7 @@ async function resolveAndVerifyFbToken(
         pageName: "",
         resolvedToken: cleanToken,
         exchangedFromUserToken: false,
-        error: formatFbGraphError(pageData.error, pageRes.status),
+        error: `Token bạn nhập là User Token của tài khoản "${meData.name || meData.id}", KHÔNG phải Page Access Token của Page ${targetPageId} (và không có quyền pages_show_list để tự đổi). Trong Graph API Explorer, tại mục "User or Page" hãy chọn "Get Page Access Token" → chọn đúng Fanpage "Hurtownia MixHurt Wólka"!`,
       };
     }
     return {
