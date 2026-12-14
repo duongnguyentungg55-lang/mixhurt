@@ -10,14 +10,16 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-/pimg/manifest.json
-  Cache-Control: public, max-age=300
-
-/pimg/extra-products.json
-  Cache-Control: public, max-age=300
-
 /pimg/*
   Cache-Control: public, max-age=31536000, immutable
+
+/pimg/manifest.json
+  ! Cache-Control
+  Cache-Control: public, max-age=300, must-revalidate
+
+/pimg/extra-products.json
+  ! Cache-Control
+  Cache-Control: public, max-age=300, must-revalidate
 
 /favicon.svg
   Cache-Control: public, max-age=86400
