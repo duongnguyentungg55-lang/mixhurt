@@ -888,14 +888,20 @@
           </div>
         </div>
 
-        <div class="pt-2 border-t border-mhw-border">
-          <label class="block font-semibold text-white mb-1">Facebook Page ID (Hurtownia MixHurt Wólka):</label>
+        <div class="pt-2 border-t border-mhw-border space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="block font-semibold text-white">Facebook Page ID (Hurtownia MixHurt Wólka):</label>
+            <span id="fbServerConfigBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-mhw-elevated border border-mhw-border text-mhw-muted">Chưa lưu trên máy chủ</span>
+          </div>
           <input id="cfgFbPageId" type="text" placeholder="1487853314410075" class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime" />
         </div>
 
         <div>
           <label class="block font-semibold text-white mb-1">Facebook Page Access Token (Bắt đầu bằng EAA...):</label>
-          <textarea id="cfgFbToken" rows="3" placeholder="EAA..." class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime"></textarea>
+          <textarea id="cfgFbToken" rows="3" placeholder="Dán Page Access Token hoặc User Token (EAA...) — hệ thống tự đổi sang Page Token và lưu bảo mật trên máy chủ..." class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime"></textarea>
+          <p class="text-[10px] text-sky-400/90 mt-1">
+            💡 Để tránh lỗi <strong>#283 (pages_manage_metadata)</strong>: trong Graph API Explorer hãy bật quyền <code class="text-white">pages_show_list</code>, <code class="text-white">pages_read_engagement</code>, <code class="text-white">pages_manage_posts</code>, <code class="text-white">pages_manage_metadata</code> và chọn đúng Page ở mục <em>User or Page</em>. Nếu bạn dán User Token có <code class="text-white">pages_show_list</code>, máy chủ sẽ tự động quy đổi sang Page Token khi bấm Lưu!
+          </p>
           <p id="tokenWarningText" class="text-[11px] text-amber-400 mt-1 hidden">
             ⚠️ Cảnh báo: Mã của bạn không bắt đầu bằng "EAA...". Hãy kiểm tra lại để tránh nhập nhầm App Secret!
           </p>
@@ -2561,18 +2567,91 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         AutoPilot.renderCloudScript();
       };
 
-      const save = () => {
+      let serverFbSaved = false;
+
+      const updateFbServerBadge = (info) => {
+        const badge = document.getElementById('fbServerConfigBadge');
+        if (!badge) return;
+        if (info?.hasToken) {
+          serverFbSaved = true;
+          badge.textContent = `✓ Đã lưu máy chủ (${info.pageName || info.pageId} • ${info.maskedToken})`;
+          badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300';
+        } else {
+          serverFbSaved = false;
+          badge.textContent = 'Chưa lưu token trên máy chủ';
+          badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-mhw-elevated border border-mhw-border text-mhw-muted';
+        }
+      };
+
+      const loadServerFbConfig = async () => {
+        try {
+          const res = await fetch('/api/admin/facebook/config', { credentials: 'same-origin' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data?.pageId) {
+            Store.set(s => { s.config.fbPageId = data.pageId; });
+            const pageEl = document.getElementById('cfgFbPageId');
+            if (pageEl) pageEl.value = data.pageId;
+          }
+          updateFbServerBadge(data);
+        } catch {}
+      };
+
+      const save = async () => {
+        const geminiKey = document.getElementById('cfgGeminiKey').value.trim();
+        const geminiModel = document.getElementById('cfgGeminiModel').value;
+        const fbPageId = document.getElementById('cfgFbPageId').value.trim();
+        const fbToken = document.getElementById('cfgFbToken').value.trim();
+
         Store.set(s => {
-          s.config.geminiKey = document.getElementById('cfgGeminiKey').value.trim();
-          s.config.geminiModel = document.getElementById('cfgGeminiModel').value;
-          s.config.fbPageId = document.getElementById('cfgFbPageId').value.trim();
-          s.config.fbToken = document.getElementById('cfgFbToken').value.trim();
+          s.config.geminiKey = geminiKey;
+          s.config.geminiModel = geminiModel;
+          s.config.fbPageId = fbPageId;
+          s.config.fbToken = fbToken;
         });
         Store.saveNow();
         syncUI();
+
+        if (fbToken || fbPageId) {
+          try {
+            const res = await fetch('/api/admin/facebook/config', {
+              method: 'PUT',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ pageId: fbPageId, token: fbToken })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              const resBox = document.getElementById('apiTestResult');
+              if (resBox) {
+                resBox.classList.remove('hidden');
+                resBox.innerHTML = `<div class="text-rose-400">❌ Lưu Facebook API thất bại: ${escapeHtml(data?.error || res.status)}</div>`;
+              }
+              showToast(data?.error || 'Token Facebook chưa đủ quyền hoặc không hợp lệ!', 'error');
+              return;
+            }
+            if (data?.pageId) {
+              Store.set(s => { s.config.fbPageId = data.pageId; });
+              Store.saveNow();
+              const pageEl = document.getElementById('cfgFbPageId');
+              if (pageEl) pageEl.value = data.pageId;
+            }
+            updateFbServerBadge(data);
+            if (data?.exchangedFromUserToken) {
+              showToast(`Đã tự đổi User Token sang Page Token (${data.pageName}) và lưu trên máy chủ!`, 'success');
+            } else {
+              showToast('Đã lưu cấu hình API lên Quản trị hệ thống!', 'success');
+            }
+          } catch (err) {
+            showToast('Lỗi lưu cấu hình lên máy chủ: ' + err.message, 'error');
+            return;
+          }
+        } else {
+          showToast('Đã lưu cấu hình API thành công!', 'success');
+        }
+
         UI.closeModal('apiModal');
         Logger.push('INFO', 'Config', 'Zaktualizowano klucze API i model AI.');
-        showToast('Đã lưu cấu hình API thành công!', 'success');
       };
 
       const testConnections = async () => {
@@ -2640,24 +2719,29 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         }
 
         let fbStatus = '⚠️ Chưa nhập Facebook Token';
-        if (token) {
-          if (!token.startsWith('EAA')) {
-            fbStatus = '❌ Facebook Token sai định dạng (phải bắt đầu bằng EAA..., không dùng App Secret).';
-          } else {
-            try {
-              const r = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(pageId || 'me')}?fields=name,id&access_token=${encodeURIComponent(token)}`);
-              const d = await r.json();
-              fbStatus = r.ok ? `✅ Facebook Page: ${d.name} (ID: ${d.id})` : `❌ Facebook Lỗi: ${d?.error?.message || r.status}`;
-            } catch (e) {
-              fbStatus = `❌ Facebook Lỗi mạng: ${e.message}`;
-            }
+        if (token && !token.startsWith('EAA')) {
+          fbStatus = '❌ Facebook Token sai định dạng (phải bắt đầu bằng EAA..., không dùng App Secret).';
+        } else if (token || serverFbSaved) {
+          try {
+            const r = await fetch('/api/admin/facebook/test', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ pageId, token })
+            });
+            const d = await r.json().catch(() => ({}));
+            fbStatus = r.ok && d.ok
+              ? `✅ Facebook Page: ${d.pageName} (ID: ${d.pageId})${d.exchangedFromUserToken ? ' • Tự đổi Page Token OK' : ''}`
+              : `❌ Facebook Lỗi: ${d?.error || r.status}`;
+          } catch (e) {
+            fbStatus = `❌ Facebook Lỗi mạng: ${e.message}`;
           }
         }
 
         resBox.innerHTML = `<div class="space-y-1 text-white"><div>${escapeHtml(geminiStatus)}</div><div>${escapeHtml(fbStatus)}</div></div>`;
       };
 
-      return { syncUI, save, testConnections };
+      return { syncUI, save, testConnections, loadServerFbConfig };
     })();
 
     /**
@@ -2737,6 +2821,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
       const unlock = () => {
         document.getElementById('adminAuthGate')?.classList.add('hidden');
         StoreCatalog.load(false);
+        ConfigManager.loadServerFbConfig();
       };
 
       const lock = () => {

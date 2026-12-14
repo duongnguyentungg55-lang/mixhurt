@@ -199,4 +199,29 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
     });
     expect(unauth.status).toBe(401);
   });
+
+  it("enforces admin auth and CSRF protection on /api/admin/facebook/* endpoints", async () => {
+    const getCfg = await SELF.fetch("https://mixhurtwolka.shop/api/admin/facebook/config");
+    expect(getCfg.status).toBe(401);
+
+    const crossOriginPut = await SELF.fetch("https://mixhurtwolka.shop/api/admin/facebook/config", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example",
+      },
+      body: JSON.stringify({ pageId: "1487853314410075", token: "EAAtest" }),
+    });
+    expect(crossOriginPut.status).toBe(403);
+
+    const unauthPub = await SELF.fetch("https://mixhurtwolka.shop/api/admin/facebook/publish", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://mixhurtwolka.shop",
+      },
+      body: JSON.stringify({ message: "Test post" }),
+    });
+    expect(unauthPub.status).toBe(401);
+  });
 });

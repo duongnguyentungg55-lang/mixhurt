@@ -2426,6 +2426,408 @@ app.post("/api/admin/gemini", async (c) => {
   });
 });
 
+// System Admin Facebook Page Posting API (stored in D1 admin_fb_config, auto-exchanges User Token -> Page Token)
+const FB_GRAPH_VER = "v21.0";
+const DEFAULT_FB_PAGE_ID = "1487853314410075";
+
+interface FbConfigRow {
+  id: number;
+  page_id: string;
+  page_name: string;
+  page_token: string;
+  updated_at: number;
+}
+
+async function ensureFbConfigTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS admin_fb_config (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        page_id TEXT NOT NULL DEFAULT '${DEFAULT_FB_PAGE_ID}',
+        page_name TEXT NOT NULL DEFAULT '',
+        page_token TEXT NOT NULL DEFAULT '',
+        updated_at INTEGER NOT NULL
+      )`,
+    )
+    .run();
+}
+
+async function getFbConfigRow(db: D1Database): Promise<FbConfigRow | null> {
+  try {
+    await ensureFbConfigTable(db);
+    return await db
+      .prepare("SELECT id, page_id, page_name, page_token, updated_at FROM admin_fb_config WHERE id = 1")
+      .first<FbConfigRow>();
+  } catch {
+    return null;
+  }
+}
+
+function maskFbToken(token: string): string {
+  const t = token.trim();
+  if (!t) return "";
+  if (t.length <= 14) return `${t.slice(0, 4)}••••`;
+  return `${t.slice(0, 8)}••••••${t.slice(-6)}`;
+}
+
+function formatFbGraphError(errObj: { message?: string; code?: number } | undefined, status: number): string {
+  const msg = errObj?.message || `HTTP ${status}`;
+  const code = errObj?.code;
+  if (code === 283 || /pages_manage_metadata/i.test(msg)) {
+    return `${msg} — Lưu ý: Token bạn nhập đang là User Token hoặc thiếu quyền Page. Trong Graph API Explorer hãy chọn đúng Page ở mục "User or Page" (lấy Page Access Token bắt đầu bằng EAA...) và bật đủ quyền: pages_show_list, pages_read_engagement, pages_manage_posts, pages_manage_metadata.`;
+  }
+  if (code === 200 || /pages_manage_posts/i.test(msg)) {
+    return `${msg} — Token thiếu quyền đăng bài (pages_manage_posts). Hãy cấp quyền pages_manage_posts + pages_read_engagement cho Page Access Token.`;
+  }
+  if (code === 190) {
+    return `${msg} — Token đã hết hạn hoặc không hợp lệ. Vui lòng tạo lại Page Access Token mới.`;
+  }
+  return msg;
+}
+
+async function resolveAndVerifyFbToken(
+  inputToken: string,
+  preferredPageId: string,
+): Promise<{
+  ok: boolean;
+  pageId: string;
+  pageName: string;
+  resolvedToken: string;
+  exchangedFromUserToken: boolean;
+  error?: string;
+}> {
+  const cleanToken = inputToken.trim();
+  const targetPageId = preferredPageId.trim() || DEFAULT_FB_PAGE_ID;
+
+  // 1) Try /me/accounts first: if inputToken is a User Access Token, this returns managed Pages + Page Access Tokens!
+  try {
+    const accRes = await fetch(
+      `https://graph.facebook.com/${FB_GRAPH_VER}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(cleanToken)}`,
+    );
+    const accData = (await accRes.json().catch(() => ({}))) as {
+      data?: Array<{ id?: string; name?: string; access_token?: string }>;
+    };
+    if (accRes.ok && Array.isArray(accData.data) && accData.data.length > 0) {
+      const matched =
+        accData.data.find((p) => p.id === targetPageId && p.access_token) ||
+        accData.data.find((p) => p.access_token);
+      if (matched?.access_token) {
+        return {
+          ok: true,
+          pageId: matched.id || targetPageId,
+          pageName: matched.name || "Facebook Page",
+          resolvedToken: matched.access_token,
+          exchangedFromUserToken: true,
+        };
+      }
+    }
+  } catch {
+    // Continue to /me check
+  }
+
+  // 2) Try /me?fields=id,name directly (works for Page Access Tokens without needing pages_manage_metadata on /{pageId})
+  try {
+    const meRes = await fetch(
+      `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name&access_token=${encodeURIComponent(cleanToken)}`,
+    );
+    const meData = (await meRes.json().catch(() => ({}))) as {
+      id?: string;
+      name?: string;
+      error?: { message?: string; code?: number };
+    };
+    if (meRes.ok && meData.id) {
+      // Check if /me is already the target Page or a User profile without Page permission
+      if (meData.id === targetPageId) {
+        return {
+          ok: true,
+          pageId: meData.id,
+          pageName: meData.name || "Facebook Page",
+          resolvedToken: cleanToken,
+          exchangedFromUserToken: false,
+        };
+      }
+      // Verify access to targetPageId specifically
+      const pageRes = await fetch(
+        `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(targetPageId)}?fields=id,name&access_token=${encodeURIComponent(cleanToken)}`,
+      );
+      const pageData = (await pageRes.json().catch(() => ({}))) as {
+        id?: string;
+        name?: string;
+        error?: { message?: string; code?: number };
+      };
+      if (pageRes.ok && pageData.id) {
+        return {
+          ok: true,
+          pageId: pageData.id,
+          pageName: pageData.name || "Facebook Page",
+          resolvedToken: cleanToken,
+          exchangedFromUserToken: false,
+        };
+      }
+      return {
+        ok: false,
+        pageId: targetPageId,
+        pageName: "",
+        resolvedToken: cleanToken,
+        exchangedFromUserToken: false,
+        error: formatFbGraphError(pageData.error, pageRes.status),
+      };
+    }
+    return {
+      ok: false,
+      pageId: targetPageId,
+      pageName: "",
+      resolvedToken: cleanToken,
+      exchangedFromUserToken: false,
+      error: formatFbGraphError(meData.error, meRes.status),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      pageId: targetPageId,
+      pageName: "",
+      resolvedToken: cleanToken,
+      exchangedFromUserToken: false,
+      error: err instanceof Error ? err.message : "Lỗi kết nối Graph API.",
+    };
+  }
+}
+
+app.get("/api/admin/facebook/config", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const row = await getFbConfigRow(c.env.DB);
+  const token = (row?.page_token || "").trim();
+  return c.json({
+    pageId: row?.page_id || DEFAULT_FB_PAGE_ID,
+    pageName: row?.page_name || "",
+    hasToken: Boolean(token),
+    maskedToken: maskFbToken(token),
+    updatedAt: row?.updated_at || 0,
+  });
+});
+
+app.put("/api/admin/facebook/config", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { pageId?: unknown; token?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const existing = await getFbConfigRow(c.env.DB);
+  const rawPageId =
+    typeof body.pageId === "string" && body.pageId.trim()
+      ? body.pageId.trim().slice(0, 64)
+      : existing?.page_id || DEFAULT_FB_PAGE_ID;
+  const rawToken = typeof body.token === "string" ? body.token.trim() : "";
+
+  if (!/^\d{5,32}$/.test(rawPageId)) {
+    return c.json({ error: "Facebook Page ID không hợp lệ (chỉ gồm chữ số)." }, 400);
+  }
+
+  let finalToken = existing?.page_token || "";
+  let finalPageId = rawPageId;
+  let finalPageName = existing?.page_name || "";
+  let exchanged = false;
+
+  if (rawToken) {
+    if (!rawToken.startsWith("EAA")) {
+      return c.json(
+        { error: "Facebook Token không đúng định dạng (phải bắt đầu bằng EAA..., không dùng App Secret)." },
+        400,
+      );
+    }
+    const check = await resolveAndVerifyFbToken(rawToken, rawPageId);
+    if (!check.ok) {
+      return c.json({ error: check.error || "Không xác thực được Facebook Token." }, 400);
+    }
+    finalToken = check.resolvedToken;
+    finalPageId = check.pageId;
+    finalPageName = check.pageName;
+    exchanged = check.exchangedFromUserToken;
+  }
+
+  const now = Date.now();
+  await ensureFbConfigTable(c.env.DB);
+  await c.env.DB.prepare(
+    `INSERT INTO admin_fb_config (id, page_id, page_name, page_token, updated_at)
+     VALUES (1, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       page_id = excluded.page_id,
+       page_name = excluded.page_name,
+       page_token = excluded.page_token,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(finalPageId, finalPageName, finalToken, now)
+    .run();
+
+  return c.json({
+    ok: true,
+    pageId: finalPageId,
+    pageName: finalPageName,
+    hasToken: Boolean(finalToken),
+    maskedToken: maskFbToken(finalToken),
+    exchangedFromUserToken: exchanged,
+    updatedAt: now,
+  });
+});
+
+app.post("/api/admin/facebook/test", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { pageId?: unknown; token?: unknown } = {};
+  try {
+    body = (await c.req.json()) as { pageId?: unknown; token?: unknown };
+  } catch {
+    body = {};
+  }
+
+  const saved = await getFbConfigRow(c.env.DB);
+  const pageId =
+    typeof body.pageId === "string" && body.pageId.trim()
+      ? body.pageId.trim()
+      : saved?.page_id || DEFAULT_FB_PAGE_ID;
+  const token =
+    typeof body.token === "string" && body.token.trim()
+      ? body.token.trim()
+      : (saved?.page_token || "").trim();
+
+  if (!token) {
+    return c.json({ ok: false, error: "Chưa có Facebook Token trong Quản trị hệ thống." }, 400);
+  }
+  if (!token.startsWith("EAA")) {
+    return c.json(
+      { ok: false, error: "Token sai định dạng (phải bắt đầu bằng EAA..., không dùng App Secret)." },
+      400,
+    );
+  }
+
+  const check = await resolveAndVerifyFbToken(token, pageId);
+  if (!check.ok) {
+    return c.json({ ok: false, error: check.error }, 400);
+  }
+  return c.json({
+    ok: true,
+    pageId: check.pageId,
+    pageName: check.pageName,
+    exchangedFromUserToken: check.exchangedFromUserToken,
+  });
+});
+
+app.post("/api/admin/facebook/publish", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: {
+    message?: unknown;
+    images?: unknown;
+    pageId?: unknown;
+    token?: unknown;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!message) {
+    return c.json({ error: "Nội dung bài đăng không được để trống." }, 400);
+  }
+
+  const saved = await getFbConfigRow(c.env.DB);
+  const pageId =
+    typeof body.pageId === "string" && body.pageId.trim()
+      ? body.pageId.trim()
+      : saved?.page_id || DEFAULT_FB_PAGE_ID;
+  const rawToken =
+    typeof body.token === "string" && body.token.trim()
+      ? body.token.trim()
+      : (saved?.page_token || "").trim();
+
+  if (!rawToken) {
+    return c.json(
+      { error: "Chưa cấu hình Facebook Page Access Token trong Quản trị hệ thống (Cấu hình API)." },
+      400,
+    );
+  }
+
+  const images = Array.isArray(body.images)
+    ? body.images.filter((v): v is string => typeof v === "string" && v.startsWith("data:image/")).slice(0, 8)
+    : [];
+
+  if (images.length === 0) {
+    const res = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, access_token: rawToken }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string; code?: number };
+    };
+    if (!res.ok) {
+      return c.json({ error: formatFbGraphError(data.error, res.status) }, 400);
+    }
+    return c.json({ id: data.id, pageId });
+  }
+
+  const attachedMedia: Array<{ media_fbid: string }> = [];
+  for (let i = 0; i < images.length; i++) {
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(images[i]);
+    if (!match) continue;
+    const mime = match[1] === "image/jpg" ? "image/jpeg" : match[1];
+    const bin = atob(match[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+
+    const formData = new FormData();
+    formData.append("source", new Blob([bytes], { type: mime }), `product-${i + 1}.jpg`);
+    formData.append("published", "false");
+    formData.append("access_token", rawToken);
+
+    const upRes = await fetch(
+      `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/photos`,
+      { method: "POST", body: formData },
+    );
+    const upData = (await upRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string; code?: number };
+    };
+    if (!upRes.ok || !upData.id) {
+      return c.json({ error: formatFbGraphError(upData.error, upRes.status) }, 400);
+    }
+    attachedMedia.push({ media_fbid: upData.id });
+  }
+
+  const postRes = await fetch(
+    `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message,
+        attached_media: attachedMedia,
+        access_token: rawToken,
+      }),
+    },
+  );
+  const postData = (await postRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string; code?: number };
+  };
+  if (!postRes.ok) {
+    return c.json({ error: formatFbGraphError(postData.error, postRes.status) }, 400);
+  }
+  return c.json({ id: postData.id, pageId, mediaCount: attachedMedia.length });
+});
+
 // Serve Enterprise B2B AI Command Center at /command-center (with tailored CSP + noindex; admin session gate inside UI + API)
 const COMMAND_CENTER_CSP =
   "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://graph.facebook.com https://en.wikipedia.org https://commons.wikimedia.org; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
