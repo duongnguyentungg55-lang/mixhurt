@@ -2555,6 +2555,22 @@ async function resolveAndVerifyFbToken(
       access_token?: string;
     };
     if (directRes.ok && directData.id === targetPageId && directData.category && directData.access_token) {
+      // Verify posting permissions on the RESOLVED Page token (not just the input token):
+      // a User token can pass step 0 yet exchange to a Page token lacking posting rights.
+      // Skip the extra API call when the resolved token is identical to the already-checked input.
+      if (directData.access_token !== cleanToken) {
+        const resolvedPermErr = await checkPagePostingPermissions(directData.access_token);
+        if (resolvedPermErr) {
+          return {
+            ok: false,
+            pageId: directData.id,
+            pageName: directData.name || "Facebook Page",
+            resolvedToken: "",
+            exchangedFromUserToken: true,
+            error: resolvedPermErr,
+          };
+        }
+      }
       return {
         ok: true,
         pageId: directData.id,
@@ -2578,6 +2594,18 @@ async function resolveAndVerifyFbToken(
     if (accRes.ok && Array.isArray(accData.data) && accData.data.length > 0) {
       const matched = accData.data.find((p) => p.id === targetPageId && p.access_token);
       if (matched?.access_token) {
+        // The exchanged Page token may lack posting rights even when the input User token passed step 0.
+        const resolvedPermErr = await checkPagePostingPermissions(matched.access_token);
+        if (resolvedPermErr) {
+          return {
+            ok: false,
+            pageId: matched.id || targetPageId,
+            pageName: matched.name || "Facebook Page",
+            resolvedToken: "",
+            exchangedFromUserToken: true,
+            error: resolvedPermErr,
+          };
+        }
         return {
           ok: true,
           pageId: matched.id || targetPageId,
