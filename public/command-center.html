@@ -407,13 +407,13 @@
             </div>
             <div id="fbSelectedProductsBar" class="hidden pt-2 border-t border-mhw-border/70 space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span id="fbSelectedCountLabel" class="font-semibold text-emerald-400">Đã chọn 0/8 sản phẩm cho bài đăng</span>
+                <span id="fbSelectedCountLabel" class="font-semibold text-emerald-400">Đã chọn 0/50 sản phẩm cho bài đăng</span>
                 <div class="flex items-center gap-2.5">
                   <span class="text-[10px] font-mono text-sky-400">🔗 Link check giá tự gắn vào mô tả từng ảnh</span>
                   <button type="button" onclick="StoreCatalog.clearFbSelection()" class="text-[10px] text-rose-400 hover:underline font-semibold">Xóa tất cả</button>
                 </div>
               </div>
-              <div id="fbSelectedChips" class="flex flex-wrap gap-1.5"></div>
+              <div id="fbSelectedChips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto"></div>
             </div>
           </div>
 
@@ -455,10 +455,10 @@
                 </button>
               </div>
 
-              <!-- Image Uploader (up to 4 images) -->
+              <!-- Image Uploader (up to 50 images) -->
               <div>
                 <div class="flex items-center justify-between mb-1.5">
-                  <span class="text-xs font-medium text-mhw-muted">Hình ảnh sản phẩm (Tối đa 8 ảnh, tự động nén):</span>
+                  <span class="text-xs font-medium text-mhw-muted">Hình ảnh sản phẩm (Tối đa 50 ảnh, tự động nén):</span>
                   <button type="button" onclick="FBComposer.clearImages()" class="text-[11px] text-rose-400 hover:underline">Xóa ảnh</button>
                 </div>
                 <label class="flex items-center justify-center gap-2 p-2.5 border border-dashed border-mhw-border hover:border-mhw-lime rounded-xl bg-mhw-bg cursor-pointer transition">
@@ -466,7 +466,7 @@
                   <span class="text-xs text-mhw-muted">Chọn ảnh hàng hóa (PNG/JPG/WebP)</span>
                   <input type="file" accept="image/*" multiple class="hidden" onchange="FBComposer.handleImageUpload(event)" />
                 </label>
-                <div id="fbThumbnails" class="grid grid-cols-4 gap-2 mt-2"></div>
+                <div id="fbThumbnails" class="grid grid-cols-4 sm:grid-cols-5 gap-2 mt-2 max-h-64 overflow-y-auto pr-1"></div>
               </div>
 
               <!-- Publish Buttons -->
@@ -762,7 +762,7 @@
               <textarea id="visPolishFbCaption" rows="6" class="w-full bg-mhw-surface border border-mhw-border rounded-lg p-3 text-xs text-gray-200 leading-relaxed"></textarea>
               <div class="pt-2 border-t border-mhw-border space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold text-white">Ảnh sản phẩm đăng kèm bài FB (tối đa 8 ảnh):</span>
+                  <span class="text-[11px] font-semibold text-white">Ảnh sản phẩm đăng kèm bài FB (tối đa 50 ảnh):</span>
                   <label class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-[11px] font-semibold text-mhw-lime cursor-pointer flex items-center gap-1.5 transition">
                     <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
                     <span>Tải thêm ảnh SP</span>
@@ -1276,11 +1276,67 @@ KRYTYCZNE ZASADY BIZNESOWE:
      * 6. META GRAPH API SERVICE (Direct Multi-Photo & Text Publishing via System Admin API)
      */
     const MetaGraphService = (() => {
-      async function publishPost(message, images = []) {
+      const MAX_PHOTOS = 50;
+
+      async function publishPost(message, images = [], onProgress = null) {
         const { fbPageId, fbToken } = Store.get().config;
         const cleanToken = (fbToken || '').trim();
         if (cleanToken && !cleanToken.startsWith('EAA')) {
           throw new Error('Token Facebook không hợp lệ! Page Access Token chuẩn phải bắt đầu bằng "EAA..." (không dùng App Secret).');
+        }
+
+        const pageId = (fbPageId || '').trim() || undefined;
+        const token = cleanToken || undefined;
+        const validImages = (images || [])
+          .filter(img => img?.dataUrl)
+          .slice(0, MAX_PHOTOS)
+          .map(img => ({
+            dataUrl: img.dataUrl,
+            caption: typeof img.caption === 'string' ? img.caption : ''
+          }));
+
+        const mediaFbids = new Array(validImages.length);
+        if (validImages.length > 0) {
+          let completed = 0;
+          let nextIdx = 0;
+          const concurrency = Math.min(3, validImages.length);
+
+          if (typeof onProgress === 'function') {
+            onProgress(0, validImages.length);
+          }
+
+          const worker = async () => {
+            while (nextIdx < validImages.length) {
+              const current = nextIdx++;
+              const item = validImages[current];
+              const upRes = await fetch('/api/admin/facebook/upload-photo', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  dataUrl: item.dataUrl,
+                  caption: item.caption,
+                  index: current + 1,
+                  pageId,
+                  token
+                })
+              });
+              const upData = await upRes.json().catch(() => ({}));
+              if (!upRes.ok || !upData?.media_fbid) {
+                if (upRes.status === 400 && /Chưa cấu hình Facebook/i.test(upData?.error || '')) {
+                  UI.openModal('apiModal');
+                }
+                throw new Error(`Lỗi tải ảnh #${current + 1}/${validImages.length}: ${upData?.error || 'Lỗi Graph API'}`);
+              }
+              mediaFbids[current] = upData.media_fbid;
+              completed++;
+              if (typeof onProgress === 'function') {
+                onProgress(completed, validImages.length);
+              }
+            }
+          };
+
+          await Promise.all(Array.from({ length: concurrency }, () => worker()));
         }
 
         const res = await fetch('/api/admin/facebook/publish', {
@@ -1289,15 +1345,9 @@ KRYTYCZNE ZASADY BIZNESOWE:
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message,
-            images: (images || [])
-              .filter(img => img?.dataUrl)
-              .slice(0, 8)
-              .map(img => ({
-                dataUrl: img.dataUrl,
-                caption: typeof img.caption === 'string' ? img.caption : ''
-              })),
-            pageId: (fbPageId || '').trim() || undefined,
-            token: cleanToken || undefined
+            mediaFbids: mediaFbids.filter(Boolean),
+            pageId,
+            token
           })
         });
         const data = await res.json().catch(() => ({}));
@@ -1310,7 +1360,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
         return data;
       }
 
-      return { publishPost };
+      return { publishPost, MAX_PHOTOS };
     })();
 
     /**
@@ -1480,7 +1530,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
       };
 
       const handleImageUpload = async (e) => {
-        const files = Array.from(e.target.files || []).slice(0, 8 - attachedImages.length);
+        const files = Array.from(e.target.files || []).slice(0, 50 - attachedImages.length);
         for (const file of files) {
           const compressed = await ImagePipeline.compressFile(file);
           attachedImages.push(compressed);
@@ -1490,12 +1540,12 @@ KRYTYCZNE ZASADY BIZNESOWE:
       };
 
       const setImagesDirectly = (imgs) => {
-        attachedImages = imgs.slice(0, 8);
+        attachedImages = imgs.slice(0, 50);
         renderImageGrids();
       };
 
       const addImages = (imgs) => {
-        const remaining = Math.max(0, 8 - attachedImages.length);
+        const remaining = Math.max(0, 50 - attachedImages.length);
         if (remaining === 0) return false;
         attachedImages = attachedImages.concat(imgs.slice(0, remaining));
         renderImageGrids();
@@ -1546,10 +1596,13 @@ KRYTYCZNE ZASADY BIZNESOWE:
         prevEl.classList.remove('hidden');
         const cols = attachedImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2';
         prevEl.className = `grid ${cols} gap-0.5 bg-[#18191A] border-y border-[#3E4042]`;
-        prevEl.innerHTML = attachedImages.map(img => `
+        const visiblePreview = attachedImages.slice(0, 4);
+        const hiddenCount = attachedImages.length - visiblePreview.length;
+        prevEl.innerHTML = visiblePreview.map((img, idx) => `
           <div class="relative">
             <img src="${img.dataUrl}" class="w-full h-44 object-cover" />
-            ${img.caption ? `<span class="absolute bottom-1 left-1 bg-black/75 text-[9px] text-mhw-lime px-1.5 py-0.5 rounded">🔗 Có link SP trong mô tả ảnh</span>` : ''}
+            ${img.caption ? `<span class="absolute bottom-1 left-1 bg-black/75 text-[9px] text-mhw-lime px-1.5 py-0.5 rounded">🔗 Có link SP</span>` : ''}
+            ${idx === 3 && hiddenCount > 0 ? `<div class="absolute inset-0 bg-black/60 flex items-center justify-center"><span class="text-2xl font-extrabold text-white">+${hiddenCount}</span></div>` : ''}
           </div>
         `).join('');
       };
@@ -1625,9 +1678,11 @@ KRYTYCZNE ZASADY BIZNESOWE:
         btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang đăng lên Page...</span>`;
 
         try {
-          const res = await MetaGraphService.publishPost(text, attachedImages);
-          Logger.push('INFO', 'MetaGraph', `Opublikowano post ID: ${res.id}`);
-          showToast(`Đăng bài thành công lên Mix Hurt Wolka! (ID: ${res.id})`, 'success');
+          const res = await MetaGraphService.publishPost(text, attachedImages, (done, total) => {
+            btn.innerHTML = `<span class="animate-spin">⏳</span><span>${done < total ? `Đang tải ảnh ${done}/${total}...` : `Đang đăng bài (${total} ảnh)...`}</span>`;
+          });
+          Logger.push('INFO', 'MetaGraph', `Opublikowano post ID: ${res.id} (${res.mediaCount || 0} zdjęć)`);
+          showToast(`Đăng bài thành công lên Mix Hurt Wolka (${res.mediaCount || 0} ảnh)! (ID: ${res.id})`, 'success');
         } catch (err) {
           Logger.push('ERROR', 'MetaGraph', err.message);
           showToast(err.message, 'error');
@@ -1975,7 +2030,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         const grid = document.getElementById(`trendImgGrid-${idx}`);
         const countEl = document.getElementById(`trendImgCount-${idx}`);
         const imgs = trendImages[idx] || [];
-        if (countEl) countEl.textContent = `(${imgs.length}/8)`;
+        if (countEl) countEl.textContent = `(${imgs.length}/50)`;
         if (!grid) return;
         grid.innerHTML = imgs.map((img, i) => `
           <div class="relative aspect-square rounded-lg overflow-hidden border border-mhw-border bg-mhw-surface">
@@ -1990,7 +2045,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
 
       const handleImages = async (idx, e) => {
         if (!trendImages[idx]) trendImages[idx] = [];
-        const files = Array.from(e.target.files || []).slice(0, 8 - trendImages[idx].length);
+        const files = Array.from(e.target.files || []).slice(0, 50 - trendImages[idx].length);
         for (const file of files) {
           const compressed = await ImagePipeline.compressFile(file);
           trendImages[idx].push(compressed);
@@ -2056,7 +2111,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
               <!-- Post-Scan Product Image Uploader -->
               <div class="bg-mhw-surface border border-mhw-border rounded-lg p-2.5 space-y-2">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold text-white">Ảnh SP đăng kèm <span id="trendImgCount-${idx}" class="text-mhw-muted font-mono">(0/8)</span></span>
+                  <span class="text-[11px] font-semibold text-white">Ảnh SP đăng kèm <span id="trendImgCount-${idx}" class="text-mhw-muted font-mono">(0/50)</span></span>
                   <label class="px-2 py-1 rounded-lg bg-mhw-elevated hover:bg-mhw-border border border-mhw-border text-[11px] font-semibold text-mhw-lime cursor-pointer flex items-center gap-1 transition">
                     <i data-lucide="image-plus" class="w-3 h-3"></i>
                     <span>Tải ảnh SP</span>
@@ -2148,7 +2203,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
       let visionImages = [];
 
       const handleFiles = async (e) => {
-        const files = Array.from(e.target.files || []).slice(0, 8 - visionImages.length);
+        const files = Array.from(e.target.files || []).slice(0, 50 - visionImages.length);
         for (const file of files) {
           const compressed = await ImagePipeline.compressFile(file);
           visionImages.push(compressed);
@@ -3085,7 +3140,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             chips.innerHTML = '';
           } else {
             bar.classList.remove('hidden');
-            label.textContent = `Đã chọn ${selectedForFb.length}/8 sản phẩm cho bài đăng FB`;
+            label.textContent = `Đã chọn ${selectedForFb.length}/50 sản phẩm cho bài đăng FB`;
             chips.innerHTML = selectedForFb.map((p, idx) => `
               <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-mhw-surface border border-mhw-lime/40 text-[11px] text-white">
                 <span class="font-mono text-mhw-lime font-bold">#${idx + 1}</span>
@@ -3209,8 +3264,8 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           showToast('Sản phẩm này đã có trong danh sách bài đăng!', 'info');
           return;
         }
-        if (selectedForFb.length >= 8) {
-          showToast('Mỗi bài đăng Facebook hỗ trợ tối đa 8 sản phẩm / 8 ảnh.', 'error');
+        if (selectedForFb.length >= 50) {
+          showToast('Mỗi bài đăng Facebook hỗ trợ tối đa 50 sản phẩm / 50 ảnh.', 'error');
           return;
         }
         selectedForFb.push(p);

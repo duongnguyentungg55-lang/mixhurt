@@ -2763,27 +2763,12 @@ app.post("/api/admin/facebook/test", async (c) => {
   });
 });
 
-app.post("/api/admin/facebook/publish", async (c) => {
-  const denied = await requireAdmin(c);
-  if (denied) return denied;
+const MAX_FB_POST_PHOTOS = 50;
 
-  let body: {
-    message?: unknown;
-    images?: unknown;
-    pageId?: unknown;
-    token?: unknown;
-  };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
-  }
-
-  const message = typeof body.message === "string" ? body.message.trim() : "";
-  if (!message) {
-    return c.json({ error: "Nội dung bài đăng không được để trống." }, 400);
-  }
-
+async function resolveFbPublishCredentials(
+  c: AppContext,
+  body: { pageId?: unknown; token?: unknown },
+): Promise<{ ok: true; pageId: string; pageToken: string } | { ok: false; error: string }> {
   const saved = await getFbConfigRow(c.env.DB);
   const requestedPageId =
     typeof body.pageId === "string" && body.pageId.trim()
@@ -2799,7 +2784,7 @@ app.post("/api/admin/facebook/publish", async (c) => {
   if (!pageToken && bodyToken) {
     const resolved = await resolveAndVerifyFbToken(bodyToken, requestedPageId);
     if (!resolved.ok) {
-      return c.json({ error: resolved.error || "Token Facebook không hợp lệ." }, 400);
+      return { ok: false, error: resolved.error || "Token Facebook không hợp lệ." };
     }
     pageToken = resolved.resolvedToken;
     pageId = resolved.pageId;
@@ -2812,48 +2797,173 @@ app.post("/api/admin/facebook/publish", async (c) => {
     } else if (bodyToken) {
       const retry = await resolveAndVerifyFbToken(bodyToken, requestedPageId);
       if (!retry.ok) {
-        return c.json({ error: retry.error || resolved.error || "Token Facebook không hợp lệ." }, 400);
+        return { ok: false, error: retry.error || resolved.error || "Token Facebook không hợp lệ." };
       }
       pageToken = retry.resolvedToken;
       pageId = retry.pageId;
     } else {
-      return c.json({ error: resolved.error || "Token Facebook đã lưu không phải Page Access Token hợp lệ." }, 400);
+      return {
+        ok: false,
+        error: resolved.error || "Token Facebook đã lưu không phải Page Access Token hợp lệ.",
+      };
     }
   }
 
   if (!pageToken) {
-    return c.json(
-      { error: "Chưa cấu hình Facebook Page Access Token trong Quản trị hệ thống (Cấu hình API)." },
-      400,
-    );
+    return {
+      ok: false,
+      error: "Chưa cấu hình Facebook Page Access Token trong Quản trị hệ thống (Cấu hình API).",
+    };
   }
+
+  return { ok: true, pageId, pageToken };
+}
+
+async function uploadSingleFbUnpublishedPhoto(
+  pageId: string,
+  pageToken: string,
+  dataUrl: string,
+  caption: string,
+  indexLabel: number,
+): Promise<{ ok: true; mediaFbid: string } | { ok: false; error: string }> {
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!match) {
+    return { ok: false, error: `Ảnh #${indexLabel} không đúng định dạng base64 hợp lệ.` };
+  }
+  const mime = match[1] === "image/jpg" ? "image/jpeg" : match[1];
+  const bin = atob(match[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+
+  const formData = new FormData();
+  formData.append("source", new Blob([bytes], { type: mime }), `product-${indexLabel}.jpg`);
+  formData.append("published", "false");
+  if (caption) {
+    formData.append("caption", caption);
+  }
+  formData.append("access_token", pageToken);
+
+  const upRes = await fetch(
+    `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/photos`,
+    { method: "POST", body: formData },
+  );
+  const upData = (await upRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string; code?: number };
+  };
+  if (!upRes.ok || !upData.id) {
+    return { ok: false, error: formatFbGraphError(upData.error, upRes.status) };
+  }
+  return { ok: true, mediaFbid: upData.id };
+}
+
+app.post("/api/admin/facebook/upload-photo", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: {
+    dataUrl?: unknown;
+    caption?: unknown;
+    index?: unknown;
+    pageId?: unknown;
+    token?: unknown;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl.trim() : "";
+  if (!dataUrl.startsWith("data:image/")) {
+    return c.json({ error: "Thiếu dữ liệu ảnh hợp lệ để tải lên Facebook." }, 400);
+  }
+  const caption = typeof body.caption === "string" ? body.caption.trim().slice(0, 2000) : "";
+  const indexLabel = typeof body.index === "number" && body.index > 0 ? Math.floor(body.index) : 1;
+
+  const creds = await resolveFbPublishCredentials(c, body);
+  if (!creds.ok) {
+    return c.json({ error: creds.error }, 400);
+  }
+
+  const uploaded = await uploadSingleFbUnpublishedPhoto(
+    creds.pageId,
+    creds.pageToken,
+    dataUrl,
+    caption,
+    indexLabel,
+  );
+  if (!uploaded.ok) {
+    return c.json({ error: uploaded.error }, 400);
+  }
+
+  return c.json({ media_fbid: uploaded.mediaFbid, pageId: creds.pageId });
+});
+
+app.post("/api/admin/facebook/publish", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: {
+    message?: unknown;
+    images?: unknown;
+    mediaFbids?: unknown;
+    pageId?: unknown;
+    token?: unknown;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!message) {
+    return c.json({ error: "Nội dung bài đăng không được để trống." }, 400);
+  }
+
+  const creds = await resolveFbPublishCredentials(c, body);
+  if (!creds.ok) {
+    return c.json({ error: creds.error }, 400);
+  }
+  const { pageId, pageToken } = creds;
+
+  const preUploadedMedia: Array<{ media_fbid: string }> = Array.isArray(body.mediaFbids)
+    ? body.mediaFbids
+        .filter((id): id is string => typeof id === "string" && /^\d{5,40}$/.test(id.trim()))
+        .slice(0, MAX_FB_POST_PHOTOS)
+        .map((id) => ({ media_fbid: id.trim() }))
+    : [];
 
   interface PublishImageItem {
     dataUrl: string;
     caption: string;
   }
-  const images: PublishImageItem[] = Array.isArray(body.images)
-    ? body.images
-        .map((v): PublishImageItem | null => {
-          if (typeof v === "string" && v.startsWith("data:image/")) {
-            return { dataUrl: v, caption: "" };
-          }
-          if (v && typeof v === "object") {
-            const obj = v as { dataUrl?: unknown; caption?: unknown };
-            if (typeof obj.dataUrl === "string" && obj.dataUrl.startsWith("data:image/")) {
-              return {
-                dataUrl: obj.dataUrl,
-                caption: typeof obj.caption === "string" ? obj.caption.trim().slice(0, 2000) : "",
-              };
-            }
-          }
-          return null;
-        })
-        .filter((x): x is PublishImageItem => x !== null)
-        .slice(0, 8)
-    : [];
+  const images: PublishImageItem[] =
+    preUploadedMedia.length > 0
+      ? []
+      : Array.isArray(body.images)
+        ? body.images
+            .map((v): PublishImageItem | null => {
+              if (typeof v === "string" && v.startsWith("data:image/")) {
+                return { dataUrl: v, caption: "" };
+              }
+              if (v && typeof v === "object") {
+                const obj = v as { dataUrl?: unknown; caption?: unknown };
+                if (typeof obj.dataUrl === "string" && obj.dataUrl.startsWith("data:image/")) {
+                  return {
+                    dataUrl: obj.dataUrl,
+                    caption: typeof obj.caption === "string" ? obj.caption.trim().slice(0, 2000) : "",
+                  };
+                }
+              }
+              return null;
+            })
+            .filter((x): x is PublishImageItem => x !== null)
+            .slice(0, MAX_FB_POST_PHOTOS)
+        : [];
 
-  if (images.length === 0) {
+  if (preUploadedMedia.length === 0 && images.length === 0) {
     const res = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2869,35 +2979,19 @@ app.post("/api/admin/facebook/publish", async (c) => {
     return c.json({ id: data.id, pageId });
   }
 
-  const attachedMedia: Array<{ media_fbid: string }> = [];
+  const attachedMedia: Array<{ media_fbid: string }> = [...preUploadedMedia];
   for (let i = 0; i < images.length; i++) {
-    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(images[i].dataUrl);
-    if (!match) continue;
-    const mime = match[1] === "image/jpg" ? "image/jpeg" : match[1];
-    const bin = atob(match[2]);
-    const bytes = new Uint8Array(bin.length);
-    for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
-
-    const formData = new FormData();
-    formData.append("source", new Blob([bytes], { type: mime }), `product-${i + 1}.jpg`);
-    formData.append("published", "false");
-    if (images[i].caption) {
-      formData.append("caption", images[i].caption);
-    }
-    formData.append("access_token", pageToken);
-
-    const upRes = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/photos`,
-      { method: "POST", body: formData },
+    const uploaded = await uploadSingleFbUnpublishedPhoto(
+      pageId,
+      pageToken,
+      images[i].dataUrl,
+      images[i].caption,
+      i + 1,
     );
-    const upData = (await upRes.json().catch(() => ({}))) as {
-      id?: string;
-      error?: { message?: string; code?: number };
-    };
-    if (!upRes.ok || !upData.id) {
-      return c.json({ error: formatFbGraphError(upData.error, upRes.status) }, 400);
+    if (!uploaded.ok) {
+      return c.json({ error: uploaded.error }, 400);
     }
-    attachedMedia.push({ media_fbid: upData.id });
+    attachedMedia.push({ media_fbid: uploaded.mediaFbid });
   }
 
   const postRes = await fetch(

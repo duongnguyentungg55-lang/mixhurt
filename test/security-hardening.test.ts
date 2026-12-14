@@ -214,6 +214,16 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
     });
     expect(crossOriginPut.status).toBe(403);
 
+    const unauthUpload = await SELF.fetch("https://mixhurtwolka.shop/api/admin/facebook/upload-photo", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://mixhurtwolka.shop",
+      },
+      body: JSON.stringify({ dataUrl: "data:image/jpeg;base64,/9j/4AAQ" }),
+    });
+    expect(unauthUpload.status).toBe(401);
+
     const unauthPub = await SELF.fetch("https://mixhurtwolka.shop/api/admin/facebook/publish", {
       method: "POST",
       headers: {
