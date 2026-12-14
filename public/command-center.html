@@ -406,9 +406,12 @@
               <button type="button" onclick="StoreCatalog.loadMorePicker()" id="btnLoadMorePicker" class="hidden text-mhw-lime hover:underline font-bold">+ Xem thêm</button>
             </div>
             <div id="fbSelectedProductsBar" class="hidden pt-2 border-t border-mhw-border/70 space-y-1.5">
-              <div class="flex items-center justify-between gap-2 text-[11px]">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span id="fbSelectedCountLabel" class="font-semibold text-emerald-400">Đã chọn 0/8 sản phẩm cho bài đăng</span>
-                <button type="button" onclick="StoreCatalog.clearFbSelection()" class="text-[10px] text-rose-400 hover:underline font-semibold">Xóa tất cả</button>
+                <div class="flex items-center gap-2.5">
+                  <button type="button" onclick="FBComposer.insertSelectedLinks()" class="text-[10px] text-mhw-lime hover:underline font-bold">+ Chèn Link Check Giá</button>
+                  <button type="button" onclick="StoreCatalog.clearFbSelection()" class="text-[10px] text-rose-400 hover:underline font-semibold">Xóa tất cả</button>
+                </div>
               </div>
               <div id="fbSelectedChips" class="flex flex-wrap gap-1.5"></div>
             </div>
@@ -1532,6 +1535,51 @@ KRYTYCZNE ZASADY BIZNESOWE:
         `).join('');
       };
 
+      const cleanPublicProductName = (name) => {
+        return String(name || '')
+          .replace(/\b(?:HW|WC|MHW|SKU|KOD)[-_\s]?[A-Z0-9]{3,}\b/gi, '')
+          .replace(/\s+\d{5,}$/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim() || String(name || 'Produkt hurtowy');
+      };
+
+      const buildProductLinksBlock = (items) => {
+        if (!Array.isArray(items) || items.length === 0) return '';
+        const header = items.length === 1
+          ? '🔗 Sprawdź cenę hurtową i zamów ten produkt online:'
+          : '🔗 Sprawdź ceny hurtowe i zamów wybrane produkty online:';
+        const lines = items.map((p, idx) => {
+          const url = `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`;
+          const label = cleanPublicProductName(p.name);
+          return items.length === 1
+            ? `👉 ${label}\n${url}`
+            : `${idx + 1}. ${label} 👉 ${url}`;
+        });
+        return `${header}\n${lines.join('\n')}`;
+      };
+
+      const ensureProductLinks = (text, items) => {
+        if (!Array.isArray(items) || items.length === 0) return text;
+        const missing = items.filter(p => !text.includes(`?produkt=${encodeURIComponent(p.id)}`) && !text.includes(`?produkt=${p.id}`));
+        if (missing.length === 0) return text;
+        const block = buildProductLinksBlock(missing);
+        return `${text.trim()}\n\n${block}`;
+      };
+
+      const insertSelectedLinks = () => {
+        const selected = typeof StoreCatalog !== 'undefined' && StoreCatalog.getSelectedForFb
+          ? StoreCatalog.getSelectedForFb()
+          : [];
+        if (selected.length === 0) {
+          showToast('Hãy chọn ít nhất 1 sản phẩm từ kho (+ Nạp FB) để chèn link!', 'info');
+          return;
+        }
+        const textarea = document.getElementById('fbPostText');
+        textarea.value = ensureProductLinks(textarea.value, selected);
+        updatePreview();
+        showToast(`Đã chèn link check giá cho ${selected.length} sản phẩm vào bài đăng!`, 'success');
+      };
+
       const generateWithAI = async () => {
         const topic = document.getElementById('fbAiTopic').value.trim();
         if (!topic) {
@@ -1539,22 +1587,36 @@ KRYTYCZNE ZASADY BIZNESOWE:
           return;
         }
 
+        const selected = typeof StoreCatalog !== 'undefined' && StoreCatalog.getSelectedForFb
+          ? StoreCatalog.getSelectedForFb()
+          : [];
+        const linksPromptBlock = selected.length > 0
+          ? `\nBEZPOŚREDNIE LINKI DO SPRAWDZENIA CENY NA STRONIE (OBOWIĄZKOWO umieść dokładny link przy każdym produkcie, NIE zmieniaj URL):\n` +
+            selected.map((p, i) => `${i + 1}. ${cleanPublicProductName(p.name)} -> https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`).join('\n')
+          : '';
+
         const btn = document.getElementById('btnGenFbAi');
         btn.disabled = true;
         btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang viết bài PL...</span>`;
 
         try {
-          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie na https://mixhurtwolka.shop (a jeśli tam nie ma, sprawdź na https://wolka-centrum.eu/) dla tematu:\n"${topic}"\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n- ZERO cen publicznych w treści posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Jeśli w temacie podano kilka produktów, opisz je spójnie w jednym poście jako ofertę / zestawienie nowości w hurtowni.\n- Zakończ CTA: "💬 Zapytaj o cenę hurtową na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop" oraz polskimi hashtagami B2B.\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie na https://mixhurtwolka.shop (a jeśli tam nie ma, sprawdź na https://wolka-centrum.eu/) dla tematu:\n"${topic}"${linksPromptBlock}\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n- ZERO cen publicznych w treści posta — zamiast ceny kieruj klienta w bezpośredni link produktu na stronie mixhurtwolka.shop, aby sprawdził aktualną cenę hurtową!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Jeśli w temacie podano kilka produktów, opisz je spójnie w jednym poście i PRZY KAŻDYM PRODUKCIE wstaw jego dokładny link https://mixhurtwolka.shop/?produkt=... z listy powyżej.\n- Zakończ CTA: "💬 Sprawdź ceny hurtowe w linkach powyżej lub napisz na Messenger / WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop" oraz polskimi hashtagami B2B.\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
 
           const result = await GeminiService.callWithRetry({
             contents: [{ parts: [{ text: prompt }] }],
             tools: [{ google_search: {} }]
           });
 
-          document.getElementById('fbPostText').value = result.trim();
+          const finalPost = ensureProductLinks(result.trim(), selected);
+          document.getElementById('fbPostText').value = finalPost;
           updatePreview();
-          Logger.push('INFO', 'FBComposer', 'Wygenerowano post B2B po polsku.');
-          showToast('Đã tạo bài đăng tiếng Ba Lan chuẩn B2B!', 'success');
+          Logger.push('INFO', 'FBComposer', 'Wygenerowano post B2B po polsku z linkami produktów.');
+          showToast(
+            selected.length > 0
+              ? `Đã tạo bài tiếng Ba Lan kèm link check giá cho ${selected.length} sản phẩm!`
+              : 'Đã tạo bài đăng tiếng Ba Lan chuẩn B2B!',
+            'success'
+          );
         } catch (err) {
           Logger.push('ERROR', 'FBComposer', err.message);
           showToast(err.message, 'error');
@@ -1566,10 +1628,22 @@ KRYTYCZNE ZASADY BIZNESOWE:
       };
 
       const publishDirect = async () => {
-        const text = document.getElementById('fbPostText').value.trim();
+        const textarea = document.getElementById('fbPostText');
+        let text = textarea.value.trim();
         if (!text) {
           showToast('Vui lòng nhập nội dung bài đăng trước!', 'error');
           return;
+        }
+        const selected = typeof StoreCatalog !== 'undefined' && StoreCatalog.getSelectedForFb
+          ? StoreCatalog.getSelectedForFb()
+          : [];
+        if (selected.length > 0) {
+          const withLinks = ensureProductLinks(text, selected);
+          if (withLinks !== text) {
+            text = withLinks;
+            textarea.value = text;
+            updatePreview();
+          }
         }
         const btn = document.getElementById('btnPublishGraph');
         btn.disabled = true;
@@ -1578,7 +1652,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
         try {
           const res = await MetaGraphService.publishPost(text, attachedImages);
           Logger.push('INFO', 'MetaGraph', `Opublikowano post ID: ${res.id}`);
-          showToast(`Đăng bài thành công lên Hurtownia MixHurt Wólka! (ID: ${res.id})`, 'success');
+          showToast(`Đăng bài thành công lên Mix Hurt Wolka! (ID: ${res.id})`, 'success');
         } catch (err) {
           Logger.push('ERROR', 'MetaGraph', err.message);
           showToast(err.message, 'error');
@@ -1603,6 +1677,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
       return {
         applyTemplate,
         insertSnippet,
+        insertSelectedLinks,
         updatePreview,
         handleImageUpload,
         setImagesDirectly,
@@ -3221,7 +3296,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         showToast(added > 0 ? `Đã nạp ${added} đơn hàng mới vào danh sách việc kho!` : 'Các đơn hàng mới đã có sẵn trong việc kho.', 'success');
       };
 
-      return { load, findMatches, findStrictMatches, getById, tokenizeMeaningful, renderPicker, onPickerScroll, loadMorePicker, pickForFb, removeFbProduct, clearFbSelection, importOrdersToTasks, getProducts: () => products };
+      return { load, findMatches, findStrictMatches, getById, tokenizeMeaningful, renderPicker, onPickerScroll, loadMorePicker, pickForFb, removeFbProduct, clearFbSelection, importOrdersToTasks, getProducts: () => products, getSelectedForFb: () => selectedForFb };
     })();
 
     /**
