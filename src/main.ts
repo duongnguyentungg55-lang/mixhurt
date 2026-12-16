@@ -183,6 +183,7 @@ const state: {
   cart: CartItem[];
   promoCode: string | null;
   category: string;
+  expandedCategory: string;
   productGroup: string;
   visibleCount: number;
   search: string;
@@ -225,6 +226,7 @@ const state: {
   cart: [],
   promoCode: null,
   category: "Wszystkie",
+  expandedCategory: "",
   productGroup: "Wszystkie",
   visibleCount: PAGE_STEP,
   search: "",
@@ -843,6 +845,75 @@ function renderCategoryPills() {
       state.imageSearch.active;
     clearBtn.classList.toggle("hidden", !hasFilter);
   }
+
+  renderCategoryAccordion();
+}
+
+function renderCategoryAccordion() {
+  const container = document.getElementById("categoryAccordion");
+  if (!container) return;
+
+  const validProducts = state.products.filter(isProductImageAvailable);
+  const activeCategories = CATEGORY_LIST.map((cat) => {
+    const count =
+      cat.id === "Wszystkie"
+        ? validProducts.length
+        : validProducts.filter((p) => p.category === cat.id).length;
+    return { ...cat, count };
+  }).filter((c) => c.id === "Wszystkie" || c.count > 0);
+
+  container.innerHTML = activeCategories
+    .map((cat) => {
+      const isExpanded = state.expandedCategory === cat.id;
+      const isActive = state.category === cat.id;
+      const groups =
+        cat.id !== "Wszystkie" ? getAvailableGroups(cat.id) : [];
+      const hasGroups = groups.length > 0;
+
+      return `
+        <div class="border border-line rounded-xl overflow-hidden transition-all duration-200 ${isExpanded ? "bg-navy-50" : "bg-white"}" id="cat-accordion-${escapeHtml(cat.id)}">
+          <div
+            data-toggle-cat="${escapeHtml(cat.id)}"
+            class="flex items-center justify-between px-3 py-2.5 cursor-pointer hover:bg-surface transition"
+          >
+            <span class="flex items-center gap-2 text-xs font-bold text-navy-900">
+              ${escapeHtml(cat.label)}
+              <span class="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-amberbrand-50 text-amberbrand-600 font-bold">${cat.count}</span>
+            </span>
+            <span class="text-[10px] ${
+              isExpanded ? "text-amberbrand-600 font-bold" : "text-slate-500"
+            } transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}">
+              ${isExpanded ? "▲" : "▼"}
+            </span>
+          </div>
+          ${
+            isExpanded && hasGroups
+              ? `
+              <div class="border-t border-line/50 px-3 pb-2">
+                ${groups
+                  .map(
+                    (g) => `
+                    <a
+                      href="${escapeHtml(
+                        buildShareUrl({ category: cat.id, group: g.group })
+                      )}"
+                      data-select-group="${escapeHtml(g.group)}"
+                      class="block px-3 py-1.5 text-xs text-slate-600 hover:bg-surface hover:text-navy-900 transition rounded-lg ${state.productGroup === g.group ? "bg-amberbrand-50 text-amberbrand-600 font-bold" : ""}"
+                    >
+                      <span class="truncate">${escapeHtml(g.group)}</span>
+                      <span class="text-[10px] text-slate-400 font-bold ml-2 shrink-0">${g.count}</span>
+                    </a>
+                  `
+                  )
+                  .join("")}
+              </div>
+              `
+              : ""
+          }
+        </div>
+      `;
+    })
+    .join("");
 }
 
 function renderCatalog() {
@@ -3863,8 +3934,17 @@ function bindEvents() {
       closeAdminPanel();
     }
   });
-  document.getElementById("categorySelect")?.addEventListener("change", (e) => {
-    selectCategory((e.target as HTMLSelectElement).value);
+  document.getElementById("categoryAccordion")?.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement;
+    const btn = target.closest("[data-toggle-cat]");
+    if (btn) {
+      const catId = btn.dataset.toggleCat;
+      if (catId) {
+        state.expandedCategory = state.expandedCategory === catId ? "" : catId;
+        renderCategoryAccordion();
+        selectCategory(catId);
+      }
+    }
   });
   document.getElementById("productGroupSelect")?.addEventListener("change", (e) => {
     selectProductGroup((e.target as HTMLSelectElement).value, false);
