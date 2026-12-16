@@ -720,6 +720,7 @@ function buildShareUrl(opts?: {
   group?: string;
   search?: string;
   productId?: string;
+  page?: number;
 }): string {
   const url = new URL(window.location.href);
   url.search = "";
@@ -728,6 +729,7 @@ function buildShareUrl(opts?: {
   const grp = opts?.group !== undefined ? opts.group : state.productGroup;
   const q = opts?.search !== undefined ? opts.search : state.search.trim();
   const pid = opts?.productId;
+  const pg = opts?.page !== undefined ? opts.page : state.currentPage;
 
   if (pid) {
     url.searchParams.set("produkt", pid);
@@ -735,6 +737,8 @@ function buildShareUrl(opts?: {
     if (cat && cat !== "Wszystkie") url.searchParams.set("kategoria", cat);
     if (grp && grp !== "Wszystkie") url.searchParams.set("grupa", grp);
     if (q) url.searchParams.set("szukaj", q);
+    if (pg && pg > 1) url.searchParams.set("page", String(pg));
+    else url.searchParams.delete("page");
   }
   return url.toString();
 }
@@ -1248,14 +1252,38 @@ function renderPagination(totalItems: number) {
   if (current >= totalPages - show) start = Math.max(1, totalPages - show * 2 - 1);
 
   let html = "";
+  const url = new URL(window.location.href);
+  url.searchParams.set("kategoria", state.category);
+  if (state.productGroup !== "Wszystkie") url.searchParams.set("grupa", state.productGroup);
+  if (state.search.trim()) url.searchParams.set("szukaj", state.search.trim());
+
   // Previous
-  html += `<button type="button" data-page="${current - 1}" ${current <= 1 ? "disabled" : ""} class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${current <= 1 ? "opacity-30 cursor-not-allowed" : "bg-white text-navy-900 border border-line hover:bg-surface"}>‹</button>`;
+  const prevPage = current - 1;
+  const prevDisabled = current <= 1;
+  if (prevDisabled) {
+    html += `<span data-page="${prevPage}" class="px-3 py-1.5 rounded-xl text-xs font-bold opacity-30 cursor-not-allowed">&#8249;</span>`;
+  } else {
+    url.searchParams.set("page", String(prevPage));
+    html += `<a href="${url.toString()}" data-page="${prevPage}" class="px-3 py-1.5 rounded-xl text-xs font-bold transition bg-white text-navy-900 border border-line hover:bg-surface">&#8249;</a>`;
+    url.searchParams.delete("page");
+  }
   // Pages
   for (let i = start; i <= end; i++) {
-    html += `<button type="button" data-page="${i}" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${i === current ? "bg-amberbrand-500 text-white" : "bg-white text-navy-900 border border-line hover:bg-surface"}">${i}</button>`;
+    url.searchParams.set("page", String(i));
+    const cls = i === current ? "bg-amberbrand-500 text-white" : "bg-white text-navy-900 border border-line hover:bg-surface";
+    html += `<a href="${url.toString()}" data-page="${i}" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${cls}">${i}</a>`;
+    url.searchParams.delete("page");
   }
   // Next
-  html += `<button type="button" data-page="${current + 1}" ${current >= totalPages ? "disabled" : ""} class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${current >= totalPages ? "opacity-30 cursor-not-allowed" : "bg-white text-navy-900 border border-line hover:bg-surface"}>›</button>`;
+  const nextPage = current + 1;
+  const nextDisabled = current >= totalPages;
+  if (nextDisabled) {
+    html += `<span data-page="${nextPage}" class="px-3 py-1.5 rounded-xl text-xs font-bold opacity-30 cursor-not-allowed">&#8250;</span>`;
+  } else {
+    url.searchParams.set("page", String(nextPage));
+    html += `<a href="${url.toString()}" data-page="${nextPage}" class="px-3 py-1.5 rounded-xl text-xs font-bold transition bg-white text-navy-900 border border-line hover:bg-surface">&#8250;</a>`;
+    url.searchParams.delete("page");
+  }
 
   container.innerHTML = html;
 }
@@ -3992,11 +4020,14 @@ function bindEvents() {
   });
   
   document.getElementById("paginationWrap")?.addEventListener("click", (e) => {
-    const btn = (e.target as HTMLElement).closest("[data-page]");
-    if (btn) {
-      const page = parseInt(btn.dataset.page || "0", 10);
+    const link = (e.target as HTMLElement).closest("a[data-page]");
+    if (link) {
+      e.preventDefault();
+      const page = parseInt(link.dataset.page || "0", 10);
       if (page && page >= 1) {
         state.currentPage = page;
+        const newUrl = buildShareUrl({ page });
+        window.history.pushState({}, "", newUrl);
         renderCatalog();
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
@@ -4004,7 +4035,9 @@ function bindEvents() {
   });
   document.getElementById("sortSelect")?.addEventListener("change", (e) => {
     state.sort = (e.target as HTMLSelectElement).value;
+    state.currentPage = 1;
     state.visibleCount = PAGE_STEP;
+    syncUrlWithState();
     renderCatalog();
   });
   document.getElementById("adminManageSearch")?.addEventListener("input", () => {
@@ -4200,6 +4233,20 @@ function bindEvents() {
   });
 }
 
+
+  // Browser back/forward support for pagination
+  window.addEventListener("popstate", () => {
+    const params = new URLSearchParams(window.location.search);
+    const pageParam = params.get("page")?.trim() || "";
+    const parsed = parseInt(pageParam, 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      state.currentPage = parsed;
+    } else {
+      state.currentPage = 1;
+    }
+    renderCatalog();
+  });
+
 async function init() {
   loadCartStorage();
   renderBrandLogos();
@@ -4241,6 +4288,13 @@ async function init() {
   const urlGroup = params.get("grupa")?.trim() || "";
   const urlSearch = params.get("szukaj")?.trim() || "";
   const urlProduct = params.get("produkt")?.trim() || "";
+  const urlPage = params.get("page")?.trim() || "";
+  const parsedPage = parseInt(urlPage, 10);
+  if (Number.isFinite(parsedPage) && parsedPage >= 1) {
+    state.currentPage = parsedPage;
+  } else {
+    state.currentPage = 1;
+  }
 
   if (urlCat && CATEGORY_LIST.some((c) => c.id === urlCat)) {
     state.category = urlCat;
