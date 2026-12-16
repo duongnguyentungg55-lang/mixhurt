@@ -1171,8 +1171,7 @@ function renderBestseller() {
   if (!grid || !empty || !section) return;
 
   const best = state.products
-    .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p))
-    .slice(0, 20);
+    .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p));
 
   if (best.length === 0) {
     section.classList.add("hidden");
@@ -1186,7 +1185,7 @@ function renderBestseller() {
       .map((p, idx) => {
         const imgSrc = safeImageSrc(p.imageUrl);
         const loadingAttrs =
-          idx < 8 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+          idx < 24 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg transition duration-300 flex flex-col group cursor-pointer">
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
