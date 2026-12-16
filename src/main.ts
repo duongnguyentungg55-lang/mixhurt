@@ -183,6 +183,7 @@ const state: {
   cart: CartItem[];
   promoCode: string | null;
   category: string;
+  currentPage: number;
   expandedCategory: string;
   productGroup: string;
   visibleCount: number;
@@ -228,6 +229,7 @@ const state: {
   category: "Wszystkie",
   expandedCategory: "",
   productGroup: "Wszystkie",
+  currentPage: 1,
   visibleCount: PAGE_STEP,
   search: "",
   sort: "featured",
@@ -918,7 +920,13 @@ function renderCategoryAccordion() {
 
 function renderCatalog() {
   const fullList = getFilteredProducts();
-  const list = fullList.slice(0, state.visibleCount);
+  const totalPages = Math.ceil(fullList.length / PAGE_STEP);
+  if (state.currentPage > totalPages && totalPages > 0) {
+    state.currentPage = totalPages;
+  }
+  if (state.currentPage < 1) state.currentPage = 1;
+  const start = (state.currentPage - 1) * PAGE_STEP;
+  const list = fullList.slice(start, start + PAGE_STEP);
   const grid = document.getElementById("productGrid");
   const tableWrap = document.getElementById("productTableWrap");
   const tableBody = document.getElementById("productTableBody");
@@ -1076,6 +1084,8 @@ function renderCatalog() {
         `;
       })
       .join("");
+
+  renderPagination(fullList.length);
   } else {
     grid.classList.add("hidden");
     tableWrap.classList.remove("hidden");
@@ -1212,6 +1222,41 @@ function renderBestseller() {
     })
     .join("");
 }
+
+
+function renderPagination(totalItems: number) {
+  const totalPages = Math.ceil(totalItems / PAGE_STEP);
+  const current = state.currentPage;
+  const container = document.getElementById("paginationWrap");
+  if (!container) return;
+
+  if (totalPages <= 1) {
+    container.innerHTML = "";
+    container.classList.add("hidden");
+    return;
+  }
+
+  container.classList.remove("hidden");
+  const pages: number[] = [];
+  const show = 3;
+  let start = Math.max(1, current - show);
+  let end = Math.min(totalPages, current + show);
+  if (current <= show + 1) end = Math.min(totalPages, show * 2 + 2);
+  if (current >= totalPages - show) start = Math.max(1, totalPages - show * 2 - 1);
+
+  let html = "";
+  // Previous
+  html += `<button type="button" data-page="${current - 1}" ${current <= 1 ? "disabled" : ""} class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${current <= 1 ? "opacity-30 cursor-not-allowed" : "bg-white text-navy-900 border border-line hover:bg-surface"}>‹</button>`;
+  // Pages
+  for (let i = start; i <= end; i++) {
+    html += `<button type="button" data-page="${i}" class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${i === current ? "bg-amberbrand-500 text-white" : "bg-white text-navy-900 border border-line hover:bg-surface"}">${i}</button>`;
+  }
+  // Next
+  html += `<button type="button" data-page="${current + 1}" ${current >= totalPages ? "disabled" : ""} class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${current >= totalPages ? "opacity-30 cursor-not-allowed" : "bg-white text-navy-900 border border-line hover:bg-surface"}>›</button>`;
+
+  container.innerHTML = html;
+}
+
 
 function openQuickView(id: string) {
   const p = state.products.find((x) => x.id === id);
@@ -2890,6 +2935,7 @@ function toggleNavDropdown(force?: boolean) {
 function selectCategory(cat: string) {
   state.category = cat;
   state.productGroup = "Wszystkie";
+  state.currentPage = 1;
   state.visibleCount = PAGE_STEP;
   toggleNavDropdown(false);
   renderCategoryPills();
@@ -2907,6 +2953,7 @@ function selectProductGroup(group: string, scroll = true) {
     state.category = "Wszystkie";
   }
   state.productGroup = group;
+  state.currentPage = 1;
   state.visibleCount = PAGE_STEP;
   toggleNavDropdown(false);
   renderCategoryPills();
@@ -3939,6 +3986,18 @@ function bindEvents() {
   });
   document.getElementById("productGroupSelect")?.addEventListener("change", (e) => {
     selectProductGroup((e.target as HTMLSelectElement).value, false);
+  });
+  
+  document.getElementById("paginationWrap")?.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest("[data-page]");
+    if (btn) {
+      const page = parseInt(btn.dataset.page || "0", 10);
+      if (page && page >= 1) {
+        state.currentPage = page;
+        renderCatalog();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    }
   });
   document.getElementById("sortSelect")?.addEventListener("change", (e) => {
     state.sort = (e.target as HTMLSelectElement).value;
