@@ -911,7 +911,8 @@ function renderCatalog() {
                 alt="${escapeHtml(getDisplayProductName(p))}"
                 ${loadingAttrs}
                 data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
-                class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500"
+                data-hd-zoom="${escapeHtml(p.id)}"
+                class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500 cursor-zoom-in"
               >
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
                 ${
@@ -1118,7 +1119,7 @@ function renderBestseller() {
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg transition duration-300 flex flex-col group cursor-pointer">
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500 cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
             <div class="absolute top-3 left-3">
               <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>
             </div>

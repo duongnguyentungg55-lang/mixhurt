@@ -62,7 +62,7 @@
 }
 
 .hd-product-img {
-  image-rendering: auto;
+  image-rendering: -webkit-optimize-contrast;
   backface-visibility: hidden;
   transform: translateZ(0);
 }
@@ -70,6 +70,9 @@
 #hdLightboxImg {
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
+  max-width: 95vw;
+  max-height: 90vh;
+  object-contain: contain;
 }
 
 #hdLightboxImg.is-dragging {
