@@ -3,50 +3,87 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* Navy palette */
   --color-navy-950: #061224;
   --color-navy-900: #0A1D37;
   --color-navy-800: #122B4F;
   --color-navy-700: #1D3B66;
+
+  /* Amber brand */
   --color-amberbrand-50: #FFF6E8;
   --color-amberbrand-100: #FDE9C9;
   --color-amberbrand-500: #E89A2C;
   --color-amberbrand-600: #D0821A;
+
+  /* Surface & line */
   --color-surface: #F6F7F5;
   --color-line: #E6E8EC;
+
+  /* 2027 Glass & glow accents */
+  --color-glass-bg: rgba(255, 255, 255, 0.65);
+  --color-glass-border: rgba(255, 255, 255, 0.8);
+  --color-glow-amber: rgba(232, 154, 44, 0.35);
+  --color-glow-navy: rgba(10, 29, 55, 0.25);
+  --color-ink: #0B1120;
 }
 
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: var(--color-surface);
+    background: linear-gradient(135deg, #f5f7fa 0%, #eef1f5 100%);
     color: var(--color-navy-900);
+    min-height: 100vh;
   }
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+@layer base {
+  /* 2027: subtle page entrance */
+  [data-anim="fade-up"] {
+    animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    opacity: 0;
+  }
+  [data-anim="fade-up"]:nth-child(1) { animation-delay: 0.02s; }
+  [data-anim="fade-up"]:nth-child(2) { animation-delay: 0.05s; }
+  [data-anim="fade-up"]:nth-child(3) { animation-delay: 0.08s; }
+  [data-anim="fade-up"]:nth-child(4) { animation-delay: 0.11s; }
+  [data-anim="fade-up"]:nth-child(5) { animation-delay: 0.14s; }
+  [data-anim="fade-up"]:nth-child(6) { animation-delay: 0.17s; }
+  [data-anim="fade-up"]:nth-child(7) { animation-delay: 0.20s; }
+  [data-anim="fade-up"]:nth-child(8) { animation-delay: 0.23s; }
 }
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes slideInRight {
   from { transform: translateX(100%); }
-  to { transform: translateX(0); }
+  to   { transform: translateX(0); }
 }
 
 @keyframes fadeIn {
   from { opacity: 0; }
-  to { opacity: 1; }
+  to   { opacity: 1; }
 }
 
 @keyframes toastIn {
   from { transform: translateY(14px) scale(0.98); opacity: 0; }
-  to { transform: translateY(0) scale(1); opacity: 1; }
+  to   { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(232, 154, 44, 0.4); }
+  50% { box-shadow: 0 0 0 8px rgba(232, 154, 44, 0); }
+}
+
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
 
 .animate-slide-in {
@@ -61,10 +98,45 @@
   animation: toastIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* 2027 Glassmorphism card for products */
 .hd-product-img {
   image-rendering: -webkit-optimize-contrast;
   backface-visibility: hidden;
   transform: translateZ(0);
+}
+
+.product-card {
+  position: relative;
+  background: var(--color-glass-bg);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid var(--color-glass-border);
+  border-radius: 1.5rem;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.product-card:hover {
+  transform: translateY(-6px) scale(1.01);
+  border-color: rgba(232, 154, 44, 0.5);
+  box-shadow: 0 20px 48px var(--color-glow-amber);
+}
+
+.product-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0.4) 100%);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.product-card:hover::before {
+  opacity: 1;
 }
 
 #hdLightboxImg {
@@ -79,3 +151,211 @@
   transition: none;
 }
 
+/* 2027 Buttons: amber gradient, rounded, subtle glow */
+.btn-amber {
+  background: linear-gradient(135deg, var(--color-amberbrand-500), var(--color-amberbrand-600));
+  color: #fff;
+  border: none;
+  border-radius: 0.9rem;
+  padding: 0.6rem 1.4rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 14px rgba(232, 154, 44, 0.35);
+}
+
+.btn-amber:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(232, 154, 44, 0.5);
+  filter: brightness(1.05);
+}
+
+.btn-amber:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 8px rgba(232, 154, 44, 0.35);
+}
+
+.btn-navy {
+  background: var(--color-navy-900);
+  color: #fff;
+  border: none;
+  border-radius: 0.9rem;
+  padding: 0.6rem 1.4rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 14px rgba(10, 29, 55, 0.3);
+}
+
+.btn-navy:hover {
+  background: var(--color-navy-700);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(10, 29, 55, 0.4);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--color-navy-900);
+  border: 1px solid var(--color-line);
+  border-radius: 0.9rem;
+  padding: 0.6rem 1.4rem;
+  font-weight: 700;
+  transition: all 0.3s ease;
+}
+
+.btn-ghost:hover {
+  background: var(--color-amberbrand-50);
+  border-color: var(--color-amberbrand-500);
+  color: var(--color-amberbrand-600);
+}
+
+/* 2027 Inputs & selects: glass */
+input, select, textarea {
+  background: var(--color-glass-bg);
+  border: 1px solid var(--color-glass-border);
+  border-radius: 0.9rem;
+  padding: 0.65rem 1rem;
+  color: var(--color-navy-900);
+  font-weight: 600;
+  transition: all 0.3s ease;
+  backdrop-filter: blur(8px);
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--color-amberbrand-500);
+  box-shadow: 0 0 0 4px rgba(232, 154, 44, 0.15);
+  background: #fff;
+}
+
+/* Badge 2027: softer, pill-shaped */
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.badge-pill.bestseller {
+  background: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.badge-pill.hit-sezonu {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.badge-pill.nowosc {
+  background: #fefce8;
+  color: #713f12;
+  border: 1px solid #fde68a;
+}
+
+/* Gradient text for headings */
+.text-gradient {
+  background: linear-gradient(135deg, var(--color-navy-900), var(--color-amberbrand-600));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Section heading underline */
+.section-title {
+  position: relative;
+  display: inline-block;
+}
+
+.section-title::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  width: 40%;
+  height: 4px;
+  background: linear-gradient(90deg, var(--color-amberbrand-500), transparent);
+  border-radius: 2px;
+}
+
+/* Scrollbar 2027: thin, subtle */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(0,0,0,0.04);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--color-amberbrand-500), var(--color-navy-900));
+  border-radius: 10px;
+  border: 2px solid rgba(0,0,0,0);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, var(--color-amberbrand-600), var(--color-navy-700));
+}
+
+/* Cards in catalog grid: ensure aspect-square images stay crisp */
+.catalog-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.product-card:hover .catalog-card-img {
+  transform: scale(1.05);
+}
+
+/* Price emphasis */
+.price-main {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* Pack badge */
+.pack-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.6rem;
+  background: rgba(10, 29, 55, 0.06);
+  color: var(--color-navy-900);
+  border: 1px solid rgba(10, 29, 55, 0.12);
+  border-radius: 0.6rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* Empty state */
+.empty-state {
+  text-align: center;
+  padding: 4rem 1rem;
+  color: #6b7280;
+}
+.empty-state .empty-icon {
+  font-size: 3rem;
+  margin-bottom: 1rem;
+  opacity: 0.4;
+}
+
+/* Admin/product edit forms: glass panel */
+.admin-panel {
+  background: var(--color-glass-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--color-glass-border);
+  border-radius: 1.5rem;
+  padding: 1.5rem;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.08);
+}

@@ -175,7 +175,7 @@ interface ImageSearchMatch {
   isExact?: boolean;
 }
 
-const PAGE_STEP = 48;
+const PAGE_STEP = 80;
 
 const state: {
   products: Product[];
@@ -971,11 +971,7 @@ function renderCatalog() {
         );
 
         return `
-          <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border ${
-            isExactAiMatch ? "border-emerald-500 ring-2 ring-emerald-500/25" : "border-line"
-          } overflow-hidden shadow-xs hover:shadow-lg hover:border-navy-900/20 transition duration-300 flex flex-col group cursor-pointer ${
-            isSoldOut ? "opacity-70" : ""
-          }">
+          <article data-quick-view="${escapeHtml(p.id)}" class="product-card flex flex-col group cursor-pointer ${isSoldOut ? "opacity-70" : ""}">
             <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
               <img
                 src="${escapeHtml(imgSrc)}"
@@ -983,7 +979,7 @@ function renderCatalog() {
                 ${loadingAttrs}
                 data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
                 data-hd-zoom="${escapeHtml(p.id)}"
-                class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500 cursor-zoom-in"
+                class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain group-hover:scale-[1.05] transition duration-500 cursor-zoom-in"
               >
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
                 ${
@@ -1062,11 +1058,7 @@ function renderCatalog() {
                 </div>
                 <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                   isSoldOut ? "disabled" : ""
-                } class="flex-1 h-10 ${
-                  isSoldOut
-                    ? "bg-slate-200 text-slate-400 cursor-not-allowed"
-                    : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
-                } text-xs font-bold rounded-2xl transition shadow-xs">
+                } class="flex-1 h-10 btn-amber ${isSoldOut ? "opacity-50 cursor-not-allowed" : ""} text-xs font-bold transition shadow-xs">
                   ${isSoldOut ? "Wyprzedany" : "Dodaj do koszyka"}
                 </button>
               </div>
@@ -1187,9 +1179,9 @@ function renderBestseller() {
         const loadingAttrs =
           idx < 24 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         return `
-          <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg transition duration-300 flex flex-col group cursor-pointer">
+          <article data-quick-view="${escapeHtml(p.id)}" class="product-card flex flex-col group cursor-pointer">
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500 cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain group-hover:scale-[1.05] transition duration-500 cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
             <div class="absolute top-3 left-3">
               <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>
             </div>
@@ -1211,7 +1203,7 @@ function renderBestseller() {
               </div>
             </div>
             <div class="mt-auto flex items-center justify-between">
-              <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 h-9 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold rounded-xl transition shadow-xs">Dodaj</button>
+              <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 h-9 btn-amber text-xs font-bold transition shadow-xs">Dodaj</button>
               <button type="button" data-quick-view="${escapeHtml(p.id)}" class="w-9 h-9 text-navy-600 hover:text-amberbrand-600 transition"><span class="text-xs">↗</span></button>
             </div>
           </div>
