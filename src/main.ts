@@ -3995,7 +3995,7 @@ async function init() {
     fetch("/pimg/manifest.json?v=hd4")
       .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
       .catch((): Record<string, string> => ({})),
-    fetch("/pimg/extra-products.json?v=hd5")
+    fetch("/pimg/extra-products.json?v=hd6")
       .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
       .catch((): Product[] => []),
   ]);
