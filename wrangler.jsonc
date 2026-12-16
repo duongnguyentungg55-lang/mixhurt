@@ -41,14 +41,14 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/command-center", "/command-center/*", "/command-center.html"]
   },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "mixhurtwolka-db",
-      "database_id": "1d64b532-c360-441a-9522-c7c39b1dfbed",
-      "migrations_dir": "migrations"
-    }
-  ],
+"d1_databases": [
+{
+"binding": "DB",
+"database_name": "mixhurtwolka-db",
+"database_id": "8d1f9746-3d6c-465c-a1af-ee345e30f3da",
+"migrations_dir": "migrations"
+}
+],
   "ai": {
     "binding": "AI"
   },
