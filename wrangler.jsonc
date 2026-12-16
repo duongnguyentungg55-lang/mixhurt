@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "mixhurtwolka",
+  "account_id": "336a23de17177a83bc57017dcf49e475",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
