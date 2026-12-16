@@ -140,6 +140,7 @@ const OFFICIAL_LOGO_SVG = `
 const CATEGORY_LIST = [
   { id: "Wszystkie", label: "Wszystkie kategorie" },
   { id: "Odzież", label: "🧥 Odzież" },
+  { id: "Odzież (inne)", label: "👕 Odzież (inne)" },
   { id: "Piżamy i Bielizna", label: "🌙 Piżamy i Bielizna" },
   { id: "Obuwie", label: "🥾 Obuwie" },
   { id: "Torebki i Plecaki", label: "👜 Torebki i Plecaki" },
@@ -4171,6 +4172,24 @@ function bindEvents() {
   });
   document.getElementById("viberConfigForm")?.addEventListener("submit", (e) => {
     void saveViberConfig(e as SubmitEvent);
+  });
+
+  // Admin panel open / logout buttons
+  document.getElementById("adminStatusPill")?.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest("[data-action]");
+    if (!btn) return;
+    const action = btn.dataset.action;
+    if (action === "open-admin-panel") {
+      void openAdminEntry();
+    } else if (action === "logout-admin") {
+      void logoutAdmin();
+    }
+  });
+  document.querySelectorAll<HTMLElement>("[data-action='open-admin-panel']").forEach((el) => {
+    el.addEventListener("click", () => void openAdminEntry());
+  });
+  document.querySelectorAll<HTMLElement>("[data-action='logout-admin']").forEach((el) => {
+    el.addEventListener("click", () => void logoutAdmin());
   });
 
   bindHdLightboxInteractions();
