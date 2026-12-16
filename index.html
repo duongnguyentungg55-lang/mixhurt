@@ -266,10 +266,27 @@
 
     <!-- 2. DANH MỤC LỌC (Category Filter) -->
     <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 sm:py-4">
-        <div id="categoryAccordion" class="w-full sm:w-96">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-96">
+                <label for="categorySelect" class="sr-only">Kategoria</label>
+                <select id="categorySelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
+                    <option value="Wszystkie">Wszystkie kategorie</option>
+                </select>
+                <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                </svg>
+            </div>
+            <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-80">
+                <label for="productGroupSelect" class="sr-only">Grupa / Rodzaj produktu</label>
+                <select id="productGroupSelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
+                    <option value="Wszystkie">Wszystkie rodzaje produktów</option>
+                </select>
+                <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                </svg>
+            </div>
         </div>
     </section>
-
     <!-- 3. NAJLEPSIEJ SPRZEDAJĄCE SIĘ (Hàng bán chạy) -->
     <section id="bestseller-section" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 relative overflow-hidden">
         <div class="absolute inset-0 bg-gradient-to-tr from-navy-900 via-navy-900/85 to-navy-900/35" style="height: 400px;"></div>
