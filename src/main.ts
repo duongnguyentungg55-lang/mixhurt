@@ -1164,6 +1164,8 @@ function renderCatalog() {
       img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
     }
   });
+
+  renderPagination(fullList.length);
 }
 
 function renderBestseller() {
