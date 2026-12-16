@@ -478,6 +478,7 @@ function updateAdminUI() {
   }
   if (state.products.length > 0) {
     renderCatalog();
+    renderBestseller();
     if (state.imageSearch.active) {
       renderImageSearchBanner();
     }
@@ -676,7 +677,16 @@ function getFilteredProducts(): Product[] {
       return (mb?.score || 0) - (ma?.score || 0);
     });
   } else {
+    const badgeRank = (b: Product) => {
+      if (b.badge === "BESTSELLER") return 0;
+      if (b.badge === "HIT SEZONU") return 1;
+      if (b.badge === "NOWOŚĆ") return 2;
+      return 3;
+    };
     list.sort((a, b) => {
+      const aRank = badgeRank(a);
+      const bRank = badgeRank(b);
+      if (aRank !== bRank) return aRank - bRank;
       const aStatic = (a.imageUrl || "").startsWith("/pimg/") ? 0 : 1;
       const bStatic = (b.imageUrl || "").startsWith("/pimg/") ? 0 : 1;
       return aStatic - bStatic;
@@ -1078,6 +1088,62 @@ function renderCatalog() {
       img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
     }
   });
+}
+
+function renderBestseller() {
+  const grid = document.getElementById("bestsellerGrid");
+  const empty = document.getElementById("bestsellerEmpty");
+  const section = document.getElementById("bestseller-section");
+  if (!grid || !empty || !section) return;
+
+  const best = state.products
+    .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p))
+    .slice(0, 20);
+
+  if (best.length === 0) {
+    section.classList.add("hidden");
+    empty.classList.remove("hidden");
+    return;
+  }
+  section.classList.remove("hidden");
+  empty.classList.add("hidden");
+
+  grid.innerHTML = best
+    .map((p) => {
+      const imgSrc = safeImageSrc(p.imageUrl);
+      return `
+        <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg transition duration-300 flex flex-col group cursor-pointer">
+          <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
+            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500" loading="lazy" decoding="async" data-fallback-label="${escapeHtml(getDisplayProductName(p))}">
+            <div class="absolute top-3 left-3">
+              <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>
+            </div>
+          </div>
+          <div class="p-3 sm:p-4 flex-1 flex flex-col">
+            <div class="flex items-center justify-between gap-1 text-[10px] mb-1">
+              <span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold uppercase tracking-tighter">${escapeHtml(p.category)}</span>
+            </div>
+            <h3 data-quick-view="${escapeHtml(p.id)}" class="font-display font-bold text-navy-900 text-sm leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2">${escapeHtml(getDisplayProductName(p))}</h3>
+            <p class="text-xs text-slate-500 mb-2 line-clamp-1">${escapeHtml(p.variant || `Pakiet ${p.packSize} szt.`)}</p>
+            <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-3">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(p.packPrice)}</span>
+                <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>
+              </div>
+              <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
+                <span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(p.packPrice)}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>
+                <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(p)} szt./pak.</span>
+              </div>
+            </div>
+            <div class="mt-auto flex items-center justify-between">
+              <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 h-9 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold rounded-xl transition shadow-xs">Dodaj</button>
+              <button type="button" data-quick-view="${escapeHtml(p.id)}" class="w-9 h-9 text-navy-600 hover:text-amberbrand-600 transition"><span class="text-xs">↗</span></button>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
 }
 
 function openQuickView(id: string) {
