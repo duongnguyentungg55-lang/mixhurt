@@ -3103,6 +3103,362 @@ app.get("/command-center", serveCommandCenter);
 app.get("/command-center/", serveCommandCenter);
 app.get("/command-center.html", serveCommandCenter);
 
+
+
+// ============================================================================
+// PUBLIC HOT HIT INTERACTION (no auth required - for shop customers)
+// ============================================================================
+
+app.post("/api/hothit/interaction", async (c) => {
+  let body: { product_id?: unknown; action?: unknown; source?: unknown; meta_json?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const productId = typeof body.product_id === "string" ? body.product_id.trim() : "";
+  const action = typeof body.action === "string" ? body.action.trim() : "";
+  const source = typeof body.source === "string" ? body.source.trim() : "shop";
+  const metaJson = typeof body.meta_json === "string" ? body.meta_json : "{}";
+
+  if (!productId || !action) {
+    return c.json({ error: "product_id i action są wymagane." }, 400);
+  }
+
+  const validActions = new Set(["view", "add_to_cart", "fb_post_prepare", "new_product_source"]);
+  if (!validActions.has(action)) {
+    return c.json({ error: "Nieprawidłowy typ akcji." }, 400);
+  }
+
+  const id = `${action}_${productId}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const now = Date.now();
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO product_interactions (id, product_id, action, source, meta_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, productId, action, source, metaJson, now)
+      .run();
+  } catch (err) {
+    // Silent fail - interaction tracking should not break UX
+    return c.json({ ok: true, id });
+  }
+
+  return c.json({ ok: true, id });
+});
+
+// ============================================================================
+// HOT HIT / BESTSELLER DAILY TRACKING API
+// ============================================================================
+
+// Record a product interaction (view, add_to_cart, fb_post_prepare, new_product_source)
+app.post("/api/admin/hothit/interaction", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { product_id?: unknown; action?: unknown; source?: unknown; meta_json?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const productId = typeof body.product_id === "string" ? body.product_id.trim() : "";
+  const action = typeof body.action === "string" ? body.action.trim() : "";
+  const source = typeof body.source === "string" ? body.source.trim() : "shop";
+  const metaJson = typeof body.meta_json === "string" ? body.meta_json : "{}";
+
+  if (!productId || !action) {
+    return c.json({ error: "product_id i action są wymagane." }, 400);
+  }
+
+  const validActions = new Set(["view", "add_to_cart", "fb_post_prepare", "new_product_source"]);
+  if (!validActions.has(action)) {
+    return c.json({ error: "Nieprawidłowy typ akcji." }, 400);
+  }
+
+  const id = `${action}_${productId}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const now = Date.now();
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO product_interactions (id, product_id, action, source, meta_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, productId, action, source, metaJson, now)
+      .run();
+  } catch (err) {
+    return c.json({ error: `Błąd zapisywania interakcji: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+
+  return c.json({ ok: true, id });
+});
+
+// Get hot-hit ranking for a specific date (default today, Warsaw time)
+app.get("/api/admin/hothit/ranking", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const dateParam = c.req.query("date"); // YYYY-MM-DD
+  const now = new Date();
+  const warsawOffset = 1 * 60 * 60 * 1000; // CET/CEST approximation (UTC+1)
+  const today = new Date(now.getTime() + warsawOffset).toISOString().slice(0, 10);
+  const dateKey = dateParam || today;
+
+  try {
+    const rows = await c.env.DB.prepare(
+      `SELECT h.product_id, p.sku, p.name, p.category, p.badge, p.pack_price, p.pack_size,
+              p.image_url, h.posted_to_fb, h.score_24h, h.score_7d, h.rank_position
+       FROM product_hot_hit_daily h
+       LEFT JOIN products p ON p.id = h.product_id
+       WHERE h.date_key = ?
+       ORDER BY h.score_7d DESC, h.score_24h DESC
+       LIMIT 100`,
+    )
+      .bind(dateKey)
+      .all<{
+        product_id: string;
+        sku: string;
+        name: string;
+        category: string;
+        badge: string;
+        pack_price: number;
+        pack_size: number;
+        image_url: string;
+        posted_to_fb: number;
+        score_24h: number;
+        score_7d: number;
+        rank_position: number;
+      }>();
+
+    return c.json({ date: dateKey, products: rows.results || [] });
+  } catch (err) {
+    return c.json({ error: `Błąd pobierania rankingu: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+});
+
+// Mark a product as already posted to FB today
+app.post("/api/admin/hothit/mark-posted", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { product_id?: unknown; posted?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const productId = typeof body.product_id === "string" ? body.product_id.trim() : "";
+  const posted = typeof body.posted === "boolean" ? body.posted : true;
+
+  if (!productId) {
+    return c.json({ error: "product_id jest wymagany." }, 400);
+  }
+
+  const now = Date.now();
+  const warsawOffset = 1 * 60 * 60 * 1000;
+  const today = new Date(now.getTime() + warsawOffset).toISOString().slice(0, 10);
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(product_id, date_key) DO UPDATE SET
+         posted_to_fb = 1,
+         updated_at = excluded.updated_at`,
+    )
+      .bind(productId, today, now)
+      .run();
+  } catch (err) {
+    return c.json({ error: `Błąd oznaczania produktu: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+
+  return c.json({ ok: true, product_id: productId, date: today });
+});
+
+// Recompute hot-hit scores for a date (24h and 7d windows)
+app.post("/api/admin/hothit/update", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { date?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const now = Date.now();
+  const warsawOffset = 1 * 60 * 60 * 1000;
+  const today = new Date(now.getTime() + warsawOffset).toISOString().slice(0, 10);
+  const dateKey = typeof body.date === "string" ? body.date.trim() : today;
+
+  // Weight constants
+  const W_VIEW = 1;
+  const W_ADD_CART = 5;
+  const W_FB_POST = 10;
+  const W_NEW_SOURCE = 3;
+
+  try {
+    // Count interactions per product in last 24h and 7d
+    const ms24h = 24 * 60 * 60 * 1000;
+    const ms7d = 7 * 24 * 60 * 60 * 1000;
+    const nowTs = Date.now();
+    const cutoff24h = nowTs - ms24h;
+    const cutoff7d = nowTs - ms7d;
+
+    const interactionRows = await c.env.DB.prepare(
+      `SELECT product_id, action, COUNT(*) as cnt, MAX(created_at) as last_ts
+       FROM product_interactions
+       WHERE created_at >= ?
+       GROUP BY product_id, action`,
+    )
+      .bind(cutoff7d)
+      .all<{ product_id: string; action: string; cnt: number; last_ts: number }>();
+
+    // Aggregate scores per product
+    const scores = new Map<string, { score24h: number; score7d: number; lastTs: number }>();
+    for (const r of interactionRows.results || []) {
+      let w = 0;
+      if (r.action === "view") w = W_VIEW;
+      else if (r.action === "add_to_cart") w = W_ADD_CART;
+      else if (r.action === "fb_post_prepare") w = W_FB_POST;
+      else if (r.action === "new_product_source") w = W_NEW_SOURCE;
+
+      const existing = scores.get(r.product_id) || { score24h: 0, score7d: 0, lastTs: 0 };
+      existing.score7d += w * r.cnt;
+      existing.lastTs = Math.max(existing.lastTs, r.last_ts);
+      if (r.last_ts >= cutoff24h) {
+        existing.score24h += w * r.cnt;
+      }
+      scores.set(r.product_id, existing);
+    }
+
+    // Build ranked list sorted by 7d desc, then 24h desc
+    const ranked = Array.from(scores.entries())
+      .map(([productId, s]) => ({ productId, ...s }))
+      .sort((a, b) => b.score7d - a.score7d || b.score24h - a.score24h || b.lastTs - a.lastTs);
+
+    // Upsert daily records
+    for (let i = 0; i < ranked.length; i++) {
+      const item = ranked[i];
+      // Preserve existing posted_to_fb flag
+      const existing = await c.env.DB.prepare(
+        `SELECT posted_to_fb FROM product_hot_hit_daily WHERE product_id = ? AND date_key = ?`,
+      )
+        .bind(item.productId, dateKey)
+        .first<{ posted_to_fb: number }>();
+
+      const posted = existing ? Number(existing.posted_to_fb) : 0;
+
+      await c.env.DB.prepare(
+        `INSERT INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, score_24h, score_7d, rank_position, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(product_id, date_key) DO UPDATE SET
+           posted_to_fb = excluded.posted_to_fb,
+           score_24h = excluded.score_24h,
+           score_7d = excluded.score_7d,
+           rank_position = excluded.rank_position,
+           updated_at = excluded.updated_at`,
+      )
+        .bind(item.productId, dateKey, posted, item.score24h, item.score7d, i + 1, now)
+        .run();
+    }
+
+    // Also insert zero-score rows for products that have badge BESTSELLER/HIT SEZONU but no interactions today
+    const badgeRows = await c.env.DB.prepare(
+      `SELECT id FROM products WHERE badge IN ('BESTSELLER', 'HIT SEZONU')`,
+    ).all<{ id: string }>();
+
+    for (const r of badgeRows.results || []) {
+      const already = await c.env.DB.prepare(
+        `SELECT 1 AS ok FROM product_hot_hit_daily WHERE product_id = ? AND date_key = ?`,
+      )
+        .bind(r.id, dateKey)
+        .first<{ ok: number }>();
+
+      if (!already) {
+        await c.env.DB.prepare(
+          `INSERT INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, score_24h, score_7d, rank_position, updated_at)
+           VALUES (?, ?, 0, 0, 0, 0, ?)`,
+        )
+          .bind(r.id, dateKey, now)
+          .run();
+      }
+    }
+
+    return c.json({
+      ok: true,
+      date: dateKey,
+      computed: ranked.length,
+      message: "Zaktualizowano wyniki Hot Hit.",
+    });
+  } catch (err) {
+    return c.json({ error: `Błąd aktualizacji Hot Hit: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+});
+
+// Get manual hot-hit source links
+app.get("/api/admin/hothit/sources", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  try {
+    const rows = await c.env.DB.prepare(
+      `SELECT id, title, url, source_type, notes, created_at, updated_at
+       FROM hothit_source_links
+       ORDER BY created_at DESC`,
+    ).all<{ id: string; title: string; url: string; source_type: string; notes: string; created_at: number; updated_at: number }>();
+
+    return c.json({ sources: rows.results || [] });
+  } catch (err) {
+    return c.json({ error: `Błąd pobierania źródeł: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+});
+
+// Add a manual hot-hit source link
+app.post("/api/admin/hothit/sources", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { title?: unknown; url?: unknown; source_type?: unknown; notes?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
+  }
+
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const url = typeof body.url === "string" ? body.url.trim() : "";
+  const sourceType = typeof body.source_type === "string" ? body.source_type.trim() : "manual";
+  const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+
+  if (!title || !url) {
+    return c.json({ error: "title i url są wymagane." }, 400);
+  }
+
+  const id = `link_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const now = Date.now();
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO hothit_source_links (id, title, url, source_type, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, title, url, sourceType, notes, now, now)
+      .run();
+  } catch (err) {
+    return c.json({ error: `Błąd dodawania źródła: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+
+  return c.json({ ok: true, id });
+});
+
+// ============================================================================
+
 // Fallback for non-API routes -> delegate to Static Assets (SPA handling)
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 

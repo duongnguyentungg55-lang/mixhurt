@@ -285,6 +285,23 @@ function escapeHtml(raw: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+async function recordInteraction(productId: string, action: string, source = "shop", meta: Record<string, unknown> = {}) {
+  try {
+    const metaJson = JSON.stringify(meta);
+    const res = await fetch("/api/hothit/interaction", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: productId, action, source, meta_json: metaJson }),
+    });
+    if (!res.ok) {
+      // Silent fail - interaction tracking should not break UX
+      console.warn("[hothit] interaction tracking failed:", res.status);
+    }
+  } catch {
+    // Silent fail
+  }
+}
+
 function safeImageSrc(url: string): string {
   const trimmed = (url || "").trim();
   if (!trimmed) return "";
@@ -1292,75 +1309,162 @@ function renderBestsellerFbTab() {
   const listEl = document.getElementById("fbpostList");
   if (!listEl) return;
 
-  const best = state.products
-    .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p));
+  listEl.innerHTML = `<div class="flex flex-col items-center justify-center py-8">
+    <div class="w-8 h-8 rounded-full border-2 border-navy-900 border-t-transparent animate-spin shrink-0 mb-2"></div>
+    <p class="text-xs text-slate-500">Ładowanie listy bestsellerów...</p>
+  </div>`;
 
-  if (best.length === 0) {
-    listEl.innerHTML = `<div class="text-center py-10 bg-surface rounded-2xl border border-line text-sm text-slate-500">Không có sản phẩm BESTSELLER/HIT SEZONU nào.</div>`;
-    return;
-  }
+  (async () => {
+    const shopName = state.settings.storeName || "Mix Hurt Wolka";
+    const waLink = `https://wa.me/${(state.settings.whatsapp || "").replace(/\D/g, "")}`;
 
-  const shopName = state.settings.storeName || "Mix Hurt Wolka";
-  const waLink = `https://wa.me/${(state.settings.whatsapp || "").replace(/\D/g, "")}`;
+    let products = [];
+    let dateKey = "";
 
-  listEl.innerHTML = best
-    .map((p) => {
-      const imgSrc = safeImageSrc(p.imageUrl);
-      const name = getDisplayProductName(p);
-      const priceNetto = formatPLN(p.packPrice);
-      const priceBrutto = formatGrossPLN(p.packPrice);
-      const pack = getEffectivePackSize(p);
-      const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
+    try {
+      const res = await fetch("/api/admin/hothit/ranking");
+      if (res.ok) {
+        const data = await res.json();
+        products = data.products || [];
+        dateKey = data.date || "";
+      }
+    } catch {
+      // Silent fail, fall back to local state
+    }
 
-      return `
-        <div class="flex flex-col sm:flex-row gap-3 p-3 rounded-2xl border border-line bg-white items-center">
-          <div class="relative aspect-square w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-surface flex-shrink-0">
-            <img src="${escapeHtml(imgSrc || "")}" alt="${escapeHtml(name)}" class="w-full h-full object-contain ${!imgSrc ? "opacity-30" : ""}">
-            ${p.badge ? `<span class="absolute top-1 left-1 px-2 py-0.5 rounded text-[10px] font-extrabold ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>` : ""}
-          </div>
-          <div class="flex-1 min-w-0">
-            <h4 class="font-bold text-navy-900 text-sm leading-snug line-clamp-2">${escapeHtml(name)}</h4>
-            <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(p.category || "")} • ${escapeHtml(p.variant || "")}</p>
-            <div class="flex items-baseline gap-1 mt-1">
-              <span class="font-extrabold text-navy-900 text-sm">${priceNetto}</span>
-              <span class="text-xs text-slate-400">/ pakiet (${pack} szt.)</span>
-              <span class="text-xs text-slate-400 ml-2">• ${priceBrutto} brutto</span>
+    // Fallback: use local state if API fails or not admin
+    if (products.length === 0) {
+      products = state.products
+        .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p))
+        .map((p) => ({
+          product_id: p.id,
+          sku: p.sku,
+          name: p.name,
+          category: p.category,
+          badge: p.badge,
+          pack_price: p.packPrice,
+          pack_size: p.packSize,
+          image_url: p.imageUrl,
+          posted_to_fb: 0,
+          score_24h: 0,
+          score_7d: 0,
+          rank_position: 0,
+        }));
+    }
+
+    if (products.length === 0) {
+      listEl.innerHTML = `<div class="text-center py-10 bg-surface rounded-2xl border border-line text-sm text-slate-500">Brak produktów BESTSELLER/HIT SEZONU.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = products
+      .map((p) => {
+        const imgSrc = safeImageSrc(p.image_url || "");
+        const name = getDisplayProductName({ ...p, name: p.name || "", variant: p.variant || "" });
+        const priceNetto = formatPLN(p.pack_price || 0);
+        const priceBrutto = formatGrossPLN(p.pack_price || 0);
+        const pack = getEffectivePackSize({ ...p, packSize: p.pack_size || 0 });
+        const posted = Number(p.posted_to_fb) === 1;
+        const score7d = Math.round((p.score_7d || 0) * 10) / 10;
+        const score24h = Math.round((p.score_24h || 0) * 10) / 10;
+
+        const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
+
+        const rankBadge = p.rank_position > 0
+          ? `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold ${score7d >= 50 ? "bg-amberbrand-500 text-white" : "bg-surface text-slate-500 border border-line"}">#${p.rank_position}</span>`
+          : `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-surface text-slate-500 border border-line">—</span>`;
+
+        const postedBadge = posted
+          ? `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-100">✓ Opublikowane dziś</span>`
+          : `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amberbrand-50 text-amberbrand-700 border border-amberbrand-100">Do opublikowania</span>`;
+
+        return `
+          <div data-hothit-product="${escapeHtml(p.product_id)}" class="flex flex-col sm:flex-row gap-3 p-3 rounded-2xl border border-line bg-white items-center ${posted ? "opacity-70" : ""}">
+            <div class="relative aspect-square w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-surface flex-shrink-0">
+              <img src="${escapeHtml(imgSrc || "")}" alt="${escapeHtml(name)}" class="w-full h-full object-contain ${!imgSrc ? "opacity-30" : ""}">
+              ${p.badge ? `<span class="absolute top-1 left-1 px-2 py-0.5 rounded text-[10px] font-extrabold ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>` : ""}
+              <span class="absolute top-1 right-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-amberbrand-500 text-white shadow-sm">${rankBadge}</span>
+            </div>
+            <div class="flex-1 min-w-0">
+              <h4 class="font-bold text-navy-900 text-sm leading-snug line-clamp-2">${escapeHtml(name)}</h4>
+              <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(p.category || "")} • ${escapeHtml(p.sku || "")}</p>
+              <div class="flex items-baseline gap-1 mt-1">
+                <span class="font-extrabold text-navy-900 text-sm">${priceNetto}</span>
+                <span class="text-xs text-slate-400">/ pakiet (${pack} szt.)</span>
+                <span class="text-xs text-slate-400 ml-2">• ${priceBrutto} brutto</span>
+              </div>
+              <div class="flex items-center gap-1 mt-2">
+                <span class="text-[10px] font-bold text-slate-400">7d: ${score7d} • 24h: ${score24h}</span>
+                <span class="ml-auto">${postedBadge}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" data-fbpost-prepare="${escapeHtml(p.product_id)}" class="px-3 py-2 rounded-xl ${posted ? "bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed" : "bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200"} text-xs font-bold transition cursor-pointer whitespace-nowrap ${posted ? "disabled" : ""}>
+                ${posted ? "Już opublikowane" : "Chuẩn bị đăng FB"}
+              </button>
+              ${!posted ? `
+                <button type="button" data-hothit-mark-posted="${escapeHtml(p.product_id)}" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition cursor-pointer whitespace-nowrap">
+                  Oznacz jako opublikowane
+                </button>
+              ` : ""}
             </div>
           </div>
-          <button type="button" data-fbpost-prepare="${escapeHtml(p.id)}" class="px-3 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer whitespace-nowrap">
-            Chuẩn bị đăng FB
-          </button>
-        </div>
-      `;
-    })
-    .join("");
+        `;
+      })
+      .join("");
 
-  // Gắn sự kiện copy nội dung FB
-  listEl.querySelectorAll<HTMLElement>("[data-fbpost-prepare]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.fbpostPrepare || "";
-      const p = state.products.find((x) => x.id === id);
-      if (!p) return;
-      const name = getDisplayProductName(p);
-      const priceNetto = formatPLN(p.packPrice);
-      const priceBrutto = formatGrossPLN(p.packPrice);
-      const pack = getEffectivePackSize(p);
-      const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
+    // Gắn sự kiện copy nội dung FB
+    listEl.querySelectorAll<HTMLElement>("[data-fbpost-prepare]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.fbpostPrepare || "";
+        const p = products.find((x) => x.product_id === id);
+        if (!p) return;
 
-      const ta = document.createElement("textarea");
-      ta.value = fbText;
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand("copy");
-        showToast("Đã sao chép nội dung đăng Facebook!");
-      } catch {
-        showToast("Không sao chép được nội dung", "error");
-      } finally {
-        document.body.removeChild(ta);
-      }
+        void recordInteraction(id, "fb_post_prepare", "shop", { source: "fb_post_tab" });
+
+        const name = getDisplayProductName({ ...p, name: p.name || "", variant: p.variant || "" });
+        const priceNetto = formatPLN(p.pack_price || 0);
+        const priceBrutto = formatGrossPLN(p.pack_price || 0);
+        const pack = getEffectivePackSize({ ...p, packSize: p.pack_size || 0 });
+        const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
+
+        const ta = document.createElement("textarea");
+        ta.value = fbText;
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          showToast("Đã sao chép nội dung đăng Facebook!");
+        } catch {
+          showToast("Không sao chép được nội dung", "error");
+        } finally {
+          document.body.removeChild(ta);
+        }
+      });
     });
-  });
+
+    // Gắn sự kiện đánh dấu đã đăng
+    listEl.querySelectorAll<HTMLElement>("[data-hothit-mark-posted]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.hothitMarkPosted || "";
+        try {
+          const res = await fetch("/api/admin/hothit/mark-posted", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ product_id: id, posted: true }),
+          });
+          if (res.ok) {
+            showToast("Đã đánh dấu sản phẩm là đã đăng bài hôm nay!");
+            renderBestsellerFbTab();
+          } else {
+            showToast("Không đánh dấu được sản phẩm", "error");
+          }
+        } catch {
+          showToast("Lỗi kết nối khi đánh dấu sản phẩm", "error");
+        }
+      });
+    });
+  })();
 }
 
 
@@ -1371,6 +1475,7 @@ function openQuickView(id: string) {
   if (!p) return;
   state.qvProductId = id;
   state.qvQty = 1;
+  void recordInteraction(id, "view", "shop", { source: "quick_view" });
   const unitPrice = getUnitPrice(p);
   const isSoldOut = p.stock === "Wyprzedany";
   const imgSrc = safeImageSrc(p.imageUrl);
@@ -1941,6 +2046,7 @@ async function sendOrderDirect() {
 function addToCart(productId: string, cartons = 1) {
   const p = state.products.find((x) => x.id === productId);
   if (!p || p.stock === "Wyprzedany") return;
+  void recordInteraction(productId, "add_to_cart", "shop", { cartons, source: "add_to_cart" });
   const ex = state.cart.find((i) => i.productId === productId);
   if (ex) ex.cartons += cartons;
   else state.cart.push({ productId, cartons });
@@ -4309,6 +4415,30 @@ function bindEvents() {
     renderBestsellerFbTab();
   });
 
+  // FB Post tab: recompute hot-hit scores for today
+  document.getElementById("update-hothit")?.addEventListener("click", async () => {
+    const btn = document.getElementById("update-hothit");
+    const originalText = btn?.textContent || "";
+    if (btn) btn.textContent = "Đang cập nhật...";
+    try {
+      const res = await fetch("/api/admin/hothit/update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        showToast(`Đã cập nhật Hot Hit: ${data.computed || 0} sản phẩm`);
+        renderBestsellerFbTab();
+      } else {
+        showToast("Không cập nhật được Hot Hit", "error");
+      }
+    } catch {
+      showToast("Lỗi kết nối khi cập nhật Hot Hit", "error");
+    } finally {
+      if (btn) btn.textContent = originalText;
+    }
+  });
   bindHdLightboxInteractions();
 
   document.querySelectorAll<HTMLImageElement>("img.js-hero-img").forEach((img) => {
