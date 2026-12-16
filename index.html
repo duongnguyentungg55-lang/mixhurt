@@ -738,6 +738,9 @@
                 <button type="button" id="tabBtnViber" data-admin-tab="viber" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
                     📱 Viber AI &amp; Logo
                 </button>
+                <button type="button" id="tabBtnFbpost" data-admin-tab="fbpost" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
+                    📢 Bestseller & FB Post
+                </button>
             </div>
 
             <div class="flex-1 overflow-y-auto p-6">
@@ -1161,6 +1164,18 @@
                         </div>
                         <div id="viberFeedList" class="space-y-2.5"></div>
                     </div>
+                </div>
+
+                <!-- TAB 5: BESTSELLER & FB POST -->
+                <div id="adminTabFbpost" class="hidden space-y-4">
+                    <div class="flex items-center justify-between gap-3">
+                        <h4 class="font-display font-bold text-base text-navy-900">Sản phẩm bán chạy — chuẩn bị đăng Facebook</h4>
+                        <button type="button" data-action="refresh-fbpost" class="px-3.5 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
+                            ↻ Tải lại
+                        </button>
+                    </div>
+                    <p class="text-xs text-slate-500">Chọn sản phẩm BESTSELLER/HIT SEZONU để sao chép nội dung đăng lên Facebook Page.</p>
+                    <div id="fbpostList" class="space-y-2.5 max-h-[60vh] overflow-y-auto pr-2"></div>
                 </div>
             </div>
         </div>

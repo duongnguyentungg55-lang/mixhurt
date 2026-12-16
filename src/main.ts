@@ -1288,6 +1288,83 @@ function renderPagination(totalItems: number) {
   container.innerHTML = html;
 }
 
+function renderBestsellerFbTab() {
+  const listEl = document.getElementById("fbpostList");
+  if (!listEl) return;
+
+  const best = state.products
+    .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p));
+
+  if (best.length === 0) {
+    listEl.innerHTML = `<div class="text-center py-10 bg-surface rounded-2xl border border-line text-sm text-slate-500">Không có sản phẩm BESTSELLER/HIT SEZONU nào.</div>`;
+    return;
+  }
+
+  const shopName = state.settings.storeName || "Mix Hurt Wolka";
+  const waLink = `https://wa.me/${(state.settings.whatsapp || "").replace(/\D/g, "")}`;
+
+  listEl.innerHTML = best
+    .map((p) => {
+      const imgSrc = safeImageSrc(p.imageUrl);
+      const name = getDisplayProductName(p);
+      const priceNetto = formatPLN(p.packPrice);
+      const priceBrutto = formatGrossPLN(p.packPrice);
+      const pack = getEffectivePackSize(p);
+      const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
+
+      return `
+        <div class="flex flex-col sm:flex-row gap-3 p-3 rounded-2xl border border-line bg-white items-center">
+          <div class="relative aspect-square w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-surface flex-shrink-0">
+            <img src="${escapeHtml(imgSrc || "")}" alt="${escapeHtml(name)}" class="w-full h-full object-contain ${!imgSrc ? "opacity-30" : ""}">
+            ${p.badge ? `<span class="absolute top-1 left-1 px-2 py-0.5 rounded text-[10px] font-extrabold ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>` : ""}
+          </div>
+          <div class="flex-1 min-w-0">
+            <h4 class="font-bold text-navy-900 text-sm leading-snug line-clamp-2">${escapeHtml(name)}</h4>
+            <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(p.category || "")} • ${escapeHtml(p.variant || "")}</p>
+            <div class="flex items-baseline gap-1 mt-1">
+              <span class="font-extrabold text-navy-900 text-sm">${priceNetto}</span>
+              <span class="text-xs text-slate-400">/ pakiet (${pack} szt.)</span>
+              <span class="text-xs text-slate-400 ml-2">• ${priceBrutto} brutto</span>
+            </div>
+          </div>
+          <button type="button" data-fbpost-prepare="${escapeHtml(p.id)}" class="px-3 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer whitespace-nowrap">
+            Chuẩn bị đăng FB
+          </button>
+        </div>
+      `;
+    })
+    .join("");
+
+  // Gắn sự kiện copy nội dung FB
+  listEl.querySelectorAll<HTMLElement>("[data-fbpost-prepare]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.fbpostPrepare || "";
+      const p = state.products.find((x) => x.id === id);
+      if (!p) return;
+      const name = getDisplayProductName(p);
+      const priceNetto = formatPLN(p.packPrice);
+      const priceBrutto = formatGrossPLN(p.packPrice);
+      const pack = getEffectivePackSize(p);
+      const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
+
+      const ta = document.createElement("textarea");
+      ta.value = fbText;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Đã sao chép nội dung đăng Facebook!");
+      } catch {
+        showToast("Không sao chép được nội dung", "error");
+      } finally {
+        document.body.removeChild(ta);
+      }
+    });
+  });
+}
+
+
+
 
 function openQuickView(id: string) {
   const p = state.products.find((x) => x.id === id);
@@ -1983,13 +2060,14 @@ function closeAdminPanel() {
   document.body.style.overflow = "";
 }
 
-function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "viber") {
-  const map: Array<{ key: "orders" | "add" | "manage" | "settings" | "viber"; id: string }> = [
+function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "viber" | "fbpost") {
+  const map: Array<{ key: "orders" | "add" | "manage" | "settings" | "viber" | "fbpost"; id: string }> = [
     { key: "orders", id: "Orders" },
     { key: "add", id: "Add" },
     { key: "manage", id: "Manage" },
     { key: "settings", id: "Settings" },
     { key: "viber", id: "Viber" },
+    { key: "fbpost", id: "Fbpost" },
   ];
   for (const item of map) {
     const active = item.key === tab;
@@ -2004,6 +2082,7 @@ function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "viber")
   if (tab === "manage") renderAdminProductList();
   if (tab === "orders") void loadAdminOrders();
   if (tab === "viber") void loadViberHub();
+  if (tab === "fbpost") renderBestsellerFbTab();
 }
 
 async function loadAdminOrders() {
@@ -4223,6 +4302,11 @@ function bindEvents() {
   });
   document.querySelectorAll<HTMLElement>("[data-action='logout-admin']").forEach((el) => {
     el.addEventListener("click", () => void logoutAdmin());
+  });
+
+  // FB Post tab: reload bestseller list
+  document.getElementById("refresh-fbpost")?.addEventListener("click", () => {
+    renderBestsellerFbTab();
   });
 
   bindHdLightboxInteractions();
