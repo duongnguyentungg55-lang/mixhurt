@@ -271,15 +271,16 @@
     </section>
 
     <!-- 3. NAJLEPSIEJ SPRZEDAJĄCE SIĘ (Hàng bán chạy) -->
-    <section id="bestseller-section" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
-        <div class="mb-8">
+    <section id="bestseller-section" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 relative overflow-hidden">
+        <div class="absolute inset-0 bg-gradient-to-tr from-navy-900 via-navy-900/85 to-navy-900/35" style="height: 400px;"></div>
+        <div class="relative z-10 mb-8">
             <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-navy-900 tracking-tight flex items-center gap-2">
                 <span class="w-1 h-8 bg-rose-600 rounded-full"></span>
                 Najlepiej sprzedające się
             </h2>
             <p class="text-slate-500 text-sm mt-1">Hit sezonu i bestsellery hurtowe z Wólki Kosowskiej — sprawdzone przez setki sklepów.</p>
         </div>
-        <div id="bestsellerGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4"></div>
+        <div id="bestsellerGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 relative z-10"></div>
         <div id="bestsellerEmpty" class="hidden text-center py-12">
             <div class="w-12 h-12 bg-navy-900/10 rounded-full flex items-center justify-center mx-auto mb-3">
                 <span class="text-navy-900 text-2xl">⭐</span>
