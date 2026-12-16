@@ -459,6 +459,42 @@
                 </button>
               </div>
 
+              <!-- Two-Box Output: Main Post + First Comment -->
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-4">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-bold text-mhw-lime flex items-center gap-1">
+                      <i data-lucide="file-text" class="w-3 h-3"></i>
+                      Nội dung bài đăng chính (0 link, 0 giá)
+                    </span>
+                    <span id="fbMainCharCount" class="text-[10px] font-mono text-mhw-muted">0 ký tự</span>
+                  </div>
+                  <textarea id="fbPostText" rows="10" oninput="FBComposer.updatePreview(); AntiShadowban.check()" placeholder="Treść posta po polsku pojawi się tutaj... (bez linków i cen)" class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-mhw-lime"></textarea>
+                </div>
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-bold text-sky-400 flex items-center gap-1">
+                      <i data-lucide="message-circle" class="w-3 h-3"></i>
+                      Bình luận đầu tiên – First Comment
+                    </span>
+                    <span id="fbFirstCommentCharCount" class="text-[10px] font-mono text-mhw-muted">0 ký tự</span>
+                  </div>
+                  <textarea id="fbFirstComment" rows="10" oninput="AntiShadowban.check()" placeholder="Link sản phẩm mixhurtwolka.shop + link WhatsApp + địa chỉ ul. Nadrzeczna 16, Wólka Kosowska (đăng trễ 45s sau bài chính)..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-sky-400"></textarea>
+                </div>
+              </div>
+
+              <!-- Anti-Shadowban Checklist -->
+              <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-bold uppercase text-mhw-lime flex items-center gap-1.5">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                    Anti-Shadowban
+                  </span>
+                  <span id="antiShadowbanStatus" class="text-[10px] font-mono text-mhw-muted">Chưa kiểm tra</span>
+                </div>
+                <div id="antiShadowbanList" class="space-y-1.5 text-xs"></div>
+              </div>
+
               <!-- Image Uploader (up to 50 images) -->
               <div>
                 <div class="flex items-center justify-between mb-1.5">
@@ -603,6 +639,21 @@
               <a href="https://www.facebook.com/groups/659133361663892" target="_blank" rel="noopener" class="px-2 py-0.5 rounded bg-mhw-surface border border-mhw-border text-gray-300 hover:border-mhw-lime">Hurtownia ↗</a>
             </div>
             <textarea id="trendFbFeedInput" rows="2" placeholder="Dán các bài đăng hot, nhu cầu hỏi mua sỉ ('Szukam...', 'Kto ma na stanie...') từ Bảng Tin hoặc Group FB tại đây để AI bắt đúng trend & đối chiếu kho Wólka..." class="w-full bg-mhw-surface border border-mhw-border rounded-lg p-2.5 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime"></textarea>
+          </div>
+
+          <!-- Trend Inbox Group B2B -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-lg p-3 space-y-2">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-bold text-mhw-lime flex items-center gap-1">
+                <i data-lucide="inbox" class="w-3 h-3"></i>
+                Trend Inbox Group B2B
+              </span>
+              <span class="text-[10px] font-mono text-mhw-muted">Nguồn: sources.txt (11 trang hurt Wólka)</span>
+            </div>
+            <textarea id="trendInboxB2B" rows="4" placeholder="Dán bài tìm nguồn hàng 'Szukam hurtowni / Hity na live' từ các group B2B Ba Poland (Wólka Kosowska, Hurt PL, Agd/Zabawki, Handel B2B)... AI sẽ đối chiếu trực tiếp kho 15.300 sản phẩm thật trên mixhurtwolka.shop" class="w-full bg-mhw-bg border border-mhw-border rounded-lg p-2.5 text-xs text-white placeholder-mhw-muted focus:outline-none focus:border-mhw-lime"></textarea>
+            <div class="flex items-center gap-2 text-[10px] font-mono text-mhw-muted">
+              <span>📦 Các nguồn tham chiếu: wolka-centrum.eu, hurtowniawolka.com, ehurtwolka.pl, wolkahurtownia.pl, centrumhurt.pl, gdonline.pl, wolkahurt.pl, e24wolka.eu, asg3hurt.com, wukonghurtownia.pl</span>
+            </div>
           </div>
         </div>
 
@@ -1083,6 +1134,7 @@
           enabled: false,
           lastMorningDate: '',
           lastNoonDate: '',
+          lastEveningDate: '',
           lastRunLog: ''
         },
         sharedGroupsToday: [],
@@ -1211,9 +1263,13 @@
 Jesteś głównym strategiem e-commerce B2B oraz copywriterem dla hurtowni Hurtownia MixHurt Wólka (Wólka Kosowska, Polska, strona główna: https://mixhurtwolka.shop, źródło zapasowe: https://wolka-centrum.eu/, telefon/WhatsApp: +48 880 659 992, Facebook: https://www.facebook.com/mixhurtwolka).
 KRYTYCZNE ZASADY BIZNESOWE:
 1. WSZYSTKIE opisy produktów, tytuły, posty na Facebooka, hashtagi i wezwania do działania (CTA) MUSZĄ być napisane w 100% w naturalnym, profesjonalnym języku polskim handlowym B2B. Zero języka wietnamskiego lub angielskiego w treściach dla klienta.
-2. ZAKAZ PODAWANIA CEN PUBLICZNYCH w postach na Facebooka oraz w opisach SEO na stronę internetową! Zamiast ceny zawsze kieruj klienta na Messenger lub telefon/WhatsApp (+48 880 659 992): "Zapytaj o cenę hurtową na Messengerze lub WhatsApp (+48 880 659 992)".
+2. ZAKAZ PODAWANIA CEN PUBLICZNYCH w postach na Facebooka oraz w opisach SEO na stronę internetową! Nigdy nie obiecuj cen na stronie www. Zamiast ceny zawsze kieruj klienta naturalnie do WhatsApp/Messenger: "Zapytaj o cenę hurtową" lub "Zapytaj o ofertę na Messengerze lub WhatsApp (+48 880 659 992)".
 3. Podkreślaj sprzedaż hurtową (całe kartony oraz palety), szybką wysyłkę w 24h na terenie Polski i UE (kurier DPD, InPost oraz przesyłki za pobraniem – COD) oraz odbiór osobisty w Wólce Kosowskiej.
 4. Jeśli analizujesz zdjęcia z hurtowni, ignoruj znaki wodne obcych boksów i opisuj wyłącznie sam towar pod marką Hurtownia MixHurt Wólka.
+5. NIGDY nie zaczynaj posta od całych wyrażeń W WIELKICH LITERACH (np. "HIT SPRZEDAŻOWY:", "NOWOŚĆ TYGODNIA:"). Zacznij od naturalnego hooka w języku polskim.
+6. Sekcja "Logistyka i dostawa" musi być skrócona do maksymalnie 1-2 krótkich linii i za każdym razem zmieniana forma przekazu (unikaj powtarzalnego wzorca).
+7. 70% treści posta powinno koncentrować się na mocnych stronach produktu, które łatwo zamykają sprzedaż dla właścicieli sklepów Live i butików, oraz na klarownym opisie pakietów/kartonów.
+8. Ogranicz do 3-5 emoji i 3-5 hashtagów SEO niszowych na posta (np. #hurtowniawolka #wolkakosowska #odziezhurt #hurtb2b #hitnalive).
 `;
 
       async function callSingleModel(modelName, apiKey, payload) {
@@ -1334,7 +1390,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
     const MetaGraphService = (() => {
       const MAX_PHOTOS = 50;
 
-      async function publishPost(message, images = [], onProgress = null) {
+      async function publishPost(message, images = [], onProgress = null, firstComment = null) {
         const { fbPageId, fbToken } = Store.get().config;
         const cleanToken = (fbToken || '').trim();
         if (cleanToken && !cleanToken.startsWith('EAA')) {
@@ -1395,6 +1451,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
           await Promise.all(Array.from({ length: concurrency }, () => worker()));
         }
 
+        // BƯỚC 1: Đăng bài chính (0 link, 0 giá) + ảnh HD
         const res = await fetch('/api/admin/facebook/publish', {
           method: 'POST',
           credentials: 'same-origin',
@@ -1413,6 +1470,25 @@ KRYTYCZNE ZASADY BIZNESOWE:
           }
           throw new Error(data?.error || 'Lỗi Graph API khi đăng bài.');
         }
+
+        // BƯỚC 2: Tự động chờ 45 giây rồi thả First Comment (link sản phẩm + WhatsApp + địa chỉ)
+        if (firstComment) {
+          await new Promise(resolve => setTimeout(resolve, 45000));
+          try {
+            await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(data.id)}/comments`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                message: firstComment,
+                access_token: token
+              })
+            });
+            Logger.push('INFO', 'MetaGraph', 'Đã thả bình luận đầu tiên sau 45 giây.');
+          } catch (commentErr) {
+            Logger.push('WARN', 'MetaGraph', 'Lỗi đăng bình luận đầu tiên: ' + commentErr.message);
+          }
+        }
+
         return data;
       }
 
@@ -1692,25 +1768,39 @@ KRYTYCZNE ZASADY BIZNESOWE:
             ? '- NIE wstawiaj ŻADNYCH linków URL (ani https://...) w treści głównego posta! Linki do sprawdzenia ceny każdego produktu są przypisane bezpośrednio w opisie każdego zdjęcia — napisz wyraźnie w poście: "👇 Kliknij w wybrane zdjęcie, aby otworzyć link produktu i sprawdzić aktualną cenę hurtową!"'
             : '- ZERO cen publicznych w treści posta!';
 
-          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie dla tematu:\n"${topic}"\n\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n${linkRule}\n- ZERO cen publicznych w treści posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Jeśli w temacie podano kilka produktów, opisz je spójnie w jednym poście jako ofertę / zestawienie nowości w hurtowni.\n- Zakończ CTA: "💬 Zapytaj o ofertę na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992" oraz polskimi hashtagami B2B (BEZ linków w treści posta!).\n- Zwróć wyłącznie gotową treść posta bez wstępu.`;
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie dla tematu: "${topic}"\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n${linkRule}\n- ZERO cen publicznych w treści głównego posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Sekcja "Logistyka i dostawa" skróć do 1-2 krótkich linii, za każdym razem zmieniaj sposób przekazywania.\n- 70% treści to mocne strony produktu dla właścicieli sklepów Live i butików oraz opis pakietów/kartonów.\n- Nie zaczynaj od WIELKICH LITER (np. "HIT SPRZEDAŻOWY:"). Użyj naturalnego hooka po polsku.\n- Ogranicz do 3-5 emoji i 3-5 hashtagów SEO niszowych (#hurtowniawolka #wolkakosowska #odziezhurt #hurtb2b #hitnalive).\n- Zakończ CTA: "💬 Zapytaj o ofertę na Messengerze lub WhatsApp! 📞 Telefon: +48 880 659 992" (bez linków w treści głównej!).\n- Zwróć wynik w formacie:\nPOST_GŁÓWNY:\n[treść posta głównego bez linków i cen]\n\nKOMENTARZ_PIERWSZY:\n[link do mixhurtwolka.shop + link WhatsApp + adres ul. Nadrzeczna 16, Wólka Kosowska]\n- Zwróć wyłącznie gotową treść bez wstępu.`;
+
 
           const result = await GeminiService.callWithRetry({
             contents: [{ parts: [{ text: prompt }] }],
             tools: [{ google_search: {} }]
           });
 
-          // Strip any stray product URLs from main post text so links stay ONLY in individual photo descriptions
-          const cleanedPost = hasPhotoLinks
-            ? result.trim().replace(/https?:\/\/\S+/gi, '').replace(/\n{3,}/g, '\n\n').trim()
-            : result.trim();
+          // Parse result into main post and first comment
+          const mainMatch = result.match(/POST_GŁÓWNY:\s*\n?([\s\S]*?)(?=\n?KOMENTARZ_PIERWSZY:|$)/);
+          const commentMatch = result.match(/KOMENTARZ_PIERWSZY:\s*\n?([\s\S]*)$/);
 
-          document.getElementById('fbPostText').value = cleanedPost;
+          const mainPost = mainMatch ? mainMatch[1].trim() : result.trim();
+          const firstComment = commentMatch ? commentMatch[1].trim() : '';
+
+          // Strip any stray URLs from main post
+          const cleanedMain = mainPost.replace(/https?:\/\/\S+/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+
+          document.getElementById('fbPostText').value = cleanedMain;
+          document.getElementById('fbFirstComment').value = firstComment;
+
+          // Update char counts
+          document.getElementById('fbMainCharCount').textContent = cleanedMain.length + ' znaków';
+          document.getElementById('fbFirstCommentCharCount').textContent = firstComment.length + ' znaków';
+
           updatePreview();
-          Logger.push('INFO', 'FBComposer', 'Wygenerowano post B2B po polsku (linki przypisane do opisów zdjęć).');
+          AntiShadowban.check();
+
+          Logger.push('INFO', 'FBComposer', 'Wygenerowano post B2B podzielony na główny + pierwszy komentarz.');
           showToast(
             hasPhotoLinks
-              ? `Đã tạo bài viết sạch (không gắn link trên bài) — link check giá đã gắn riêng vào từng ảnh!`
-              : 'Đã tạo bài đăng tiếng Ba Lan chuẩn B2B!',
+              ? 'Đã tạo bài viết sạch (không gắn link trên bài) — link check giá đã gắn riêng vào từng ảnh!'
+              : 'Đã tạo bài đăng tiếng Ba Lan chuẩn B2B (bài chính + bình luận đầu tiên)!',
             'success'
           );
         } catch (err) {
@@ -1725,19 +1815,21 @@ KRYTYCZNE ZASADY BIZNESOWE:
 
       const publishDirect = async () => {
         const text = document.getElementById('fbPostText').value.trim();
+        const firstComment = document.getElementById('fbFirstComment')?.value.trim() || '';
         if (!text) {
           showToast('Vui lòng nhập nội dung bài đăng trước!', 'error');
           return;
         }
         const btn = document.getElementById('btnPublishGraph');
         btn.disabled = true;
-        btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang đăng lên Page...</span>`;
+        btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đăng bài chính (0 link)...</span>`;
 
         try {
           const res = await MetaGraphService.publishPost(text, attachedImages, (done, total) => {
-            btn.innerHTML = `<span class="animate-spin">⏳</span><span>${done < total ? `Đang tải ảnh ${done}/${total}...` : `Đang đăng bài (${total} ảnh)...`}</span>`;
-          });
+            btn.innerHTML = `<span class="animate-spin">⏳</span><span>${done < total ? `Đang tải ảnh ${done}/${total}...` : `Đăng bài chính...`}</span>`;
+          }, firstComment);
           Logger.push('INFO', 'MetaGraph', `Opublikowano post ID: ${res.id} (${res.mediaCount || 0} zdjęć)`);
+          AntiShadowban.saveOpeningLine(document.getElementById('fbPostText').value);
           showToast(`Đăng bài thành công lên Mix Hurt Wolka (${res.mediaCount || 0} ảnh)! (ID: ${res.id})`, 'success');
         } catch (err) {
           Logger.push('ERROR', 'MetaGraph', err.message);
@@ -1828,6 +1920,85 @@ KRYTYCZNE ZASADY BIZNESOWE:
       return { shareToGroup, resetToday, render };
     })();
 
+    /** 
+     * 9.5. ANTI-SHADOWBAN CHECKER MODULE 
+     */
+    const AntiShadowban = (() => {
+      const getRecentOpeningLines = () => {
+        try {
+          const raw = localStorage.getItem('mhw_fb_post_history') || '[]';
+          const history = JSON.parse(raw);
+          const recent = history.slice(-5).map(h => h.openingLine || '');
+          return recent.filter(Boolean);
+        } catch (e) {
+          return [];
+        }
+      };
+
+      const saveOpeningLine = (text) => {
+        try {
+          const raw = localStorage.getItem('mhw_fb_post_history') || '[]';
+          const history = JSON.parse(raw);
+          const firstLine = text.trim().split('\n')[0].slice(0, 60);
+          history.push({ openingLine: firstLine, timestamp: Date.now() });
+          if (history.length > 50) history.shift();
+          localStorage.setItem('mhw_fb_post_history', JSON.stringify(history));
+        } catch (e) {}
+      };
+
+      const check = () => {
+        const mainText = document.getElementById('fbPostText')?.value || '';
+        const listEl = document.getElementById('antiShadowbanList');
+        const statusEl = document.getElementById('antiShadowbanStatus');
+        if (!listEl || !statusEl) return;
+
+        const recentOpenings = getRecentOpeningLines();
+        const currentOpening = mainText.trim().split('\n')[0].slice(0, 60);
+
+        const checks = [
+          {
+            id: 'noLink',
+            label: '0 link trong caption chính',
+            ok: !/https?:\/\//.test(mainText),
+          },
+          {
+            id: 'noPrice',
+            label: '0 số giá tiền / VAT',
+            ok: !/(\d+[.,]\d{2}\s*zł|\d+\s*zł|cena|netto|brutto|VAT)/i.test(mainText),
+          },
+          {
+            id: 'hashtagLimit',
+            label: 'Tối đa 3-5 hashtag SEO',
+            ok: (mainText.match(/#\w+/g) || []).length <= 5,
+          },
+          {
+            id: 'noRepeatOpening',
+            label: 'Câu mô bài không trùng 5 bài gạn nhất',
+            ok: !recentOpenings.includes(currentOpening) || currentOpening.length === 0,
+          },
+        ];
+
+        let allOk = true;
+        listEl.innerHTML = checks.map(c => {
+          const isOk = c.ok;
+          if (!isOk) allOk = false;
+          return \`
+            <div class="check-item \${isOk ? 'ok' : 'bad'}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:\${isOk ? 'rgba(34,197,94,0.05)' : 'rgba(239,68,68,0.05)'};border:1px solid \${isOk ? 'var(--mhw-border)' : 'rgba(239,68,68,0.2)'};border-left:3px solid \${isOk ? 'var(--mhw-lime)' : '#ef4444'};">
+              <div class="check-dot" style="width:10px;height:10px;border-radius:50%;background:\${isOk ? 'var(--mhw-lime)' : '#ef4444'}"></div>
+              <span style="font-size:11px;color:\${isOk ? 'var(--mhw-text)' : '#ef4444'">\${c.label}</span>
+            </div>
+          \`;
+        }).join('');
+
+        statusEl.textContent = allOk ? '✓ An toàn' : '⚠ Cần sửa';
+        statusEl.className = \`text-[10px] font-mono \${allOk ? 'text-mhw-lime' : 'text-rose-400'}\`;
+
+        return allOk;
+      };
+
+      return { check, saveOpeningLine };
+    })();
+
     /**
      * 10. TRENDING HUNTER MODULE (Poland Market -> mixhurtwolka.shop -> wolka-centrum.eu)
      */
@@ -1840,15 +2011,16 @@ KRYTYCZNE ZASADY BIZNESOWE:
         const keyword = document.getElementById('trendKeyword').value.trim();
         const sourceStream = document.getElementById('trendSourceStream')?.value || 'all';
         const fbFeedText = document.getElementById('trendFbFeedInput')?.value.trim() || '';
+        const trendInboxText = document.getElementById('trendInboxB2B')?.value.trim() || '';
         const btn = document.getElementById('btnRunTrend');
         const container = document.getElementById('trendResults');
 
         if (btn) {
           btn.disabled = true;
-          btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang quét thị trường PL &amp; FB...</span>`;
+          btn.innerHTML = `<span class="animate-spin">⏳</span><span>Đang quét thị trường PL &amp; Group B2B...</span>`;
         }
         if (container) {
-          container.innerHTML = `<div class="col-span-full text-center py-12 text-xs text-mhw-lime font-mono">Đang quét xu hướng Google Trends PL, Allegro, Bảng Tin &amp; Group FB &amp; đối chiếu mixhurtwolka.shop / wolka-centrum.eu...</div>`;
+          container.innerHTML = `<div class="col-span-full text-center py-12 text-xs text-mhw-lime font-mono">Đang quét xu hướng từ Group B2B + sources.txt, đối chiếu kho 15.300 sản phẩm thật...</div>`;
         }
 
         try {
@@ -1857,6 +2029,13 @@ KRYTYCZNE ZASADY BIZNESOWE:
             : sourceStream === 'market_pl'
               ? 'PRIORYTET ŹRÓDŁA: Skup się na Google Trends Polska, Allegro, Empik i Ceneo.'
               : 'ŹRÓDŁA DANYCH: Połącz analizę Google Trends Polska, Allegro, Empik, Ceneo ORAZ trendy z Facebook News Feed (Bảng Tin FB) i polskich grup hurtowych B2B (Wólka Kosowska / Hurt PL).';
+
+          // Trend Inbox Group B2B + sources.txt context
+          const inboxContextBlock = trendInboxText
+            ? `\nDANE Z TREND INBOX GROUP B2B (dán từ các group 'Szukam hurtowni', 'Hity na live'):\n"""\n${trendInboxText.slice(0, 3000)}\n"""\nTe zapytania B2B mają najwyższy priorytet — znajdź produkty odpowiadające tym potrzebom i dopasuj do oferty mixhurtwolka.shop.`
+            : '';
+
+          const sourcesBlock = `\nŹRÓDŁA HURTOWE WÓLKA (sources.txt): https://wolka-centrum.eu/, https://hurtowniawolka.com/, https://ehurtwolka.pl/, https://wolkahurtownia.pl/, https://centrumhurt.pl/, https://gdonline.pl/, https://wolkahurt.pl/, https://e24wolka.eu/, http://www.asg3hurt.com/, https://wukonghurtownia.pl.\nSprawdź dostępność i ceny na tych stronach oraz na https://mixhurtwolka.shop.`;
 
           const fbContextBlock = fbFeedText
             ? `\nDANE Z TABLICY FB / GRUP FACEBOOKA DO ANALIZY:\n"""\n${fbFeedText.slice(0, 3000)}\n"""\nWyciągnij z powyższych wpisów FB produkty o największym popycie hurtowym i dopasuj je do oferty hurtowni.`
@@ -1870,22 +2049,24 @@ KRYTYCZNE ZASADY BIZNESOWE:
 
           const prompt = `${GeminiService.SYSTEM_RULES_PL}
 Przeanalizuj aktualne trendy sprzedażowe na rynku w Polsce dla kategorii: "${category}" ${keyword ? `(dodatkowe słowo kluczowe: "${keyword}")` : ''}.
-${streamInstruction}${fbContextBlock}${catalogContextBlock}
-KROK 1: Znajdź 3 produkty o najwyższym wzroście popytu w Polsce (w tym z postów i zapytań B2B na Bảng Tin & Group FB).
+${streamInstruction}${inboxContextBlock}${sourcesBlock}${fbContextBlock}${catalogContextBlock}
+KROK 1: Znajdź 5 produktów o najwyższym wzroście popytu w Polsce (w tym z postów i zapytań B2B na Bảng Tin & Group FB oraz z Trend Inbox).
 KROK 2: Jeśli produkt znajduje się na liście mixhurtwolka.shop powyżej, podaj jego dokładne "matchedProductId" i prawdziwą cenę z listy. Jeśli nie ma go na liście, zostaw "matchedProductId": "" i podaj orientacyjną cenę hurtową w Wólce (np. z wolka-centrum.eu).
+KROK 3: Dla każdego produktu ustal "trendScore" od 0 do 100 (40% khớp nhu cầu Group B2B, 25% sẵn kho mixhurtwolka.shop giao 24h, 20% không trùng danh mục/mẫu đã đăng trong 14 ngày, 15% có >=4 ảnh sạch).
 Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o strukturze:
 {
   "items": [
     {
       "productNamePl": "Dokładna nazwa produktu po polsku",
       "imageQueryEn": "Exact 2-4 word English noun for this physical product photo (e.g. air fryer, cordless vacuum cleaner, leather handbag)",
-      "matchedProductId": "Dokładne ID z listy mixhurtwolka.shop lub pusty ciąg \"\"",
+      "matchedProductId": "Dokładne ID z listy mixhurtwolka.shop lub pusty ciąg """,
       "sourceMatched": "mixhurtwolka.shop lub Trend PL / wolka-centrum.eu",
       "trendScore": "96/100",
       "packagingPl": "Np. Karton 24 szt. / Paleta",
       "internalWholesalePln": "Cena hurtowa netto w Wólce (np. 18,50 PLN netto/szt.)",
       "internalRetailPln": "Cena detaliczna na Allegro/Empik (np. 49,99 PLN brutto)",
       "trendReasonPl": "Krótkie uzasadnienie trendu na rynku PL i w grupach FB po polsku (2 zdania)",
+      "duplicateCheck14d": "Czy produkt nie był publikowany w ciągu ostatnich 14 dni (tak/nie)",
       "fbPostPl": "Gotowy, pełny post sprzedażowy B2B na Facebooka po polsku dla Hurtownia MixHurt Wólka (BEZ PODAWANIA CEN, całe kartony/palety, wysyłka 24h DPD/InPost/COD, CTA Messenger + tel. +48 880 659 992, link https://mixhurtwolka.shop)"
     }
   ]
@@ -2125,17 +2306,44 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           return;
         }
 
-        container.innerHTML = items.map((item, idx) => `
+        // Lấy lịch sử bài đăng 14 ngày để kiểm tra trùng lặp
+        const getRecentPosts = () => {
+          try {
+            const raw = localStorage.getItem('mhw_fb_post_history') || '[]';
+            const history = JSON.parse(raw);
+            const fourteenDaysAgo = Date.now() - 14 * 24 * 60 * 60 * 1000;
+            return history.filter(h => h.timestamp && h.timestamp > fourteenDaysAgo).map(h => h.openingLine || '');
+          } catch (e) {
+            return [];
+          }
+        };
+        const recentPosts = getRecentPosts();
+
+        // Giới hạn Top 5
+        const top5 = items.slice(0, 5);
+
+        container.innerHTML = top5.map((item, idx) => {
+          // Kiểm tra trùng lặp: tên sản phẩm hoặc câu mở bài đã xuất hiện trong 14 ngày
+          const openingLine = (item.fbPostPl || '').trim().split('\n')[0].slice(0, 60);
+          const isDuplicate = recentPosts.some(line => line && openingLine && line.includes(openingLine.slice(0, 30)));
+          const dupBadge = isDuplicate
+            ? '<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 text-[10px] font-mono font-bold">⚠ Trùng 14 ngày</span>'
+            : '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-mono font-bold">✓ Mới 14 ngày</span>';
+
+          return `
           <div class="bg-mhw-bg border border-mhw-border rounded-xl p-4 flex flex-col justify-between gap-3 hover:border-mhw-lime/50 transition">
             <div class="space-y-2.5">
               <div id="trendHeroBox-${idx}" class="relative w-full h-36 rounded-lg overflow-hidden border border-mhw-border bg-mhw-surface flex items-center justify-center">
                 <span class="text-[11px] font-mono text-mhw-lime animate-pulse">⏳ Đang tải ảnh sản phẩm...</span>
               </div>
               <div class="flex items-start justify-between gap-2">
-                <h3 class="font-bold text-sm text-white leading-snug">${escapeHtml(item.productNamePl)}</h3>
-                <span class="px-2 py-0.5 rounded bg-mhw-limeDim text-mhw-lime font-mono text-[11px] font-bold shrink-0">
-                  🔥 ${escapeHtml(item.trendScore)}
-                </span>
+                <div class="flex-1">
+                  <h3 class="font-bold text-sm text-white leading-snug">${escapeHtml(item.productNamePl)}</h3>
+                  <div class="flex items-center gap-1.5 mt-1">
+                    <span class="px-2 py-0.5 rounded bg-mhw-limeDim text-mhw-lime font-mono text-[11px] font-bold shrink-0">🔥 ${escapeHtml(item.trendScore)}</span>
+                    ${dupBadge}
+                  </div>
+                </div>
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
@@ -2183,13 +2391,18 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
                 <i data-lucide="send" class="w-3.5 h-3.5"></i>
                 Đẩy sang Đăng FB
               </button>
+              <button onclick="TrendHunter.createSeoPost(${idx})" class="py-2 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] flex items-center justify-center gap-1 transition">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                Tạo bài chuẩn SEO
+              </button>
               <button onclick="TrendHunter.addToPickTask(${idx})" class="py-2 px-2.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border text-white font-medium text-[11px] flex items-center justify-center gap-1 transition">
                 <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-mhw-lime"></i>
                 Thêm việc kho
               </button>
             </div>
           </div>
-        `).join('');
+        `;
+        }).join('');
         lucide.createIcons();
       };
 
@@ -2209,6 +2422,26 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             : 'Đã chuyển bài tiếng Ba Lan sang trình đăng Facebook!',
           'success'
         );
+      };
+
+      const createSeoPost = (idx) => {
+        const item = cachedTrends[idx];
+        if (!item) return;
+        // Đưa bài chính vào textarea chính (không link, không giá)
+        document.getElementById('fbPostText').value = item.fbPostPl;
+        // Đưa link + WhatsApp + địa chỉ vào First Comment
+        const firstComment = `🌐 Xem sản phẩm: https://mixhurtwolka.shop\n💬 Zapytaj o cenę hurtową przez WhatsApp lub Messenger\n🏪 Hurtownia MixHurt Wólka, ul. Nadrzeczna 16, Wólka Kosowska`;
+        document.getElementById('fbFirstComment').value = firstComment;
+        // Cập nhật bộ đếm ký tự
+        document.getElementById('fbMainCharCount').textContent = item.fbPostPl.length + ' znaków';
+        document.getElementById('fbFirstCommentCharCount').textContent = firstComment.length + ' znaków';
+        // Chạy kiểm tra Anti-Shadowban
+        if (typeof AntiShadowban !== 'undefined') AntiShadowban.check();
+        // Cập nhật preview
+        FBComposer.updatePreview();
+        // Chuyển sang tab Kho & Fanpage FB
+        UI.switchTab('workspace');
+        showToast('Đã tạo bài chuẩn SEO và chuyển sang trình đăng Facebook!', 'success');
       };
 
       const addToPickTask = (idx) => {
@@ -2249,7 +2482,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         }
       };
 
-      return { scan, handleImages, removeImage, pushToFb, addToPickTask, toggleFbStream, fetchPageFeed };
+      return { scan, handleImages, removeImage, pushToFb, createSeoPost, addToPickTask, toggleFbStream, fetchPageFeed };
     })();
 
     /**
@@ -2498,7 +2731,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         syncUI();
         if (enabled) {
           startWatcher();
-          showToast('Đã bật Auto-Pilot tự động săn trend & đăng bài lúc 06:00 và 12:00!', 'success');
+          showToast('Đã bật Auto-Pilot tự động săn trend & đăng bài lúc 06:00, 12:00 và 19:30-20:30 CET!', 'success');
         } else {
           stopWatcher();
           showToast('Đã tạm dừng Auto-Pilot trên trình duyệt.', 'info');
@@ -2530,16 +2763,22 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         } else if (h === 12 && m === 0 && state.autoPilot.lastNoonDate !== todayStr) {
           Store.set(s => { s.autoPilot.lastNoonDate = todayStr; });
           executeCycle('noon');
+        } else if (h === 19 && m >= 30 && m <= 59 && state.autoPilot.lastEveningDate !== todayStr) {
+          Store.set(s => { s.autoPilot.lastEveningDate = todayStr; });
+          executeCycle('evening');
         }
       };
 
       const executeCycle = async (slot) => {
         const category = slot === 'morning'
           ? 'AGD, wyposażenie domu i gadżety kuchenne (Gia dụng & Tiện ích nhà cửa)'
-          : 'Zabawki, modele autek i zestawy prezentowe (Đồ chơi & Quà tặng)';
+          : slot === 'evening'
+            ? 'Odzież, skarpety i akcesoria sezonowe (Quần áo, tất & phụ kiện)'
+            : 'Zabawki, modele autek i zestawy prezentowe (Đồ chơi & Quà tặng)';
 
+        const slotLabel = slot === 'morning' ? 'Ca Sáng AGD' : slot === 'evening' ? 'Ca Chiều Tối (19:30-20:30 CET)' : 'Ca Trưa Đồ Chơi';
         Logger.push('INFO', 'AutoPilot', `Uruchomiono cykl automatyczny (${slot})...`);
-        showToast(`Đang chạy Auto-Pilot (${slot === 'morning' ? 'Ca Sáng AGD' : 'Ca Trưa Đồ Chơi'})...`, 'info');
+        showToast(`Đang chạy Auto-Pilot (${slotLabel})...`, 'info');
 
         try {
           const items = await TrendHunter.scan(category);
@@ -2551,7 +2790,10 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             const cfg = Store.get().config;
             let statusMsg = `Đã soạn bài ${slot} lúc ${new Date().toLocaleTimeString('vi-VN')}`;
             if (cfg.fbPageId && cfg.fbToken && cfg.fbToken.startsWith('EAA')) {
-              const pub = await MetaGraphService.publishPost(topPost, []);
+              const firstComment = `🌐 Xem sản phẩm: https://mixhurtwolka.shop
+💬 Zapytaj o cenę hurtową przez WhatsApp: wa.me/84909999999 lub Messenger: m.me/mixhurtwolka
+🏪 Hurtownia MixHurt Wólka, ul. Nadrzeczna 16, Wólka Kosowska`;
+              const pub = await MetaGraphService.publishPost(topPost, [], null, firstComment);
               statusMsg += ` & ĐĂNG LÊN PAGE (ID: ${pub.id})`;
               showToast('Auto-Pilot đã tự động đăng bài lên Fanpage thành công!', 'success');
             } else {
