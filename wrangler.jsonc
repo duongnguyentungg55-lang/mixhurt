@@ -10,10 +10,12 @@
   "routes": [
     {
       "pattern": "mixhurtwolka.shop",
+      "zone_name": "mixhurtwolka.shop",
       "custom_domain": true
     },
     {
       "pattern": "www.mixhurtwolka.shop",
+      "zone_name": "mixhurtwolka.shop",
       "custom_domain": true
     }
   ],
