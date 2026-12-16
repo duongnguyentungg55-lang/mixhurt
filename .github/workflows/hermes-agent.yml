@@ -1,0 +1,108 @@
+name: Hermes Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Task for Hermes to perform on the Mix Hurt storefront
+        required: true
+        type: string
+      model:
+        description: OpenAI model ID
+        required: true
+        default: gpt-4.1-mini
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  hermes:
+    name: Run Hermes Agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Install Hermes
+        run: |
+          curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Create run branch
+        id: branch
+        run: |
+          branch="hermes-agent/run-${GITHUB_RUN_ID}"
+          git switch -c "$branch"
+          echo "name=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Run Hermes
+        id: agent
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HERMES_TASK: ${{ inputs.task }}
+          HERMES_MODEL: ${{ inputs.model }}
+        run: |
+          set -euo pipefail
+          test -n "$OPENAI_API_KEY" || { echo "Missing repository secret OPENAI_API_KEY"; exit 1; }
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing repository secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing repository variable CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          {
+            cat <<'PROMPT'
+          You are managing the Mix Hurt Wolka website in this repository and its Cloudflare Worker/D1 production resources.
+          Follow the repository documentation and existing safeguards. Keep code changes on this run branch; do not push to main.
+          Only read, change, or delete production D1 data, and only deploy to production, when the user's task explicitly asks for that action.
+          Never include API keys, tokens, customer personal data, or full order records in logs, pull requests, or your final response.
+          Limit Cloudflare operations to the Worker and D1 database configured in wrangler.jsonc. Do not access unrelated Cloudflare resources.
+
+          User task:
+          PROMPT
+            printf '%s\n' "$HERMES_TASK"
+          } > "$RUNNER_TEMP/hermes-task.txt"
+          hermes --provider openai-api --model "$HERMES_MODEL" --toolsets terminal,file -z "$(cat "$RUNNER_TEMP/hermes-task.txt")"
+
+      - name: Validate repository changes
+        id: validation
+        if: steps.agent.outcome == 'success'
+        continue-on-error: true
+        run: |
+          npm ci && npm run typecheck && npm test && npm run build
+
+      - name: Open pull request for code changes
+        if: steps.agent.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH_NAME: ${{ steps.branch.outputs.name }}
+          VALIDATION_RESULT: ${{ steps.validation.outcome }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Hermes: update Mix Hurt storefront"
+          fi
+          if [ "$(git rev-list --count "${GITHUB_SHA}..HEAD")" -eq 0 ]; then
+            echo "Hermes made no code changes; no pull request is needed."
+            exit 0
+          fi
+          git push --set-upstream origin "$BRANCH_NAME"
+          gh pr create \
+            --base main \
+            --head "$BRANCH_NAME" \
+            --title "Hermes: Mix Hurt storefront updates (run ${GITHUB_RUN_ID})" \
+            --body "Hermes run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Validation outcome: ${VALIDATION_RESULT}. Review all code and production-data changes before merging."
