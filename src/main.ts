@@ -289,7 +289,9 @@ function safeImageSrc(url: string): string {
     trimmed.startsWith("https://") ||
     trimmed.startsWith("http://")
   ) {
-    return trimmed;
+    // Thêm cache-busting version để trình duyệt luôn tải ảnh mới nhất (HD)
+    const separator = trimmed.includes("?") ? "&" : "?";
+    return `${trimmed}${separator}v=hd8`;
   }
   return "";
 }
@@ -1109,12 +1111,14 @@ function renderBestseller() {
   empty.classList.add("hidden");
 
   grid.innerHTML = best
-    .map((p) => {
-      const imgSrc = safeImageSrc(p.imageUrl);
-      return `
-        <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg transition duration-300 flex flex-col group cursor-pointer">
-          <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
-            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500" loading="lazy" decoding="async" data-fallback-label="${escapeHtml(getDisplayProductName(p))}">
+      .map((p, idx) => {
+        const imgSrc = safeImageSrc(p.imageUrl);
+        const loadingAttrs =
+          idx < 8 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+        return `
+          <article data-quick-view="${escapeHtml(p.id)}" class="bg-white rounded-3xl border border-line overflow-hidden shadow-xs hover:shadow-lg transition duration-300 flex flex-col group cursor-pointer">
+            <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img w-full h-full object-contain group-hover:scale-[1.03] transition duration-500" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}">
             <div class="absolute top-3 left-3">
               <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>
             </div>
