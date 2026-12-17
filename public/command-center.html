@@ -345,6 +345,30 @@
           <!-- Task List -->
           <div id="taskList" class="space-y-2 max-h-[540px] overflow-y-auto pr-1"></div>
         </div>
+
+        <!-- Hot Hit Admin — Danh sách sản phẩm nên đăng ngay -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 lg:p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="font-bold text-base text-white flex items-center gap-2">
+                <i data-lucide="trending-up" class="w-4 h-4 text-mhw-lime"></i>
+                Hot Hit Admin — Nên Đăng FB Ngay
+              </h2>
+              <p class="text-xs text-mhw-muted mt-0.5">Top sản phẩm hot chưa đăng, tự động quét mỗi 5 ngày, tối đa 50 SP/chu kỳ.</p>
+            </div>
+            <button onclick="BestSellerHotHit.refresh()" class="px-3 py-1.5 rounded-lg bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg font-bold text-[10px] flex items-center gap-1 transition">
+              <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+              <span>Quét Lại</span>
+            </button>
+          </div>
+
+          <div id="adminHotHitList" class="space-y-1.5 max-h-[400px] overflow-y-auto pr-1">
+            <div class="text-center py-6 text-mhw-muted">
+              <i data-lucide="sparkles" class="w-6 h-6 mx-auto mb-2 text-mhw-lime/40"></i>
+              <p class="text-xs">Bấm "Quét Lại" để tải danh sách hot hit.</p>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Right Column: Facebook B2B Composer & Group Cross-Share (8 cols) -->
@@ -3099,6 +3123,35 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           `;
         }).join('');
         lucide.createIcons();
+
+        // Render danh sách hot hit ở quản trị admin (cột trái workspace)
+        const adminEl = document.getElementById('adminHotHitList');
+        if (adminEl) {
+          if (products.length === 0) {
+            adminEl.innerHTML = `<div class="text-center py-6 text-mhw-muted"><i data-lucide="sparkles" class="w-5 h-5 mx-auto mb-2 text-mhw-lime/40"></i><p class="text-[10px]">Chưa có sản phẩm hot.</p></div>`;
+          } else {
+            const pending = products.filter(p => Number(p.posted_to_fb) !== 1).slice(0, 8);
+            adminEl.innerHTML = pending.map((p, idx) => {
+              const score7d = Math.round((p.score_7d || 0) * 10) / 10;
+              const imgSrc = p.image_url || '';
+              const priceNetto = (p.pack_price || 0).toFixed(2).replace('.', ',');
+              return `
+                <div class="flex items-center gap-2 p-2 rounded-xl border border-mhw-border bg-mhw-surface hover:border-mhw-lime/50 transition">
+                  <img src="${escapeHtml(imgSrc)}" class="w-8 h-8 rounded-md object-contain bg-white ${!imgSrc ? 'opacity-30' : ''}" />
+                  <div class="flex-1 min-w-0">
+                    <div class="text-[10px] font-bold text-mhw-text truncate">${escapeHtml(p.name || '')}</div>
+                    <div class="text-[9px] text-mhw-muted truncate">${escapeHtml(p.category || '')} • SKU: ${escapeHtml(p.sku || '')}</div>
+                    <div class="text-[10px] font-extrabold text-mhw-lime mt-0.5">${priceNetto} zł / pakiet</div>
+                  </div>
+                  <button type="button" onclick="BestSellerHotHit.prepareFbPost(${JSON.stringify(p).replace(/\"/g, '&quot;')})" class="px-2 py-1 rounded bg-mhw-lime hover:bg-mhw-limeHover text-mhw-bg text-[9px] font-bold transition whitespace-nowrap">
+                    Nạp FB
+                  </button>
+                </div>
+              `;
+            }).join('');
+          }
+          lucide.createIcons();
+        }
       };
 
       return { refresh, markPosted, prepareFbPost, render, getData: () => cachedData };
