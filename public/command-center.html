@@ -227,7 +227,7 @@
         </button>
         <button onclick="UI.switchTab('autopilot')" id="tab-autopilot" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
           <i data-lucide="bot" class="w-4 h-4"></i>
-          <span>Tự Động Hóa 06:00 & 12:00</span>
+          <span>Tự Động Hóa 06:00, 12:00 & 19:30–20:30</span>
         </button>
         <button onclick="UI.switchTab('hothit')" id="tab-hothit" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
           <i data-lucide="trending-up" class="w-4 h-4"></i>
@@ -832,7 +832,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: TỰ ĐỘNG HÓA 06:00 & 12:00 ==================== -->
+    <!-- ==================== TAB 4: TỰ ĐỘNG HÓA 06:00, 12:00 & 19:30–20:30 ==================== -->
     <section id="view-autopilot" class="hidden space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- Left: Browser Auto-Pilot (5 cols) -->
@@ -868,6 +868,15 @@
               </div>
               <button onclick="AutoPilot.executeCycle('noon')" class="px-3 py-1.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border text-mhw-lime font-bold text-[11px] border border-mhw-border transition">
                 Chạy thử Ca Trưa
+              </button>
+            </div>
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="font-bold text-white">Ca Chiều Tối: 19:30–20:30 CET</div>
+                <div class="text-[11px] text-mhw-muted">Săn trend Odzież, skarpety & akcesoria sezonowe</div>
+              </div>
+              <button onclick="AutoPilot.executeCycle('evening')" class="px-3 py-1.5 rounded-lg bg-mhw-elevated hover:bg-mhw-border text-mhw-lime font-bold text-[11px] border border-mhw-border transition">
+                Chạy thử Ca Tối
               </button>
             </div>
           </div>
@@ -906,7 +915,7 @@
             <ol class="list-decimal list-inside space-y-1 text-[11px] text-mhw-muted">
               <li>Mở <a href="https://script.google.com" target="_blank" rel="noopener" class="text-mhw-lime underline">script.google.com</a> &rarr; <strong>Dự án mới (New project)</strong> &rarr; dán đè toàn bộ đoạn mã trên.</li>
               <li>Đảm bảo <strong>Page Access Token</strong> là chuỗi dài bắt đầu bằng <code class="text-white">EAA...</code> lấy từ Graph API Explorer (không dùng App Secret 64 ký tự).</li>
-              <li>Vào biểu tượng đồng hồ <strong>Triggers (Trình kích hoạt)</strong> &rarr; tạo 2 lịch chạy hàng ngày (<strong>Day timer</strong>): <strong>06:00–07:00</strong> và <strong>12:00–13:00</strong>.</li>
+              <li>Vào biểu tượng đồng hồ <strong>Triggers (Trình kích hoạt)</strong> &rarr; tạo 3 lịch chạy hàng ngày (<strong>Day timer</strong>): <strong>06:00–07:00</strong>, <strong>12:00–13:00</strong> và <strong>19:30–20:30</strong>.</li>
             </ol>
           </div>
         </div>
@@ -2821,7 +2830,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
   var PAGE_ID = "${pageVal}";
   var PAGE_ACCESS_TOKEN = "${tokenVal}";
 
-  // Phân chia nhóm sản phẩm Ca Sáng (06:00) & Ca Trưa (12:00)
+  // Phân chia nhóm sản phẩm Ca Sáng (06:00), Ca Trưa (12:00) & Ca Tối (19:30–20:30 CET)
   var currentHour = new Date().getHours();
   var sessionFocus = (currentHour < 10)
     ? "Priorytet: AGD, wyposażenie domu oraz artykuły dekoracyjne."
