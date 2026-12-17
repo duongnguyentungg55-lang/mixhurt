@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "npm run build && wrangler dev",
-    "build": "vite build",
+    "build": "node scripts/check-inline-js.mjs && vite build",
     "typegen": "wrangler types",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.client.json --noEmit",
     "test": "vitest run",

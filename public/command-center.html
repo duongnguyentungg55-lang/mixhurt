@@ -1982,16 +1982,16 @@ KRYTYCZNE ZASADY BIZNESOWE:
         listEl.innerHTML = checks.map(c => {
           const isOk = c.ok;
           if (!isOk) allOk = false;
-          return \`
-            <div class="check-item \${isOk ? 'ok' : 'bad'}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:\${isOk ? 'rgba(34,197,94,0.05)' : 'rgba(239,68,68,0.05)'};border:1px solid \${isOk ? 'var(--mhw-border)' : 'rgba(239,68,68,0.2)'};border-left:3px solid \${isOk ? 'var(--mhw-lime)' : '#ef4444'};">
-              <div class="check-dot" style="width:10px;height:10px;border-radius:50%;background:\${isOk ? 'var(--mhw-lime)' : '#ef4444'}"></div>
-              <span style="font-size:11px;color:\${isOk ? 'var(--mhw-text)' : '#ef4444'">\${c.label}</span>
+          return `
+            <div class="check-item ${isOk ? 'ok' : 'bad'}" style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:${isOk ? 'rgba(34,197,94,0.05)' : 'rgba(239,68,68,0.05)'};border:1px solid ${isOk ? 'var(--mhw-border)' : 'rgba(239,68,68,0.2)'};border-left:3px solid ${isOk ? 'var(--mhw-lime)' : '#ef4444'};">
+              <div class="check-dot" style="width:10px;height:10px;border-radius:50%;background:${isOk ? 'var(--mhw-lime)' : '#ef4444'}"></div>
+              <span style="font-size:11px;color:${isOk ? 'var(--mhw-text)' : '#ef4444'}">${c.label}</span>
             </div>
-          \`;
+          `;
         }).join('');
 
         statusEl.textContent = allOk ? '✓ An toàn' : '⚠ Cần sửa';
-        statusEl.className = \`text-[10px] font-mono \${allOk ? 'text-mhw-lime' : 'text-rose-400'}\`;
+        statusEl.className = `text-[10px] font-mono ${allOk ? 'text-mhw-lime' : 'text-rose-400'}`;
 
         return allOk;
       };
