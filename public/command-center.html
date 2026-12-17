@@ -941,6 +941,20 @@
               <i data-lucide="refresh-cw" class="w-4 h-4"></i>
               <span>Cập nhật điểm Hot Hit</span>
             </button>
+            <button onclick="HotHitFBBooster.bulkNapFB()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs flex items-center gap-1.5 transition shadow-lg shadow-emerald-500/20" id="btnBulkNapFB" title="Nạp lên FB tối đa 50 sản phẩm hot chưa đăng trong chu kỳ 5 ngày">
+              <i data-lucide="send" class="w-4 h-4"></i>
+              <span>Nạp FB Sản Phẩm Hot</span>
+            </button>
+            <button onclick="HotHitFBBooster.autoPickTime()" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-extrabold text-xs flex items-center gap-1.5 transition shadow-lg shadow-sky-500/20" title="Tự động chọn giờ đăng bài tối đa reaches (06:00, 12:00, 19:30–20:30 CET)">
+              <i data-lucide="clock" class="w-4 h-4"></i>
+              <span>Tự Chọn Giờ Đăng</span>
+            </button>
+          </div>
+          <div class="text-xs font-mono text-mhw-muted flex items-center gap-2 whitespace-nowrap">
+            <span>Chu kỳ 5 ngày:</span>
+            <span id="hothitCycleCount" class="font-bold text-mhw-lime">0/50</span>
+            <span class="text-mhw-muted">•</span>
+            <span id="hothitCycleReset" class="text-mhw-muted">—</span>
           </div>
         </div>
 
@@ -1165,7 +1179,13 @@
             done: false
           }
         ],
-        draftPost: ''
+        draftPost: '',
+        hotHitCycle: {
+          lastResetDate: '',
+          updateCount: 0,
+          maxUpdatesPerCycle: 50,
+          cycleDays: 5
+        }
       };
 
       let saveTimer = null;
@@ -3056,6 +3076,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
                 <div class="flex items-center gap-1 mt-2">
                   <span class="text-[10px] font-bold text-mhw-muted">7d: ${score7d} • 24h: ${score24h}</span>
                   <span class="ml-auto ${posted ? 'text-emerald-400' : 'text-mhw-lime'} font-bold text-[10px]">${posted ? '✓ Đã đăng hôm nay' : 'Chưa đăng'}</span>
+                  ${!posted ? `<span class="px-1.5 py-0.5 rounded bg-mhw-surface border border-mhw-border text-[9px] font-bold text-mhw-lime flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> Reach: ${Math.min(100, Math.round(score7d * 2))}</span>` : ''}
                 </div>
               </div>
               <div class="flex items-center gap-2">
@@ -3080,9 +3101,134 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         lucide.createIcons();
       };
 
-      return { refresh, markPosted, prepareFbPost, render };
+      return { refresh, markPosted, prepareFbPost, render, getData: () => cachedData };
     })();
 
+    /** 13b. HOT HIT FB BOOSTER — Quét tăng bestseller, tự chọn giờ đăng, nạp FB tối đa 50 sản phẩm / chu kỳ 5 ngày */
+    const HotHitFBBooster = (() => {
+      const REACH_SLOTS = ['06:00', '12:00', '19:30']; // 3 khung vàng đạt nhiều người nhất
+
+      const shouldResetCycle = () => {
+        const state = Store.get();
+        const today = new Date().toISOString().slice(0, 10);
+        const cycle = state.hotHitCycle;
+        if (!cycle.lastResetDate || cycle.lastResetDate !== today) {
+          const reset = new Date();
+          reset.setDate(reset.getDate() + cycle.cycleDays);
+          Store.set(s => {
+            s.hotHitCycle.lastResetDate = today;
+            s.hotHitCycle.updateCount = 0;
+          });
+          return true;
+        }
+        return false;
+      };
+
+      const cycleRemaining = () => {
+        const cycle = Store.get().hotHitCycle;
+        return Math.max(0, cycle.maxUpdatesPerCycle - cycle.updateCount);
+      };
+
+      const renderCycleUI = () => {
+        const c = Store.get().hotHitCycle;
+        const el = document.getElementById('hothitCycleCount');
+        const r = document.getElementById('hothitCycleReset');
+        const btn = document.getElementById('btnBulkNapFB');
+        if (el) el.textContent = `${c.updateCount}/${c.maxUpdatesPerCycle}`;
+        if (r) r.textContent = `Reset ${c.lastResetDate}`;
+        if (btn) btn.disabled = cycleRemaining() <= 0;
+      };
+
+      const autoPickTime = () => {
+        const now = new Date();
+        const h = now.getHours();
+        const m = now.getMinutes();
+        let best = REACH_SLOTS[0];
+        let reason = 'Sớm nhất hôm nay';
+        for (const slot of REACH_SLOTS) {
+          const [sh, sm] = slot.split(':').map(Number);
+          const slotMin = sh * 60 + sm;
+          const nowMin = h * 60 + m;
+          if (slotMin > nowMin + 15) { best = slot; reason = 'Sớm nhất còn lại hôm nay'; break; }
+        }
+        showToast(`⏰ Tự chọn giờ đăng: ${best} CET — ${reason}. Hiển thị nhiều người nhất (đỉnh kiếm hàng B2B).`, 'success');
+        const ta = document.getElementById('fbPostText');
+        if (ta && ta.value) {
+          ta.value = `${ta.value}\n\n⏰ Giờ đăng đề xuất: ${best} CET`;
+          if (typeof FBComposer !== 'undefined' && FBComposer.updatePreview) FBComposer.updatePreview();
+        }
+        UI.switchTab('workspace');
+      };
+
+      const writeSeoPost = (product) => {
+        const name = product.name || 'Produkt hurtowy';
+        const sku = product.sku || '';
+        const cat = product.category || '';
+        const pack = product.pack_size || 1;
+        const hookWords = ['hurtowy import', 'Wólka Kosowska', 'wysyłka 24h', 'całe kartony', 'palety'];
+        const hook = hookWords[Math.floor(Math.random() * hookWords.length)];
+        const post = [
+          `${hook} — ${name} już dostępne od ręki w hurtowni MixHurt Wólka.`,
+          `📦 Pakiet hurtowy: ${pack} szt. | SKU: ${sku}`,
+          `🏪 Sprzedaż hurtowa B2B (kartony oraz palety), wysyłka 24h PL & UE (DPD, InPost, COD).`,
+          `📩 Zapytaj o cenę hurtową przez WhatsApp lub Messenger — bez podawania cen publicznych.`,
+          `#hurtowniawolka #wolkakosowska #${sku.replace(/[^A-Za-z0-9]/g, '')} #hurtb2b #${cat.replace(/\s+/g, '').toLowerCase()} #hitnalive`
+        ].join('\n');
+        return post;
+      };
+
+      const bulkNapFB = async () => {
+        shouldResetCycle();
+        if (cycleRemaining() <= 0) {
+          showToast('Đã đạt giới hạn 50 sản phẩm trong chu kỳ 5 ngày. Hãy đợi reset chu kỳ.', 'error');
+          return;
+        }
+        const data = BestSellerHotHit.getData() || [];
+        if (data.length === 0) {
+          showToast('Chưa có dữ liệu hot hit. Đang quét tự động...', 'info');
+          await BestSellerHotHit.refresh();
+        }
+        const pending = (BestSellerHotHit.getData() || []).filter(p => Number(p.posted_to_fb) !== 1);
+        const budget = cycleRemaining();
+        const picks = pending.slice(0, budget);
+        if (picks.length === 0) {
+          showToast('Không còn sản phẩm hot chưa đăng FB.', 'info');
+          return;
+        }
+        let loaded = 0;
+        for (const p of picks) {
+          if (Store.get().selectedForFb?.some?.(x => x.id === p.product_id)) continue;
+          try {
+            const imgUrl = p.image_url || `https://mixhurtwolka.shop/api/media/product/${p.product_id}`;
+            const imgRes = await fetch(imgUrl);
+            const blob = await imgRes.blob();
+            const file = new File([blob], `${p.product_id}.jpg`, { type: blob.type || 'image/jpeg' });
+            const compressed = await ImagePipeline.compressFile(file, 1280, 0.88);
+            compressed.productId = p.product_id;
+            compressed.caption = writeSeoPost({ ...p, sku: p.sku, name: p.name, category: p.category, pack_size: p.pack_size || 1, pack_price: p.pack_price || 0 });
+            FBComposer.addImages([compressed]);
+            loaded++;
+          } catch (e) {
+            Logger.push('WARN', 'HotHitFBBooster', `Không nạp ảnh ${p.product_id}: ${e.message}`);
+          }
+        }
+        const firstPost = picks[0];
+        if (firstPost) {
+          document.getElementById('fbPostText').value = writeSeoPost(firstPost);
+          if (typeof FBComposer !== 'undefined' && FBComposer.updatePreview) FBComposer.updatePreview();
+        }
+        UI.switchTab('workspace');
+        Store.set(s => {
+          s.hotHitCycle.updateCount = Math.min(s.hotHitCycle.maxUpdatesPerCycle, s.hotHitCycle.updateCount + picks.length);
+        });
+        renderCycleUI();
+        showToast(`Đã nạp ${picks.length} sản phẩm hot lên trình đăng FB (${loaded} ảnh). Chu kỳ: ${Store.get().hotHitCycle.updateCount}/50.`, 'success');
+      };
+
+      return { bulkNapFB, autoPickTime, renderCycleUI, shouldResetCycle, cycleRemaining };
+    })();
+
+    /** 14. UI NAVIGATION & CONFIG MANAGER */
     const ConfigManager = (() => {
       const syncUI = () => {
         const { geminiKey, geminiModel, fbPageId, fbToken } = Store.get().config;
@@ -3807,6 +3953,8 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         TaskManager.render();
         GroupSharer.render();
         AutoPilot.syncUI();
+        HotHitFBBooster.shouldResetCycle();
+        HotHitFBBooster.renderCycleUI();
 
         if (Store.get().autoPilot.enabled) {
           AutoPilot.startWatcher();
