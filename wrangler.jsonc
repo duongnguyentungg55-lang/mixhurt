@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "mixhurtwolka",
-  "account_id": "336a23de17177a83bc57017dcf49e475",
+  "account_id": "a291a7113f8ea05e881dc57d3c3496f8",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-07",
   "compatibility_flags": ["nodejs_compat"],
@@ -47,7 +47,7 @@
 {
 "binding": "DB",
 "database_name": "mixhurtwolka-db",
-"database_id": "8d1f9746-3d6c-465c-a1af-ee345e30f3da",
+"database_id": "1d64b532-c360-441a-9522-c7c39b1dfbed",
 "migrations_dir": "migrations"
 }
 ],
