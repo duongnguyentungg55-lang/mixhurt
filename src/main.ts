@@ -1318,7 +1318,7 @@ function renderBestsellerFbTab() {
     const shopName = state.settings.storeName || "Mix Hurt Wolka";
     const waLink = `https://wa.me/${(state.settings.whatsapp || "").replace(/\D/g, "")}`;
 
-    let products = [];
+    let products: any[] = [];
     let dateKey = "";
 
     try {
@@ -4190,7 +4190,7 @@ function bindEvents() {
   });
   document.getElementById("categoryAccordion")?.addEventListener("click", (e) => {
     const target = e.target as HTMLElement;
-    const btn = target.closest("[data-toggle-cat]");
+    const btn = target.closest<HTMLElement>("[data-toggle-cat]");
     if (btn) {
       const catId = btn.dataset.toggleCat;
       if (catId) {
@@ -4205,7 +4205,7 @@ function bindEvents() {
   });
   
   document.getElementById("paginationWrap")?.addEventListener("click", (e) => {
-    const link = (e.target as HTMLElement).closest("a[data-page]");
+    const link = (e.target as HTMLElement).closest<HTMLElement>("a[data-page]");
     if (link) {
       e.preventDefault();
       const page = parseInt(link.dataset.page || "0", 10);
@@ -4394,7 +4394,7 @@ function bindEvents() {
 
   // Admin panel open / logout buttons
   document.getElementById("adminStatusPill")?.addEventListener("click", (e) => {
-    const btn = (e.target as HTMLElement).closest("[data-action]");
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-action]");
     if (!btn) return;
     const action = btn.dataset.action;
     if (action === "open-admin-panel") {

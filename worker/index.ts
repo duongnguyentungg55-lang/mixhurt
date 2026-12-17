@@ -3105,11 +3105,22 @@ app.get("/command-center.html", serveCommandCenter);
 
 
 
+// YYYY-MM-DD in Warsaw local time (handles CET/CEST).
+function warsawDateKey(date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
 // ============================================================================
 // PUBLIC HOT HIT INTERACTION (no auth required - for shop customers)
 // ============================================================================
 
 app.post("/api/hothit/interaction", async (c) => {
+  const rl = checkSlidingWindowRateLimit("hothit-interaction", getClientIp(c), 60, 60_000);
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json({ error: "Zbyt wiele żądań. Spróbuj ponownie za chwilę." }, 429);
+  }
+
   let body: { product_id?: unknown; action?: unknown; source?: unknown; meta_json?: unknown };
   try {
     body = await c.req.json();
@@ -3202,9 +3213,7 @@ app.get("/api/admin/hothit/ranking", async (c) => {
   if (denied) return denied;
 
   const dateParam = c.req.query("date"); // YYYY-MM-DD
-  const now = new Date();
-  const warsawOffset = 1 * 60 * 60 * 1000; // CET/CEST approximation (UTC+1)
-  const today = new Date(now.getTime() + warsawOffset).toISOString().slice(0, 10);
+  const today = warsawDateKey();
   const dateKey = dateParam || today;
 
   try {
@@ -3259,24 +3268,23 @@ app.post("/api/admin/hothit/mark-posted", async (c) => {
   }
 
   const now = Date.now();
-  const warsawOffset = 1 * 60 * 60 * 1000;
-  const today = new Date(now.getTime() + warsawOffset).toISOString().slice(0, 10);
+  const today = warsawDateKey();
 
   try {
     await c.env.DB.prepare(
       `INSERT INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, updated_at)
-       VALUES (?, ?, 1, ?)
+       VALUES (?, ?, ?, ?)
        ON CONFLICT(product_id, date_key) DO UPDATE SET
-         posted_to_fb = 1,
+         posted_to_fb = excluded.posted_to_fb,
          updated_at = excluded.updated_at`,
     )
-      .bind(productId, today, now)
+      .bind(productId, today, posted ? 1 : 0, now)
       .run();
   } catch (err) {
     return c.json({ error: `Błąd oznaczania produktu: ${err instanceof Error ? err.message : String(err)}` }, 500);
   }
 
-  return c.json({ ok: true, product_id: productId, date: today });
+  return c.json({ ok: true, product_id: productId, posted, date: today });
 });
 
 // Recompute hot-hit scores for a date (24h and 7d windows)
@@ -3292,8 +3300,7 @@ app.post("/api/admin/hothit/update", async (c) => {
   }
 
   const now = Date.now();
-  const warsawOffset = 1 * 60 * 60 * 1000;
-  const today = new Date(now.getTime() + warsawOffset).toISOString().slice(0, 10);
+  const today = warsawDateKey();
   const dateKey = typeof body.date === "string" ? body.date.trim() : today;
 
   // Weight constants
@@ -3311,13 +3318,13 @@ app.post("/api/admin/hothit/update", async (c) => {
     const cutoff7d = nowTs - ms7d;
 
     const interactionRows = await c.env.DB.prepare(
-      `SELECT product_id, action, COUNT(*) as cnt, MAX(created_at) as last_ts
+      `SELECT product_id, action, COUNT(*) as cnt, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) as cnt_24h, MAX(created_at) as last_ts
        FROM product_interactions
        WHERE created_at >= ?
        GROUP BY product_id, action`,
     )
-      .bind(cutoff7d)
-      .all<{ product_id: string; action: string; cnt: number; last_ts: number }>();
+      .bind(cutoff24h, cutoff7d)
+      .all<{ product_id: string; action: string; cnt: number; cnt_24h: number; last_ts: number }>();
 
     // Aggregate scores per product
     const scores = new Map<string, { score24h: number; score7d: number; lastTs: number }>();
@@ -3331,9 +3338,7 @@ app.post("/api/admin/hothit/update", async (c) => {
       const existing = scores.get(r.product_id) || { score24h: 0, score7d: 0, lastTs: 0 };
       existing.score7d += w * r.cnt;
       existing.lastTs = Math.max(existing.lastTs, r.last_ts);
-      if (r.last_ts >= cutoff24h) {
-        existing.score24h += w * r.cnt;
-      }
+      existing.score24h += w * r.cnt_24h;
       scores.set(r.product_id, existing);
     }
 

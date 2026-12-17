@@ -2928,8 +2928,8 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
     const BestSellerHotHit = (() => {
       let cachedData = null;
 
-      const apiGet = async (path) => {
-        const res = await fetch(path, { credentials: 'same-origin' });
+      const apiGet = async (path, options = {}) => {
+        const res = await fetch(path, { ...options, credentials: 'same-origin' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       };
@@ -2939,7 +2939,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="animate-spin">⏳</span><span>Đang cập nhật...</span>'; }
         try {
           // Tính toán lại điểm số
-          await apiGet('/api/admin/hothit/update', { method: 'POST' });
+          await apiGet('/api/admin/hothit/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
           // Lấy danh sách xếp hạng
           cachedData = await apiGet('/api/admin/hothit/ranking');
           render(cachedData);
