@@ -1166,19 +1166,110 @@
                     </div>
                 </div>
 
-                <!-- TAB 5: BESTSELLER & FB POST -->
-                <div id="adminTabFbpost" class="hidden space-y-4">
-                    <div class="flex items-center justify-between gap-3">
-                        <h4 class="font-display font-bold text-base text-navy-900">Sản phẩm bán chạy — chuẩn bị đăng Facebook</h4>
-                        <button type="button" data-action="refresh-fbpost" class="px-3.5 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
-                            ↻ Tải lại
-                        </button>
-                        <button type="button" data-action="update-hothit" class="px-3.5 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer">
-                            ↻ Cập nhật Hot Hit hôm nay
-                        </button>
+                <!-- TAB 5: BESTSELLER & FB POST (Nâng cấp đa nguồn) -->
+                <div id="adminTabFbpost" class="hidden space-y-3">
+                    <!-- Thẻ thống kê -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                        <div class="bg-white rounded-2xl border border-line p-3">
+                            <div class="text-xs text-slate-500 uppercase tracking-wider font-bold mb-1">SẢN PHẨM HOT HÔM NAY</div>
+                            <div id="statHotToday" class="font-display font-extrabold text-2xl text-navy-900">0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-line p-3">
+                            <div class="text-xs text-slate-500 uppercase tracking-wider font-bold mb-1">ĐÃ ĐĂNG BÀI HÔM NAY</div>
+                            <div id="statPostedToday" class="font-display font-extrabold text-2xl text-emerald-600">0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-line p-3">
+                            <div class="text-xs text-slate-500 uppercase tracking-wider font-bold mb-1">CHƯA ĐĂNG BÀI</div>
+                            <div id="statUnposted" class="font-display font-extrabold text-2xl text-amberbrand-600">0</div>
+                        </div>
+                        <div class="bg-white rounded-2xl border border-line p-3">
+                            <div class="text-xs text-slate-500 uppercase tracking-wider font-bold mb-1">NGÀY</div>
+                            <div id="statDate" class="font-display font-extrabold text-2xl text-navy-900">—</div>
+                        </div>
+                        <div class="bg-amberbrand-50 rounded-2xl border border-amberbrand-100 p-3">
+                            <div class="text-xs text-amberbrand-700 uppercase tracking-wider font-bold mb-1">CHU KỲ 5 NGÀY</div>
+                            <div id="statCycle5" class="font-display font-extrabold text-2xl text-amberbrand-700">0/50</div>
+                        </div>
                     </div>
-                    <p class="text-xs text-slate-500">Chọn sản phẩm BESTSELLER/HIT SEZONU để sao chép nội dung đăng lên Facebook Page.</p>
-                    <div id="fbpostList" class="space-y-2.5 max-h-[60vh] overflow-y-auto pr-2"></div>
+
+                    <!-- Bộ lọc nhanh -->
+                    <div class="flex flex-wrap items-center gap-2 mb-1">
+                        <button type="button" data-filter="group:Tất cả" class="filter-chip px-3 py-1.5 rounded-xl bg-amberbrand-50 text-amberbrand-700 border border-amberbrand-100 text-xs font-bold transition cursor-pointer active-filter">Tất cả</button>
+                        <button type="button" data-filter="group:Zabawki" class="filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer">Đồ chơi (Zabawki)</button>
+                        <button type="button" data-filter="group:AGD" class="filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer">AGD</button>
+                        <button type="button" data-filter="group:Sezonowe" class="filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer">Hàng mùa vụ</button>
+                        <button type="button" data-filter="group:Odzież" class="filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer">Quần áo</button>
+                        <button type="button" data-filter="status:Chưa đăng FB" class="filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer">Chưa đăng FB</button>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-3 mb-2">
+                        <h4 class="font-display font-bold text-base text-navy-900">Danh sách sản phẩm Hot Hit</h4>
+                        <div class="flex items-center gap-2">
+                            <button type="button" data-action="refresh-fbpost" class="px-3 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
+                                ↻ Tải lại
+                            </button>
+                            <button type="button" data-action="update-hothit" class="px-3 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer">
+                                ↻ Cập nhật điểm Hot Hit
+                            </button>
+                            <button type="button" data-action="scan-multi-source" class="px-3 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer">
+                                🔍 Quét đa nguồn
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="fbpostStats" class="text-xs text-slate-500 mb-2"></div>
+                    <div id="fbpostList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-2"></div>
+
+                    <!-- Nút nạp hàng loạt -->
+                    <div class="mt-3 pt-3 border-t border-line flex items-center gap-2">
+                        <button type="button" data-action="queue-bulk" id="btnQueueBulk" class="px-3.5 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                            📥 Nạp FB Sản Phẩm Hot (hàng chờ)
+                        </button>
+                        <span id="queueSelectedCount" class="text-xs text-slate-500"></span>
+                    </div>
+                </div>
+
+                <!-- MODAL: Soạn & Xem trước bài FB -->
+                <div id="fbPreviewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+                    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl border border-line flex flex-col">
+                        <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
+                            <h3 class="font-display font-bold text-base">Soạn bài đăng Facebook</h3>
+                            <button type="button" data-action="close-fb-preview" class="w-8 h-8 rounded-xl hover:bg-white/10 text-white flex items-center justify-center transition cursor-pointer">✕</button>
+                        </div>
+                        <div class="p-6 overflow-y-auto flex-1">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Nội dung bài viết (caption)</label>
+                                    <textarea id="fbPreviewCaption" rows="6" class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-xl text-sm outline-none transition font-sans"></textarea>
+                                    <p class="text-[10px] text-slate-400 mt-1">⚠️ Không chứa link, giá, VAT, từ khóa bán hãm. Link chỉ hiện ở bình luận đầu tiên.</p>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Bình luận đầu tiên (First Comment)</label>
+                                    <textarea id="fbPreviewFirstComment" rows="6" class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-xl text-sm outline-none transition font-sans"></textarea>
+                                    <p class="text-[10px] text-slate-400 mt-1">Đăng sau 30-60 giây, chứa link shop + WhatsApp + hashtag.</p>
+                                </div>
+                            </div>
+                            <div class="mb-4">
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="text-xs font-semibold text-navy-900">Độ an toàn chống bóp tương tác</span>
+                                    <span id="fbPreviewSafety" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">100% An toàn</span>
+                                </div>
+                                <div id="fbPreviewIssues" class="text-xs text-red-600 hidden"></div>
+                            </div>
+                            <div class="flex items-center justify-between gap-3 pt-4 border-t border-line">
+                                <div class="text-xs text-slate-500">Hook: <span id="fbPreviewHook" class="font-bold text-navy-900">—</span> • Nguồn: <span id="fbPreviewSource" class="font-bold text-slate-600">—</span></div>
+                                <div class="flex gap-2">
+                                    <button type="button" data-action="fb-preview-change-hook" class="px-3 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">Đổi Hook</button>
+                                    <button type="button" data-action="fb-preview-post" class="px-3.5 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer flex items-center gap-1">
+                                        <span>📱</span> Đăng FB ngay
+                                    </button>
+                                    <button type="button" data-action="fb-preview-queue" class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1">
+                                        <span>⏰</span> Hàng chờ giờ vàng
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

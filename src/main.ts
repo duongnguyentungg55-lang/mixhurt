@@ -1305,6 +1305,10 @@ function renderPagination(totalItems: number) {
   container.innerHTML = html;
 }
 
+let fbpostFilter = { group: "", status: "" };
+let fbpostSelectedSkus: Set<string> = new Set();
+let fbpostCurrentPreview: { sku: string; name_pl: string; category_group: string; source: string; image_url: string } | null = null;
+
 function renderBestsellerFbTab() {
   const listEl = document.getElementById("fbpostList");
   if (!listEl) return;
@@ -1315,157 +1319,422 @@ function renderBestsellerFbTab() {
   </div>`;
 
   (async () => {
-    const shopName = state.settings.storeName || "Mix Hurt Wolka";
-    const waLink = `https://wa.me/${(state.settings.whatsapp || "").replace(/\D/g, "")}`;
-
-    let products: any[] = [];
-    let dateKey = "";
-
     try {
-      const res = await fetch("/api/admin/hothit/ranking");
-      if (res.ok) {
-        const data = await res.json();
-        products = data.products || [];
-        dateKey = data.date || "";
+      const [prodRes, counterRes] = await Promise.all([
+        fetch(`/api/admin/hot-hit/list?limit=100`),
+        fetch("/api/admin/counters"),
+      ]);
+
+      let products: any[] = [];
+      let counters: any = null;
+
+      if (prodRes.ok) {
+        const data = await prodRes.json();
+        products = (data.products || []).filter((p: any) => {
+          if (fbpostFilter.group && fbpostFilter.group !== "Tất cả") {
+            return p.category_group === fbpostFilter.group;
+          }
+          return true;
+        });
+        if (fbpostFilter.status === "Chưa đăng FB") {
+          return products.filter((p: any) => p.status !== "Đã đăng");
+        }
       }
-    } catch {
-      // Silent fail, fall back to local state
-    }
+      if (counterRes.ok) {
+        counters = await counterRes.json();
+      }
 
-    // Fallback: use local state if API fails or not admin
-    if (products.length === 0) {
-      products = state.products
-        .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p))
-        .map((p) => ({
-          product_id: p.id,
-          sku: p.sku,
-          name: p.name,
-          category: p.category,
-          badge: p.badge,
-          pack_price: p.packPrice,
-          pack_size: p.packSize,
-          image_url: p.imageUrl,
-          posted_to_fb: 0,
-          score_24h: 0,
-          score_7d: 0,
-          rank_position: 0,
-        }));
-    }
+      // Stat cards
+      const unposted = products.filter((p: any) => p.status !== "Đã đăng").length;
+      const hotTodayEl = document.getElementById("statHotToday");
+      const postedTodayEl = document.getElementById("statPostedToday");
+      const unpostedEl = document.getElementById("statUnposted");
+      const dateEl = document.getElementById("statDate");
+      const cycleEl = document.getElementById("statCycle5");
+      const statsEl = document.getElementById("fbpostStats");
 
-    if (products.length === 0) {
-      listEl.innerHTML = `<div class="text-center py-10 bg-surface rounded-2xl border border-line text-sm text-slate-500">Brak produktów BESTSELLER/HIT SEZONU.</div>`;
-      return;
-    }
+      if (hotTodayEl) hotTodayEl.textContent = String(products.length);
+      if (postedTodayEl && counters) postedTodayEl.textContent = String(counters.posted_today || 0);
+      if (unpostedEl) unpostedEl.textContent = String(unposted);
+      if (dateEl && counters) dateEl.textContent = counters.date || "";
+      if (cycleEl && counters) cycleEl.textContent = `${counters.cycle_5_count || 0}/${counters.cycle_5_limit || 50}`;
+      if (statsEl) statsEl.textContent = `${products.length} sản phẩm • ${unposted} chưa đăng`;
 
-    listEl.innerHTML = products
-      .map((p) => {
+      if (products.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-10 bg-surface rounded-2xl border border-line text-sm text-slate-500">Chưa có sản phẩm Hot Hit. Bấm "Quét đa nguồn" để tải từ các nguồn sỉ.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = products.map((p) => {
         const imgSrc = safeImageSrc(p.image_url || "");
-        const name = getDisplayProductName({ ...p, name: p.name || "", variant: p.variant || "" });
-        const priceNetto = formatPLN(p.pack_price || 0);
-        const priceBrutto = formatGrossPLN(p.pack_price || 0);
-        const pack = getEffectivePackSize({ ...p, packSize: p.pack_size || 0 });
-        const posted = Number(p.posted_to_fb) === 1;
-        const score7d = Math.round((p.score_7d || 0) * 10) / 10;
-        const score24h = Math.round((p.score_24h || 0) * 10) / 10;
-
-        const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
-
-        const rankBadge = p.rank_position > 0
-          ? `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold ${score7d >= 50 ? "bg-amberbrand-500 text-white" : "bg-surface text-slate-500 border border-line"}">#${p.rank_position}</span>`
-          : `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-surface text-slate-500 border border-line">—</span>`;
-
-        const postedBadge = posted
-          ? `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-100">✓ Opublikowane dziś</span>`
-          : `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amberbrand-50 text-amberbrand-700 border border-amberbrand-100">Do opublikowania</span>`;
+        const posted = p.status === "Đã đăng";
+        const score = Math.round((p.score || 0) * 10) / 10;
+        const scoreColor = score >= 70 ? "text-emerald-600" : score >= 40 ? "text-amberbrand-600" : "text-slate-500";
+        const sourceLabel = p.source || "N/A";
+        const groupLabel = p.category_group || "Khác";
+        const groupColor =
+          groupLabel === "Zabawki" ? "bg-blue-50 text-blue-700 border-blue-100" :
+          groupLabel === "AGD" ? "bg-purple-50 text-purple-700 border-purple-100" :
+          groupLabel === "Sezonowe" ? "bg-orange-50 text-orange-700 border-orange-100" :
+          "bg-slate-50 text-slate-700 border-slate-100";
 
         return `
-          <div data-hothit-product="${escapeHtml(p.product_id)}" class="flex flex-col sm:flex-row gap-3 p-3 rounded-2xl border border-line bg-white items-center ${posted ? "opacity-70" : ""}">
-            <div class="relative aspect-square w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-surface flex-shrink-0">
-              <img src="${escapeHtml(imgSrc || "")}" alt="${escapeHtml(name)}" class="w-full h-full object-contain ${!imgSrc ? "opacity-30" : ""}">
-              ${p.badge ? `<span class="absolute top-1 left-1 px-2 py-0.5 rounded text-[10px] font-extrabold ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>` : ""}
-              <span class="absolute top-1 right-1 px-2 py-0.5 rounded text-[10px] font-extrabold bg-amberbrand-500 text-white shadow-sm">${rankBadge}</span>
+          <div data-product-sku="${escapeHtml(p.sku)}" class="flex flex-col sm:flex-row gap-3 p-3 rounded-2xl border border-line bg-white ${posted ? "opacity-60" : ""}">
+            <div class="relative aspect-square w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-surface flex-shrink-0">
+              <img src="${escapeHtml(imgSrc || "")}" alt="${escapeHtml(p.name_pl)}" class="w-full h-full object-contain ${!imgSrc ? "opacity-30" : ""}">
+              ${p.badge ? `<span class="absolute top-1 left-1 px-2 py-0.5 rounded text-[9px] font-extrabold ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>` : ""}
+              <span class="absolute top-1 right-1 px-2 py-0.5 rounded text-[9px] font-extrabold ${scoreColor}">#${score}</span>
             </div>
             <div class="flex-1 min-w-0">
-              <h4 class="font-bold text-navy-900 text-sm leading-snug line-clamp-2">${escapeHtml(name)}</h4>
-              <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(p.category || "")} • ${escapeHtml(p.sku || "")}</p>
-              <div class="flex items-baseline gap-1 mt-1">
-                <span class="font-extrabold text-navy-900 text-sm">${priceNetto}</span>
-                <span class="text-xs text-slate-400">/ pakiet (${pack} szt.)</span>
-                <span class="text-xs text-slate-400 ml-2">• ${priceBrutto} brutto</span>
+              <div class="flex items-center gap-1 mb-1">
+                <span class="px-2 py-0.5 rounded text-[9px] font-bold border ${groupColor}">${escapeHtml(groupLabel)}</span>
+                <span class="px-2 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">${escapeHtml(sourceLabel)}</span>
+                ${posted ? `<span class="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">✓ Đã đăng</span>` : ""}
               </div>
-              <div class="flex items-center gap-1 mt-2">
-                <span class="text-[10px] font-bold text-slate-400">7d: ${score7d} • 24h: ${score24h}</span>
-                <span class="ml-auto">${postedBadge}</span>
-              </div>
+              <h4 class="font-bold text-navy-900 text-sm leading-snug line-clamp-2">${escapeHtml(p.name_pl)}</h4>
+              <p class="text-xs text-slate-500 mt-0.5">SKU: ${escapeHtml(p.sku)} • ${escapeHtml(String(p.pack_size || 5))} szt</p>
             </div>
-            <div class="flex items-center gap-2">
-              <button type="button" data-fbpost-prepare="${escapeHtml(p.product_id)}" class="px-3 py-2 rounded-xl ${posted ? "bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed" : "bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200"} text-xs font-bold transition cursor-pointer whitespace-nowrap ${posted ? "disabled" : ""}>
-                ${posted ? "Już opublikowane" : "Chuẩn bị đăng FB"}
-              </button>
+            <div class="flex flex-col sm:flex-row gap-2">
               ${!posted ? `
-                <button type="button" data-hothit-mark-posted="${escapeHtml(p.product_id)}" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition cursor-pointer whitespace-nowrap">
-                  Oznacz jako opublikowane
-                </button>
-              ` : ""}
+                <button type="button" data-action="approve-to-catalog" data-sku="${escapeHtml(p.sku)}" class="px-2.5 py-1.5 rounded-xl bg-surface hover:bg-slate-100 text-xs font-bold text-slate-600 border border-line transition cursor-pointer">Nạp vào kho</button>
+                <button type="button" data-action="preview-fb" data-sku="${escapeHtml(p.sku)}" data-name="${escapeHtml(p.name_pl)}" data-category="${escapeHtml(p.category_group || "")}" data-source="${escapeHtml(p.source || "")}" data-image="${escapeHtml(p.image_url || "")}" class="px-2.5 py-1.5 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer">Soạn & Xem trước</button>
+                <button type="button" data-action="post-fb" data-sku="${escapeHtml(p.sku)}" data-name="${escapeHtml(p.name_pl)}" data-category="${escapeHtml(p.category_group || "")}" data-source="${escapeHtml(p.source || "")}" data-image="${escapeHtml(p.image_url || "")}" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition cursor-pointer">Đăng FB ngay</button>
+                <button type="button" data-action="toggle-queue" data-sku="${escapeHtml(p.sku)}" class="px-2.5 py-1.5 rounded-xl bg-navy-50 hover:bg-navy-100 text-navy-700 border border-navy-100 text-xs font-bold transition cursor-pointer">${fbpostSelectedSkus.has(p.sku) ? "✓ Hàng chờ" : "⏰ Hàng chờ"}</button>
+              ` : `
+                <button type="button" disabled class="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-400 border border-slate-200 text-xs font-bold cursor-not-allowed">Đã đăng</button>
+              `}
             </div>
           </div>
         `;
-      })
-      .join("");
+      }).join("");
 
-    // Gắn sự kiện copy nội dung FB
-    listEl.querySelectorAll<HTMLElement>("[data-fbpost-prepare]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.dataset.fbpostPrepare || "";
-        const p = products.find((x) => x.product_id === id);
-        if (!p) return;
-
-        void recordInteraction(id, "fb_post_prepare", "shop", { source: "fb_post_tab" });
-
-        const name = getDisplayProductName({ ...p, name: p.name || "", variant: p.variant || "" });
-        const priceNetto = formatPLN(p.pack_price || 0);
-        const priceBrutto = formatGrossPLN(p.pack_price || 0);
-        const pack = getEffectivePackSize({ ...p, packSize: p.pack_size || 0 });
-        const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: ${waLink}\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller`;
-
-        const ta = document.createElement("textarea");
-        ta.value = fbText;
-        document.body.appendChild(ta);
-        ta.select();
-        try {
-          document.execCommand("copy");
-          showToast("Đã sao chép nội dung đăng Facebook!");
-        } catch {
-          showToast("Không sao chép được nội dung", "error");
-        } finally {
-          document.body.removeChild(ta);
-        }
-      });
-    });
-
-    // Gắn sự kiện đánh dấu đã đăng
-    listEl.querySelectorAll<HTMLElement>("[data-hothit-mark-posted]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.hothitMarkPosted || "";
-        try {
-          const res = await fetch("/api/admin/hothit/mark-posted", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ product_id: id, posted: true }),
-          });
-          if (res.ok) {
-            showToast("Đã đánh dấu sản phẩm là đã đăng bài hôm nay!");
-            renderBestsellerFbTab();
-          } else {
-            showToast("Không đánh dấu được sản phẩm", "error");
-          }
-        } catch {
-          showToast("Lỗi kết nối khi đánh dấu sản phẩm", "error");
-        }
-      });
-    });
+      attachFbpostEventListeners();
+      updateQueueButton();
+    } catch (err) {
+      listEl.innerHTML = `<div class="text-center py-10 bg-surface rounded-2xl border border-line text-sm text-slate-500">Lỗi tải danh sách: ${err instanceof Error ? err.message : "Lỗi không xác định"}</div>`;
+    }
   })();
 }
+
+function attachFbpostEventListeners() {
+  const listEl = document.getElementById("fbpostList");
+  if (!listEl) return;
+
+  // Filter chips
+  listEl.querySelectorAll<HTMLElement>("[data-action='approve-to-catalog']").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const sku = btn.dataset.sku || "";
+      try {
+        const res = await fetch("/api/admin/hot-hit/approve-to-catalog", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sku }),
+        });
+        if (res.ok) {
+          showToast("Đã nạp sản phẩm vào kho (B2B, không giá công khai)!");
+          renderBestsellerFbTab();
+        } else {
+          showToast("Không nạp được sản phẩm vào kho", "error");
+        }
+      } catch {
+        showToast("Lỗi kết nối khi nạp vào kho", "error");
+      }
+    });
+  });
+
+  listEl.querySelectorAll<HTMLElement>("[data-action='preview-fb']").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sku = btn.dataset.sku || "";
+      const name = btn.dataset.name || "";
+      const category = btn.dataset.category || "";
+      const source = btn.dataset.source || "";
+      const image = btn.dataset.image || "";
+      openFbPreview({ sku, name_pl: name, category_group: category, source, image_url: image });
+    });
+  });
+
+  listEl.querySelectorAll<HTMLElement>("[data-action='post-fb']").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const sku = btn.dataset.sku || "";
+      const name = btn.dataset.name || "";
+      const category = btn.dataset.category || "";
+      const source = btn.dataset.source || "";
+      const image = btn.dataset.image || "";
+
+      // Tự động soạn nội dung trước khi đăng
+      try {
+        const prevRes = await fetch("/api/admin/hot-hit/preview-fb", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name_pl: name, category_group: category, source, hookIndex: 0 }),
+        });
+        if (prevRes.ok) {
+          const data = await prevRes.json();
+          openFbPreview({ sku, name_pl: name, category_group: category, source, image_url: image }, data.caption || "", data.first_comment || "");
+        } else {
+          openFbPreview({ sku, name_pl: name, category_group: category, source, image_url: image });
+        }
+      } catch {
+        openFbPreview({ sku, name_pl: name, category_group: category, source, image_url: image });
+      }
+    });
+  });
+
+  listEl.querySelectorAll<HTMLElement>("[data-action='toggle-queue']").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sku = btn.dataset.sku || "";
+      if (fbpostSelectedSkus.has(sku)) {
+        fbpostSelectedSkus.delete(sku);
+      } else {
+        fbpostSelectedSkus.add(sku);
+      }
+      renderBestsellerFbTab();
+      updateQueueButton();
+    });
+  });
+}
+
+function updateQueueButton() {
+  const btn = document.getElementById("btnQueueBulk");
+  const countEl = document.getElementById("queueSelectedCount");
+  if (!btn) return;
+  if (fbpostSelectedSkus.size === 0) {
+    btn.disabled = true;
+    if (countEl) countEl.textContent = "";
+  } else {
+    btn.disabled = false;
+    if (countEl) countEl.textContent = `(${fbpostSelectedSkus.size} đã chọn)`;
+  }
+}
+
+function openFbPreview(product: { sku: string; name_pl: string; category_group: string; source: string; image_url: string }, caption?: string, firstComment?: string) {
+  fbpostCurrentPreview = product;
+  const modal = document.getElementById("fbPreviewModal");
+  const captionEl = document.getElementById("fbPreviewCaption") as HTMLTextAreaElement | null;
+  const firstCommentEl = document.getElementById("fbPreviewFirstComment") as HTMLTextAreaElement | null;
+  const safetyEl = document.getElementById("fbPreviewSafety");
+  const issuesEl = document.getElementById("fbPreviewIssues");
+  const hookEl = document.getElementById("fbPreviewHook");
+  const sourceEl = document.getElementById("fbPreviewSource");
+
+  if (modal) modal.classList.remove("hidden");
+  if (captionEl) captionEl.value = caption || "";
+  if (firstCommentEl) firstCommentEl.value = firstComment || `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992`;
+  if (safetyEl) safetyEl.textContent = "100% An toàn";
+  if (safetyEl) safetyEl.className = "px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100";
+  if (issuesEl) issuesEl.classList.add("hidden");
+  if (hookEl) hookEl.textContent = "A (mới về kho)";
+  if (sourceEl) sourceEl.textContent = product.source;
+
+  // Chạy pre-flight safety check
+  void (async () => {
+    try {
+      const res = await fetch("/api/skills/b2b-wholesale-ops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "validate", caption: captionEl?.value || "", firstComment: firstCommentEl?.value || "" }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok && data.data) {
+          const d = data.data as { safe: boolean; score: number; issues: string[] };
+          if (safetyEl) {
+            safetyEl.textContent = `${d.score}% An toàn`;
+            safetyEl.className = d.safe
+              ? "px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100"
+              : "px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-700 border border-red-100";
+          }
+          if (issuesEl) {
+            if (d.issues.length > 0) {
+              issuesEl.classList.remove("hidden");
+              issuesEl.textContent = d.issues.join(" ");
+            } else {
+              issuesEl.classList.add("hidden");
+            }
+          }
+        }
+      }
+    } catch {
+      // silent
+    }
+  })();
+}
+
+// Gắn sự kiện cho các nút ngoài danh sách (nút action trong header tab)
+document.getElementById("refresh-fbpost")?.addEventListener("click", () => {
+  fbpostFilter = { group: "", status: "" };
+  document.querySelectorAll<HTMLElement>(".filter-chip").forEach((el) => {
+    el.className = el.dataset.filter === "group:Tất cả"
+      ? "filter-chip px-3 py-1.5 rounded-xl bg-amberbrand-50 text-amberbrand-700 border border-amberbrand-100 text-xs font-bold transition cursor-pointer active-filter"
+      : "filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer";
+  });
+  renderBestsellerFbTab();
+});
+
+document.getElementById("scan-multi-source")?.addEventListener("click", async () => {
+  const btn = document.getElementById("scan-multi-source");
+  const original = btn?.textContent || "";
+  if (btn) btn.textContent = "Đang quét...";
+  try {
+    const res = await fetch("/api/admin/hot-hit/scan-multi-source", { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      showToast(`Đã quét: ${data.total || 0} sản phẩm từ ${(data.sources_used || []).join(", ")}`);
+      renderBestsellerFbTab();
+    } else {
+      showToast("Không quét được nguồn hàng", "error");
+    }
+  } catch {
+    showToast("Lỗi kết nối khi quét nguồn", "error");
+  } finally {
+    if (btn) btn.textContent = original;
+  }
+});
+
+// Filter chip clicks (delegated)
+document.getElementById("adminTabFbpost")?.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement | null;
+  if (!target || !target.matches(".filter-chip")) return;
+  const filter = target.dataset.filter || "";
+  const [type, value] = filter.split(":");
+  fbpostFilter = { group: type === "group" ? value : "", status: type === "status" ? value : "" };
+
+  document.querySelectorAll<HTMLElement>(".filter-chip").forEach((el) => {
+    const isActive = el.dataset.filter === filter;
+    el.className = isActive
+      ? "filter-chip px-3 py-1.5 rounded-xl bg-amberbrand-50 text-amberbrand-700 border border-amberbrand-100 text-xs font-bold transition cursor-pointer active-filter"
+      : "filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer";
+  });
+  renderBestsellerFbTab();
+});
+
+// Nút nạp hàng loạt
+document.getElementById("btnQueueBulk")?.addEventListener("click", async () => {
+  if (fbpostSelectedSkus.size === 0) return;
+  const btn = document.getElementById("btnQueueBulk");
+  const original = btn?.textContent || "";
+  if (btn) btn.textContent = "Đang nạp hàng chờ...";
+  try {
+    const res = await fetch("/api/admin/hot-hit/queue-bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ skus: Array.from(fbpostSelectedSkus) }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      showToast(`Đã đưa ${data.queued || 0} sản phẩm vào hàng chờ đăng FB.`);
+      fbpostSelectedSkus.clear();
+      updateQueueButton();
+      renderBestsellerFbTab();
+    } else {
+      showToast("Không tạo được hàng chờ", "error");
+    }
+  } catch {
+    showToast("Lỗi kết nối khi tạo hàng chờ", "error");
+  } finally {
+    if (btn) btn.textContent = original;
+  }
+});
+
+// Modal events
+document.getElementById("close-fb-preview")?.addEventListener("click", () => {
+  document.getElementById("fbPreviewModal")?.classList.add("hidden");
+  fbpostCurrentPreview = null;
+});
+
+document.getElementById("fb-preview-change-hook")?.addEventListener("click", () => {
+  if (!fbpostCurrentPreview) return;
+  const hooks = ["A (mới về kho)", "B (top khách hỏi)", "C (gợi ý nguồn hàng)", "D (đập hộp lô hàng)", "E (xu hướng mùa lễ)"];
+  const current = document.getElementById("fbPreviewHook")?.textContent || "";
+  const idx = hooks.indexOf(current);
+  const next = hooks[(idx + 1) % hooks.length];
+  document.getElementById("fbPreviewHook")!.textContent = next;
+
+  // Gọi lại preview với hook mới
+  const hookIndex = hooks.indexOf(next);
+  void (async () => {
+    try {
+      const res = await fetch("/api/admin/hot-hit/preview-fb", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name_pl: fbpostCurrentPreview!.name_pl, category_group: fbpostCurrentPreview!.category_group, source: fbpostCurrentPreview!.source, hookIndex }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const captionEl = document.getElementById("fbPreviewCaption") as HTMLTextAreaElement | null;
+        const firstCommentEl = document.getElementById("fbPreviewFirstComment") as HTMLTextAreaElement | null;
+        if (captionEl) captionEl.value = data.caption || "";
+        if (firstCommentEl) firstCommentEl.value = data.first_comment || "";
+      }
+    } catch {
+      // silent
+    }
+  })();
+});
+
+document.getElementById("fb-preview-post")?.addEventListener("click", async () => {
+  if (!fbpostCurrentPreview) return;
+  const captionEl = document.getElementById("fbPreviewCaption") as HTMLTextAreaElement | null;
+  const firstCommentEl = document.getElementById("fbPreviewFirstComment") as HTMLTextAreaElement | null;
+  const caption = captionEl?.value || "";
+  const firstComment = firstCommentEl?.value || "";
+
+  // Pre-flight safety check
+  try {
+    const res = await fetch("/api/skills/b2b-wholesale-ops", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "validate", caption, firstComment }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.ok && data.data && !(data.data as { safe: boolean }).safe) {
+        showToast("Nội dung không an toàn — vui lòng sửa lại trước khi đăng", "error");
+        return;
+      }
+    }
+  } catch {
+    // fallback
+  }
+
+  try {
+    const postRes = await fetch("/api/admin/hot-hit/post-fb", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sku: fbpostCurrentPreview!.sku,
+        caption,
+        firstComment,
+        images: [fbpostCurrentPreview!.image_url].filter(Boolean),
+        productName: fbpostCurrentPreview!.name_pl,
+        category: fbpostCurrentPreview!.category_group,
+        source: fbpostCurrentPreview!.source,
+      }),
+    });
+    if (postRes.ok) {
+      const data = await postRes.json();
+      showToast(`Đã đăng FB: ${data.postId || "OK"}`);
+      document.getElementById("fbPreviewModal")?.classList.add("hidden");
+      fbpostCurrentPreview = null;
+      renderBestsellerFbTab();
+    } else {
+      const errData = await postRes.json().catch(() => ({}));
+      showToast(errData.message || "Không đăng được bài FB", "error");
+    }
+  } catch {
+    showToast("Lỗi kết nối khi đăng FB", "error");
+  }
+});
+
+document.getElementById("fb-preview-queue")?.addEventListener("click", () => {
+  if (!fbpostCurrentPreview) return;
+  fbpostSelectedSkus.add(fbpostCurrentPreview.sku);
+  updateQueueButton();
+  renderBestsellerFbTab();
+  document.getElementById("fbPreviewModal")?.classList.add("hidden");
+  fbpostCurrentPreview = null;
+  showToast("Đã đưa vào hàng chờ giờ vàng!");
+});
 
 
 

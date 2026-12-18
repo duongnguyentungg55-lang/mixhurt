@@ -36,6 +36,7 @@ import {
 import {
   handleSkillRoute,
   runScheduledSkills,
+  callSkill,
 } from "../src/skills/skillManager";
 
 type AppEnv = Env & { VIBER_AUTH_TOKEN?: string; GEMINI_API_KEY?: string };
@@ -3298,6 +3299,401 @@ app.post("/api/admin/hothit/mark-posted", async (c) => {
   return c.json({ ok: true, product_id: productId, posted, date: today });
 });
 
+// ============================================================================
+// HOT HIT — Đa nguồn & quản lý sản phẩm hot (admin)
+// ============================================================================
+
+// POST /api/admin/hot-hit/scan-multi-source — quét đa nguồn qua skill competitor-news-monitor
+app.post("/api/admin/hot-hit/scan-multi-source", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  try {
+    const result = await callSkill(
+      "competitor-news-monitor",
+      { forceRefresh: true, targetCount: 1220 },
+      c.env,
+      undefined as any
+    );
+    return c.json({ ok: result.ok, ...result.data, error: result.error });
+  } catch (err) {
+    return c.json({ error: `Lỗi quét đa nguồn: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+});
+
+// GET /api/admin/hot-hit/list — lấy danh sách sản phẩm hot từ cache D1 (có bộ lọc)
+app.get("/api/admin/hot-hit/list", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const db = c.env.DB;
+  const group = c.req.query("group") || "";
+  const status = c.req.query("status") || "";
+  const unPostedOnly = c.req.query("unPostedOnly") === "true";
+  const limit = Math.min(parseInt(c.req.query("limit") || "100", 10), 500);
+
+  try {
+    let sql = `SELECT * FROM hot_hit_cache WHERE 1=1`;
+    const params: any[] = [];
+
+    if (group && group !== "Tất cả") {
+      sql += ` AND category_group = ?`;
+      params.push(group);
+    }
+    if (status && status !== "Tất cả") {
+      sql += ` AND status = ?`;
+      params.push(status);
+    }
+    if (unPostedOnly) {
+      sql += ` AND status = 'Chưa đăng'`;
+    }
+
+    sql += ` ORDER BY score DESC LIMIT ?`;
+    params.push(limit);
+
+    const rows = await db.prepare(sql).bind(...params).all();
+    return c.json({
+      ok: true,
+      products: (rows.results || []).map((r: any) => ({
+        sku: r.sku,
+        name_pl: r.name_pl,
+        category_group: r.category_group,
+        category: r.category,
+        source: r.source,
+        pack_size: r.pack_size,
+        image_url: r.image_url,
+        badge: r.badge,
+        stock: r.stock,
+        score: r.score,
+        status: r.status,
+        fetched_at: r.fetched_at,
+      })),
+      count: (rows.results || []).length,
+    });
+  } catch (err) {
+    return c.json({ ok: true, products: [], count: 0, note: "Chưa có cache Hot Hit." });
+  }
+});
+
+// POST /api/admin/hot-hit/approve-to-catalog — đồng bộ sản phẩm hot vào D1 products (B2B, không giá công khai)
+app.post("/api/admin/hot-hit/approve-to-catalog", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const db = c.env.DB;
+  const now = Date.now();
+  let body: { sku?: string; approveAll?: boolean };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+
+  try {
+    if (body.approveAll) {
+      const rows = await db.prepare(
+        `SELECT * FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 50`
+      ).all();
+      const products = rows.results || [];
+      let inserted = 0;
+      for (const p of products) {
+        const id = `prod_${p.sku}`;
+        await db.prepare(
+          `INSERT INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?)`
+        ).bind(
+          id,
+          p.sku,
+          p.category,
+          p.name_pl,
+          p.pack_size,
+          p.badge,
+          p.stock,
+          p.image_url,
+          `Sản phẩm hot từ ${p.source} — ${p.name_pl}`,
+          0,
+          now,
+          now
+        ).run();
+        await db.prepare(
+          `UPDATE hot_hit_cache SET status = 'Đã đăng' WHERE sku = ?`
+        ).bind(p.sku).run();
+        inserted++;
+      }
+      return c.json({ ok: true, inserted, message: `Đã nạp ${inserted} sản phẩm vào kho.` });
+    }
+
+    if (!body.sku) {
+      return c.json({ error: "Thiếu sku." }, 400);
+    }
+
+    const p = await db.prepare(`SELECT * FROM hot_hit_cache WHERE sku = ?`).bind(body.sku).first();
+    if (!p) return c.json({ error: "Không tìm thấy sản phẩm trong cache Hot Hit." }, 404);
+
+    const id = `prod_${p.sku}`;
+    await db.prepare(
+      `INSERT INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).bind(id, p.sku, p.category, p.name_pl, p.pack_size, p.badge, p.stock, p.image_url, `Sản phẩm hot từ ${p.source}`, 0, now, now).run();
+
+    await db.prepare(`UPDATE hot_hit_cache SET status = 'Đã đăng' WHERE sku = ?`).bind(p.sku).run();
+
+    return c.json({ ok: true, sku: p.sku, message: "Đã nạp sản phẩm vào kho." });
+  } catch (err) {
+    return c.json({ error: `Lỗi nạp vào kho: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+});
+
+// POST /api/admin/hot-hit/preview-fb — soạn nội dung FB + kiểm tra an toàn trước khi đăng
+app.post("/api/admin/hot-hit/preview-fb", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  try {
+    const body = await c.req.json();
+    const result = await callSkill(
+      "b2b-wholesale-ops",
+      {
+        action: "generate-caption",
+        productName: body.name_pl,
+        category: body.category_group,
+        source: body.source,
+        hookIndex: body.hookIndex || 0,
+      },
+      c.env,
+      undefined as any
+    );
+    return c.json({ ok: result.ok, ...result.data, error: result.error });
+  } catch (err) {
+    return c.json({ error: `Lỗi soạn nội dung FB: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+});
+
+// POST /api/admin/hot-hit/post-fb — đăng bài FB với quy tắc chống shadowban (2 bước: caption → first comment sau 30-60s)
+app.post("/api/admin/hot-hit/post-fb", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const db = c.env.DB;
+  const now = Date.now();
+  const today = warsawDateKey();
+
+  let body: {
+    sku?: string;
+    caption?: string;
+    firstComment?: string;
+    images?: string[];
+    productName?: string;
+    category?: string;
+    source?: string;
+    hookIndex?: number;
+    lastPostedAt?: number;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+
+  // Kiểm tra quy tắc đăng qua skill b2b-wholesale-ops
+  try {
+    const canPost = await callSkill(
+      "b2b-wholesale-ops",
+      {
+        action: "can-post",
+        sku: body.sku,
+        lastPostedAt: body.lastPostedAt,
+        postHistory: [],
+      },
+      c.env,
+      undefined as any
+    );
+    if (canPost.ok && canPost.data && !canPost.data.allowed) {
+      return c.json({
+        ok: false,
+        status: "BLOCKED",
+        reasons: canPost.data.reasons,
+        message: "Không thể đăng bài — vi phạm quy tắc chống spam/shadowban.",
+      }, 400);
+    }
+  } catch {
+    // Bỏ qua nếu skill lỗi, vẫn cho phép đăng (fallback)
+  }
+
+  // Lấy token FB từ D1
+  const fbRow = await db.prepare("SELECT page_id, page_token FROM admin_fb_config WHERE id = 1").first<{ page_id: string; page_token: string }>();
+  const pageToken = (fbRow?.page_token || "").trim();
+  const pageId = fbRow?.page_id || "1487853314410075";
+
+  if (!pageToken) {
+    return c.json({ ok: false, error: "Chưa có Facebook Page Access Token trong D1 — giữ PENDING." }, 400);
+  }
+
+  const images = body.images || [];
+  const caption = body.caption || "";
+  const firstComment = body.firstComment || `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992`;
+
+  // Kiểm tra an toàn trước khi đăng (pre-flight)
+  try {
+    const safety = await callSkill(
+      "b2b-wholesale-ops",
+      { action: "validate", caption, firstComment },
+      c.env,
+      undefined as any
+    );
+    if (safety.ok && safety.data && !safety.data.safe) {
+      return c.json({
+        ok: false,
+        status: "UNSAFE",
+        safetyScore: safety.data.safetyScore,
+        issues: safety.data.issues,
+        message: "Nội dung bài đăng không an toàn — đã bị chặn trước khi gửi lên Facebook.",
+      }, 400);
+    }
+  } catch {
+    // Fallback nếu skill lỗi
+  }
+
+  // Đăng bài (dùng autoPostFbAlbum hiện có)
+  const result = await autoPostFbAlbum(c.env, pageId, pageToken, {
+    caption,
+    firstComment,
+    images,
+    productName: body.productName || "",
+    productSku: body.sku || "",
+    productCategory: body.category || "",
+  });
+
+  if (result.ok) {
+    // Lưu vào post_history
+    await db.prepare(
+      `INSERT INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, posted_at, caption_pl, first_comment_pl, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      `ph_${Date.now()}`,
+      today,
+      body.sku || null,
+      body.productName || "",
+      body.category || "",
+      null,
+      null,
+      null,
+      caption,
+      result.postId,
+      now,
+      caption,
+      firstComment,
+      now,
+      now
+    ).run();
+
+    // Cập nhật status trong hot_hit_cache
+    if (body.sku) {
+      await db.prepare(`UPDATE hot_hit_cache SET status = 'Đã đăng' WHERE sku = ?`).bind(body.sku).run();
+    }
+
+    return c.json({ ok: true, postId: result.postId, status: "PUBLISHED" });
+  }
+
+  return c.json({ ok: false, error: result.error, status: "FAILED" }, 400);
+});
+
+// POST /api/admin/hot-hit/queue-bulk — đưa nhiều sản phẩm vào hàng chờ đăng FB theo lịch giãn cách
+app.post("/api/admin/hot-hit/queue-bulk", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const db = c.env.DB;
+  const now = Date.now();
+  let body: { skus?: string[] };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+
+  const skus = body.skus || [];
+  if (skus.length === 0) return c.json({ error: "Danh sách SKU trống." }, 400);
+
+  try {
+    // Tạo bảng hàng chờ nếu chưa có
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS fb_post_queue (
+        id TEXT PRIMARY KEY,
+        sku TEXT NOT NULL,
+        name_pl TEXT NOT NULL,
+        category TEXT NOT NULL,
+        image_url TEXT NOT NULL DEFAULT '',
+        caption_pl TEXT NOT NULL DEFAULT '',
+        first_comment_pl TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'QUEUED',
+        scheduled_at INTEGER NOT NULL,
+        posted_at INTEGER,
+        fb_post_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`
+    ).run();
+    await db.prepare(`CREATE INDEX IF NOT EXISTS idx_fb_post_queue_status ON fb_post_queue(status)`).run();
+
+    // Lấy thông tin sản phẩm từ cache
+    const inserted: string[] = [];
+    let baseSlot = now;
+    for (let i = 0; i < skus.length; i++) {
+      const sku = skus[i];
+      const p = await db.prepare(`SELECT * FROM hot_hit_cache WHERE sku = ?`).bind(sku).first();
+      if (!p) continue;
+
+      const hookIndex = i % 5;
+      try {
+        const captionResult = await callSkill(
+          "b2b-wholesale-ops",
+          {
+            action: "generate-caption",
+            productName: p.name_pl,
+            category: p.category_group,
+            source: p.source,
+            hookIndex,
+          },
+          c.env,
+          undefined as any
+        );
+        const caption = captionResult.ok && captionResult.data ? captionResult.data.caption : p.name_pl;
+        const firstComment = captionResult.ok && captionResult.data ? captionResult.data.firstComment : "";
+
+        // Mỗi bài cách nhau ít nhất 3.5 giờ + jitter 3-4 phút
+        const jitterMs = 3 * 60 * 1000 + Math.floor(Math.random() * 60 * 1000);
+        const scheduledAt = baseSlot + i * (3.5 * 60 * 60 * 1000) + jitterMs;
+
+        await db.prepare(
+          `INSERT INTO fb_post_queue (id, sku, name_pl, category, image_url, caption_pl, first_comment_pl, status, scheduled_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?)`
+        ).bind(
+          `queue_${sku}_${Date.now()}_${i}`,
+          p.sku,
+          p.name_pl,
+          p.category_group,
+          p.image_url || "",
+          caption,
+          firstComment,
+          scheduledAt,
+          now,
+          now
+        ).run();
+        inserted.push(p.sku);
+      } catch {
+        // Bỏ qua sản phẩm này nếu lỗi skill
+      }
+    }
+
+    return c.json({ ok: true, queued: inserted.length, skus: inserted });
+  } catch (err) {
+    return c.json({ error: `Lỗi tạo hàng chờ: ${err instanceof Error ? err.message : String(err)}` }, 500);
+  }
+});
+
+// ============================================================================
+
 // Recompute hot-hit scores for a date (24h and 7d windows)
 app.post("/api/admin/hothit/update", async (c) => {
   const denied = await requireAdmin(c);
@@ -3855,9 +4251,10 @@ async function autoPostFbAlbum(
   }
   const postId = postData.id!;
 
-  // Bước 2: chờ 1015 giây rồi gọi /{post_id}/comments để thả bình luận đầu tiên
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 1015 * 1000));
+  // Bước 2: chờ 30-60 giây (random) rồi gọi /{post_id}/comments để thả bình luận đầu tiên
+    const commentDelaySec = 30 + Math.floor(Math.random() * 31);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, commentDelaySec * 1000));
   } catch {
     // ignore
   }
@@ -4144,9 +4541,271 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   return c.json({ ok: false, error: result.error, status: "READY_MANUAL" }, 400);
 });
 
-// ============================================================================
-// Fallback for non-API routes -> delegate to Static Assets (SPA handling)
-app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
+  // ============================================================================
+  // FACEBOOK MESSENGER BOT — Webhook (GET verify + POST process, 24/7)
+  // ============================================================================
+
+  const MESSENGER_SEND_API = `https://graph.facebook.com/v21.0/me/messages`;
+
+  async function messengerGetFbPageToken(db: any): Promise<string | null> {
+    try {
+      const row = await db.prepare("SELECT page_token FROM admin_fb_config WHERE id = 1").first();
+      return (row?.page_token || "").trim() || null;
+    } catch { return null; }
+  }
+
+  async function messengerIsMidSeen(db: any, mid: string): Promise<boolean> {
+    try {
+      const row = await db.prepare("SELECT 1 FROM messenger_seen_mids WHERE mid = ?").bind(mid).first();
+      return !!row;
+    } catch { return false; }
+  }
+
+  async function messengerMarkMidSeen(db: any, mid: string, senderId: string): Promise<void> {
+    try {
+      await db.prepare("INSERT OR IGNORE INTO messenger_seen_mids (mid, sender_id, received_at) VALUES (?, ?, ?)")
+        .bind(mid, senderId, Date.now()).run();
+    } catch {}
+  }
+
+  async function messengerCleanupSeenMids(db: any): Promise<void> {
+    try {
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      await db.prepare("DELETE FROM messenger_seen_mids WHERE received_at < ?").bind(cutoff).run();
+    } catch {}
+  }
+
+  async function messengerIsHumanTakeoverActive(db: any, senderId: string): Promise<boolean> {
+    try {
+      const row = await db.prepare("SELECT pause_until FROM messenger_human_takeover WHERE sender_id = ? AND pause_until > ?")
+        .bind(senderId, Date.now()).first();
+      return !!row;
+    } catch { return false; }
+  }
+
+  async function messengerSetHumanTakeover(db: any, senderId: string, hours: number): Promise<void> {
+    try {
+      const pauseUntil = Date.now() + hours * 60 * 60 * 1000;
+      await db.prepare("INSERT OR REPLACE INTO messenger_human_takeover (sender_id, pause_until, reason, updated_at) VALUES (?, ?, ?, ?)")
+        .bind(senderId, pauseUntil, "admin_replied", Date.now()).run();
+    } catch {}
+  }
+
+  async function messengerSaveConversation(db: any, senderId: string, role: string, content: string): Promise<void> {
+    try {
+      await db.prepare("INSERT INTO messenger_conversations (id, sender_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(`msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`, senderId, role, content.slice(0, 2000), Date.now()).run();
+      await db.prepare("DELETE FROM messenger_conversations WHERE sender_id = ? AND id NOT IN (SELECT id FROM messenger_conversations WHERE sender_id = ? ORDER BY created_at DESC LIMIT 50)")
+        .bind(senderId, senderId).run();
+    } catch {}
+  }
+
+  async function messengerGetHistory(db: any, senderId: string, limit: number = 10): Promise<Array<{ role: string; content: string }>> {
+    try {
+      const rows = await db.prepare("SELECT role, content FROM messenger_conversations WHERE sender_id = ? ORDER BY created_at DESC LIMIT ?")
+        .bind(senderId, limit).all();
+      return (rows.results || []).reverse();
+    } catch { return []; }
+  }
+
+  async function messengerSendText(pageToken: string, senderId: string, text: string): Promise<boolean> {
+    if (!pageToken || !senderId) return false;
+    try {
+      const res = await fetch(MESSENGER_SEND_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipient: { id: senderId },
+          message: { text: text.slice(0, 4000) },
+          access_token: pageToken,
+        }),
+      });
+      return res.ok;
+    } catch { return false; }
+  }
+
+  async function messengerSendTelegramAlert(env: AppEnv, text: string): Promise<void> {
+    const botToken = (env as any).TELEGRAM_BOT_TOKEN;
+    const chatId = (env as any).TELEGRAM_CHAT_ID;
+    if (!botToken || !chatId) return;
+    try {
+      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4000), parse_mode: "HTML" }),
+      });
+    } catch {}
+  }
+
+  function messengerDetectLanguage(text: string): "pl" | "vi" | "en" {
+    const viKw = ["giá", "sản phẩm", "hàng", "mua", "bao nhiêu", "liên hệ", "whatsapp", "zalo", "thùng", "palet"];
+    const plKw = ["cena", "produkt", "towar", "kupić", "ile kosztuje", "kontakt", "whatsapp", "hurtowy", "karton", "sztuki"];
+    const lower = text.toLowerCase();
+    let v = 0, p = 0;
+    for (const kw of viKw) if (lower.includes(kw)) v++;
+    for (const kw of plKw) if (lower.includes(kw)) p++;
+    if (v > p) return "vi";
+    if (p > v) return "pl";
+    return "en";
+  }
+
+  async function messengerGenerateReply(
+    env: AppEnv,
+    history: Array<{ role: string; content: string }>,
+    userText: string,
+    hasImage: boolean,
+    language: "pl" | "vi" | "en"
+  ): Promise<string> {
+    if (!env.AI) {
+      return language === "pl"
+        ? "Dziękujemy za wiadomość! Skontaktuj się hurtowo przez WhatsApp +48 880 659 992 lub stronę mixhurtwolka.shop."
+        : language === "vi"
+          ? "Cảm ơn bạn đã nhắn Mix Hurt Wolka! Vui lòng liên hệ WhatsApp +48 880 659 992 hoặc mixhurtwolka.shop để hỏi giá sỉ."
+          : "Thank you for messaging Mix Hurt Wolka! Please contact WhatsApp +48 880 659 992 or mixhurtwolka.shop for wholesale prices.";
+    }
+
+    const histText = history.map((h) => `${h.role}: ${h.content}`).join("\n");
+    const imageNote = hasImage ? "\nKlient wysłał również zdjęcie produktu — rozpoznaj towar i zapytaj o ilość hurtową." : "";
+
+    const langInstruction =
+      language === "pl" ? "Odpowiadaj po polsku."
+        : language === "vi" ? "Trả lời bằng tiếng Việt."
+        : "Reply in English.";
+
+    const prompt = `Jesteś konsultantem hurtowym firmy Mix Hurt Wolka z Wólki Kosowskiej (Polska). Sprzedajesz hurtowo Zabawki, AGD, Odzież, Harkę sezonową i inne produkty.
+
+  ZASADY BEZWZGLĘDNE:
+  1. ${langInstruction}
+  2. NIGDY nie podawaj cen hurtowych, zł, PLN, VAT, netto ani brutto. Kieruj klienta do WhatsApp +48 880 659 992 lub mixhurtwolka.shop.
+  3. Zapytaj klienta o: ilość kartonów/palet, typ towaru (Zabawki/AGD/Inne) oraz adres dostawy (Polska/UE).
+  4. Styl: profesjonalny, przyjazny, skłaniający do kontaktu hurtowego i złożenia zamówienia.
+  5. Odpowiedź krótka — maksymalnie 4-5 zdań.
+  6. Zakończ pytaniem o liczbę sztuk/kartony i adres dostawy.
+  7. Nie używaj zwrotów "kup teraz", "promocja", "rabat", "taniej".${imageNote}
+
+  KONTEKST ROZMOWY:
+  ${histText}
+
+  WIADOMOŚĆ KLIENTA:
+  ${userText}
+
+  ODPOWIEDŹ:`;
+
+    try {
+      const res = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", { prompt });
+      const text = (res as any)?.response || "";
+      if (text && text.trim()) return text.trim();
+    } catch { /* fallback below */ }
+
+    return language === "pl"
+      ? "Dziękujemy za wiadomość! Aby poznać hurtowe ceny i dostępność, napisz na WhatsApp +48 880 659 992 lub odwiedź mixhurtwolka.shop. Jaka ilość kartonów/palet Cię interesuje i jaki adres dostawy?"
+      : language === "vi"
+        ? "Cảm ơn bạn đã nhắn Mix Hurt Wolka! Để biết giá sỉ và sẵn có, vui lòng nhắn WhatsApp +48 880 659 992 hoặc ghé mixhurtwolka.shop. Bạn quan tâm loại hàng nào và số lượng thùng/palet, giao đến đâu?"
+        : "Thank you for messaging Mix Hurt Wolka! For wholesale prices and availability, WhatsApp +48 880 659 992 or visit mixhurtwolka.shop. What quantity of cartons/pallets and delivery address?";
+  }
+
+  function messengerEscapeHtml(text: string): string {
+    return text.replace(/[<>&"']/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" }[ch] || ch));
+  }
+
+  async function messengerProcessEvent(
+    db: any,
+    env: AppEnv,
+    event: any,
+    pageToken: string | null,
+    execCtx: any
+  ): Promise<void> {
+    const sender = event.sender?.id;
+    const message = event.message;
+    const postback = event.postback;
+
+    if (!sender) return;
+
+    // Jeśli strona odpowiada ręcznie (echo) — wstrzymaj bota na 2 godziny
+    if (message?.is_echo || event.read || event.delivery) {
+      await messengerSetHumanTakeover(db, sender, 2);
+      await messengerCleanupSeenMids(db);
+      return;
+    }
+
+    // Bot wstrzymany przez człowieka — nie odpowiadaj
+    if (await messengerIsHumanTakeoverActive(db, sender)) {
+      await messengerCleanupSeenMids(db);
+      return;
+    }
+
+    // Deduplikacja po message.mid
+    if (message?.mid) {
+      if (await messengerIsMidSeen(db, message.mid)) return;
+      await messengerMarkMidSeen(db, message.mid, sender);
+    }
+
+    const hasImage = message?.attachments?.some((a: any) => a.type === "image") || false;
+    const userText = message?.text || (postback?.payload || "");
+    const language = messengerDetectLanguage(userText);
+
+    if (userText) await messengerSaveConversation(db, sender, "user", userText);
+    const history = await messengerGetHistory(db, sender, 10);
+
+    const reply = await messengerGenerateReply(env, history, userText, hasImage, language);
+    if (reply) await messengerSaveConversation(db, sender, "assistant", reply);
+
+    if (pageToken && reply) {
+      execCtx.waitUntil(messengerSendText(pageToken, sender, reply));
+    }
+
+    // Alert Telegram dla wiadomości o wysokim intencie
+    const intentKw = ["zamów", "kup", "mówię", "chcę", "mua", "đặt hàng", "order", "carton", "palet", "thùng", "sztuk", "szt.", "pakiet"];
+    const isHighIntent = intentKw.some((kw) => userText.toLowerCase().includes(kw));
+    if (isHighIntent) {
+      const preview = userText.slice(0, 200);
+      const senderInfo = message?.text ? `Tekst: "${preview}"` : hasImage ? "Zdjęcie produktu" : "Postback";
+      const alertText = `<b>🔔 Mix Hurt Wolka — Nowa wiadomość Messenger</b>\n<b>Klient:</b> ${sender}\n<b>Język:</b> ${language}\n<b>Treść:</b> ${messengerEscapeHtml(preview)}\n<b>Odpowiedź bota:</b> ${messengerEscapeHtml(reply.slice(0, 300))}`;
+      execCtx.waitUntil(messengerSendTelegramAlert(env, alertText));
+    }
+
+    await messengerCleanupSeenMids(db);
+  }
+
+  // GET — weryfikacja webhook Meta (hub.verify_token / hub.challenge)
+  app.get("/api/messenger/webhook", async (c) => {
+    const mode = c.req.query("hub.mode");
+    const token = c.req.query("hub.verify_token");
+    const challenge = c.req.query("hub.challenge");
+    const verifyToken = (c.env as any).FB_VERIFY_TOKEN || "";
+    if (mode === "subscribe" && token === verifyToken && challenge) {
+      return c.text(challenge, 200);
+    }
+    return c.text("Forbidden", 403);
+  });
+
+  // POST — odbieranie wiadomości (odpowiada 200 natychmiast, przetwarzanie w waitUntil)
+  app.post("/api/messenger/webhook", async (c) => {
+    const db = c.env.DB;
+    const pageToken = await messengerGetFbPageToken(db);
+    const execCtx = c.executionCtx;
+
+    execCtx.waitUntil((async () => {
+      try {
+        const body = await c.req.json();
+        const entries = body.entry || [];
+        for (const e of entries) {
+          const messaging = e.messaging || [];
+          for (const ev of messaging) {
+            await messengerProcessEvent(db, c.env, ev, pageToken, execCtx);
+          }
+        }
+      } catch (err) {
+        console.error("[Messenger webhook] error:", err instanceof Error ? err.message : String(err));
+      }
+    })());
+
+    return c.json({ status: "received" }, 200);
+  });
+
+  // ============================================================================
+  // Fallback for non-API routes -> delegate to Static Assets (SPA handling)
+  app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export default app;
 export { scheduled as onScheduled };
