@@ -1,0 +1,2 @@
+sku,name,markup_percent,supplier_price,final_price,status,note
+,,,,,,"CHUA CO DU LIEU: can truy van D1 products/viber_ingest_items (khong the query remote vi SQLITE_AUTH). Chay scripts/gen-price-audit.mjs khi co quyen D1 de lay danh sach 1.553 sp markup 20% va 24 sp markup 0%."

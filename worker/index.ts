@@ -2038,7 +2038,7 @@ app.put("/api/admin/settings", async (c) => {
 // Direct Viber Bot / Channel Webhook (HMAC-SHA256 verified via X-Viber-Content-Signature)
 app.post("/api/viber/webhook", async (c) => {
   const rawBody = await c.req.text();
-  const settingsRow = await ensureViberSettings(c.env.DB);
+  const settingsRow = await ensureViberSettings(c.env.DB, c.env);
   const botToken = (settingsRow.viber_bot_token || c.env.VIBER_AUTH_TOKEN || "").trim();
   if (!botToken) {
     return c.json({ error: "Viber Bot Auth Token nie został skonfigurowany." }, 401);
@@ -2111,7 +2111,7 @@ app.post("/api/viber/webhook", async (c) => {
 
 // Viber Desktop Bridge & Group Connector ingest endpoint (single item or batch)
 app.post("/api/viber/ingest", async (c) => {
-  const settingsRow = await ensureViberSettings(c.env.DB);
+  const settingsRow = await ensureViberSettings(c.env.DB, c.env);
   const authHeader = c.req.header("Authorization") || "";
   const bearer = authHeader.toLowerCase().startsWith("bearer ")
     ? authHeader.slice(7).trim()
@@ -2174,7 +2174,7 @@ app.get("/api/admin/viber/config", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
-  const settingsRow = await ensureViberSettings(c.env.DB);
+  const settingsRow = await ensureViberSettings(c.env.DB, c.env);
   const itemsRes = await c.env.DB.prepare(
     `SELECT id, source, chat_type, chat_id, chat_name, sender_name, external_msg_id,
             raw_text, ocr_text, raw_image_url, watermarked_image_url, ai_json,
@@ -2187,7 +2187,7 @@ app.get("/api/admin/viber/config", async (c) => {
   const origin = new URL(c.req.url).origin;
 
   return c.json({
-    config: serializeViberConfig(settingsRow),
+    config: serializeViberConfig(settingsRow, c.env),
     items,
     stats: {
       total: items.length,
@@ -2217,7 +2217,7 @@ app.put("/api/admin/viber/config", async (c) => {
     return c.json({ error: "Nieprawidłowy JSON." }, 400);
   }
 
-  const current = await ensureViberSettings(c.env.DB);
+  const current = await ensureViberSettings(c.env.DB, c.env);
   const enabled = body.enabled === undefined ? current.enabled : body.enabled ? 1 : 0;
   const groupsOnly =
     body.groupsOnly === undefined ? current.groups_only : body.groupsOnly ? 1 : 0;
@@ -2298,8 +2298,8 @@ app.put("/api/admin/viber/config", async (c) => {
     )
     .run();
 
-  const updated = await ensureViberSettings(c.env.DB);
-  return c.json({ config: serializeViberConfig(updated) });
+  const updated = await ensureViberSettings(c.env.DB, c.env);
+  return c.json({ config: serializeViberConfig(updated, c.env) });
 });
 
 app.post("/api/admin/viber/set-webhook", async (c) => {
@@ -2313,7 +2313,7 @@ app.post("/api/admin/viber/set-webhook", async (c) => {
     body = {};
   }
 
-  const current = await ensureViberSettings(c.env.DB);
+  const current = await ensureViberSettings(c.env.DB, c.env);
   const supplied =
     typeof body.viberBotToken === "string" && body.viberBotToken.trim()
       ? body.viberBotToken.trim().slice(0, 200)
@@ -2357,8 +2357,8 @@ app.post("/api/admin/viber/set-webhook", async (c) => {
     );
   }
 
-  const updated = await ensureViberSettings(c.env.DB);
-  return c.json({ ok: true, webhookUrl, viberResponse: viberJson, config: serializeViberConfig(updated) });
+  const updated = await ensureViberSettings(c.env.DB, c.env);
+  return c.json({ ok: true, webhookUrl, viberResponse: viberJson, config: serializeViberConfig(updated, c.env) });
 });
 
 app.post("/api/admin/viber/import", async (c) => {
@@ -2719,6 +2719,13 @@ async function getFbConfigRow(db: D1Database): Promise<FbConfigRow | null> {
   }
 }
 
+// Đọc FB Page credentials từ Worker Secrets (env.*), KHÔNG từ văn bản thô trong D1.
+function resolveFbCredentials(env: AppEnv): { pageId: string; pageToken: string } {
+  const pageToken = ((env as any).FB_PAGE_TOKEN || "").trim();
+  const pageId = ((env as any).FB_PAGE_ID || "").trim() || DEFAULT_FB_PAGE_ID;
+  return { pageId, pageToken };
+}
+
 function maskFbToken(token: string): string {
   const t = token.trim();
   if (!t) return "";
@@ -2950,14 +2957,15 @@ app.get("/api/admin/facebook/config", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
-  const row = await getFbConfigRow(c.env.DB);
-  const token = (row?.page_token || "").trim();
+  // Đọc từ Worker Secrets (env.FB_PAGE_TOKEN), KHÔNG từ D1.
+  const { pageId, pageToken } = resolveFbCredentials(c.env);
+  const token = pageToken.trim();
   return c.json({
-    pageId: row?.page_id || DEFAULT_FB_PAGE_ID,
-    pageName: row?.page_name || "",
+    pageId,
+    pageName: "",
     hasToken: Boolean(token),
     maskedToken: maskFbToken(token),
-    updatedAt: row?.updated_at || 0,
+    updatedAt: 0,
   });
 });
 
@@ -3088,12 +3096,13 @@ async function resolveFbPublishCredentials(
   c: AppContext,
   body: { pageId?: unknown; token?: unknown },
 ): Promise<{ ok: true; pageId: string; pageToken: string } | { ok: false; error: string }> {
-  const saved = await getFbConfigRow(c.env.DB);
+  // Ưu tiên token từ Worker Secrets (env.FB_PAGE_TOKEN), KHÔNG đọc D1 admin_fb_config.
+  const { pageId: envPageId, pageToken: envToken } = resolveFbCredentials(c.env);
   const requestedPageId =
     typeof body.pageId === "string" && body.pageId.trim()
       ? body.pageId.trim()
-      : saved?.page_id || DEFAULT_FB_PAGE_ID;
-  const savedToken = (saved?.page_token || "").trim();
+      : envPageId || DEFAULT_FB_PAGE_ID;
+  const savedToken = envToken.trim();
   const bodyToken = typeof body.token === "string" ? body.token.trim() : "";
 
   let pageId = requestedPageId;
@@ -3764,13 +3773,11 @@ app.post("/api/admin/hot-hit/post-fb", async (c) => {
     // Bỏ qua nếu skill lỗi, vẫn cho phép đăng (fallback)
   }
 
-  // Lấy token FB từ D1
-  const fbRow = await db.prepare("SELECT page_id, page_token FROM admin_fb_config WHERE id = 1").first<{ page_id: string; page_token: string }>();
-  const pageToken = (fbRow?.page_token || "").trim();
-  const pageId = fbRow?.page_id || "1487853314410075";
+  // Lấy token FB từ Worker Secrets (env.FB_PAGE_TOKEN), KHÔNG đọc D1.
+  const { pageId, pageToken } = resolveFbCredentials(c.env);
 
   if (!pageToken) {
-    return c.json({ ok: false, error: "Chưa có Facebook Page Access Token trong D1 — giữ PENDING." }, 400);
+    return c.json({ ok: false, error: "Chưa cấu hình FB_PAGE_TOKEN (Worker Secret) — giữ PENDING." }, 400);
   }
 
   const images = body.images || [];
@@ -4301,11 +4308,8 @@ async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promis
   const today = warsawDateKey();
   const now = Date.now();
 
-  const fbRow = await db
-    .prepare("SELECT page_id, page_name, page_token FROM admin_fb_config WHERE id = 1")
-    .first<{ page_id: string; page_name: string; page_token: string }>();
-  const pageToken = (fbRow?.page_token || "").trim();
-  const pageId = fbRow?.page_id || "1487853314410075";
+  // Lấy token FB từ Worker Secrets (env.FB_PAGE_TOKEN), KHÔNG đọc D1.
+  const { pageId, pageToken } = resolveFbCredentials(env);
 
   if (!pageToken) {
     console.log(
@@ -4716,11 +4720,8 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   const db = c.env.DB;
   const now = Date.now();
 
-  const fbRow = await db
-    .prepare("SELECT page_id, page_token FROM admin_fb_config WHERE id = 1")
-    .first<{ page_id: string; page_token: string }>();
-  const pageToken = (fbRow?.page_token || "").trim();
-  const pageId = fbRow?.page_id || "1487853314410075";
+  // Lấy token FB từ Worker Secrets (env.FB_PAGE_TOKEN), KHÔNG đọc D1.
+  const { pageId, pageToken } = resolveFbCredentials(c.env);
 
   if (!pageToken) {
     return c.json({ ok: false, error: "Chưa có Facebook Page Access Token trong D1 — giữ READY_MANUAL." }, 400);
@@ -4791,10 +4792,9 @@ app.post("/api/admin/fb/auto-post", async (c) => {
 
   const MESSENGER_SEND_API = `https://graph.facebook.com/v21.0/me/messages`;
 
-  async function messengerGetFbPageToken(db: any): Promise<string | null> {
+  async function messengerGetFbPageToken(env: any): Promise<string | null> {
     try {
-      const row = await db.prepare("SELECT page_token FROM admin_fb_config WHERE id = 1").first();
-      return (row?.page_token || "").trim() || null;
+      return ((env as any).FB_PAGE_TOKEN || "").trim() || null;
     } catch { return null; }
   }
 
@@ -5026,7 +5026,7 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   // POST — odbieranie wiadomości (odpowiada 200 natychmiast, przetwarzanie w waitUntil)
   app.post("/api/messenger/webhook", async (c) => {
     const db = c.env.DB;
-    const pageToken = await messengerGetFbPageToken(db);
+    const pageToken = await messengerGetFbPageToken(c.env);
     const execCtx = c.executionCtx;
 
     execCtx.waitUntil((async () => {
@@ -5130,7 +5130,7 @@ app.get("/api/internal/sheets/products", async (c) => {
     sku: r.sku,
     sku_upper: normalizeSku(r.sku),
     name: r.name,
-    name_pl: r.name_pl || "",
+    name_pl: r.name_pl || r.name,
     category: r.category || "",
     source_origin: "D1_DB",
     pack_size: r.pack_size ?? 0,
@@ -5419,7 +5419,7 @@ app.get("/api/internal/bot/price", async (c) => {
     sku_upper: normalizeSku(row.sku),
     sku: row.sku,
     name: row.name || "",
-    name_pl: row.name_pl || "",
+    name_pl: row.name_pl || row.name,
     pack_size: row.pack_size ?? 0,
     units_per_pack: row.units_per_pack ?? 1,
     pack_price,

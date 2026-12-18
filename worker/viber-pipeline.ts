@@ -99,7 +99,10 @@ export interface SerializedViberItem {
   updatedAt: number;
 }
 
-export async function ensureViberSettings(db: D1Database): Promise<ViberSettingsRow> {
+export async function ensureViberSettings(
+  db: D1Database,
+  env?: any,
+): Promise<ViberSettingsRow> {
   const existing = await db
     .prepare(
       `SELECT id, enabled, groups_only, allowed_groups, auto_publish, markup_percent,
@@ -109,28 +112,33 @@ export async function ensureViberSettings(db: D1Database): Promise<ViberSettings
     )
     .first<ViberSettingsRow>();
 
-  if (existing && existing.bridge_token) {
-    return existing;
-  }
-
   const now = Date.now();
-  const bridgeToken = existing?.bridge_token || `mhw_vbr_${generateSecureToken(20)}`;
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO viber_settings (
-        id, enabled, groups_only, allowed_groups, auto_publish, markup_percent,
-        price_rounding, default_category, default_pack_size, auto_logo, logo_position,
-        logo_opacity, logo_scale, viber_bot_token, bridge_token, updated_at
-      ) VALUES (1, 1, 1, '', 1, 20, 1, 'Odzież', 6, 1, 'bottom-right', 0.9, 0.24, '', ?, ?)`,
-    )
-    .bind(bridgeToken, now)
-    .run();
+  // Token đọc từ Worker Secrets (env.*), KHÔNG lưu/văn bản thô trong D1.
+  const bridgeTokenFromEnv = (env as any)?.BRIDGE_TOKEN ? String((env as any).BRIDGE_TOKEN).trim() : "";
+  const viberBotTokenFromEnv = (env as any)?.VIBER_BOT_TOKEN ? String((env as any).VIBER_BOT_TOKEN).trim() : "";
 
-  if (existing && !existing.bridge_token) {
+  const resolvedBridgeToken = bridgeTokenFromEnv || (existing?.bridge_token || `mhw_vbr_${generateSecureToken(20)}`);
+  const resolvedViberBotToken = viberBotTokenFromEnv || (existing?.viber_bot_token || "");
+
+  if (!existing) {
     await db
-      .prepare("UPDATE viber_settings SET bridge_token = ?, updated_at = ? WHERE id = 1")
-      .bind(bridgeToken, now)
+      .prepare(
+        `INSERT OR IGNORE INTO viber_settings (
+          id, enabled, groups_only, allowed_groups, auto_publish, markup_percent,
+          price_rounding, default_category, default_pack_size, auto_logo, logo_position,
+          logo_opacity, logo_scale, viber_bot_token, bridge_token, updated_at
+        ) VALUES (1, 1, 1, '', 1, 0, 1, 'Odzież', 6, 1, 'bottom-right', 0.9, 0.24, ?, ?, ?)`,
+      )
+      .bind(resolvedViberBotToken, resolvedBridgeToken, now)
       .run();
+  } else {
+    // Chỉ ghi lại nếu env cung cấp token mới (không ghi token thô vào D1 khi env có sẵn).
+    if (bridgeTokenFromEnv || viberBotTokenFromEnv) {
+      await db
+        .prepare(`UPDATE viber_settings SET viber_bot_token = ?, bridge_token = ?, updated_at = ? WHERE id = 1`)
+        .bind(resolvedViberBotToken, resolvedBridgeToken, now)
+        .run();
+    }
   }
 
   const row = await db
@@ -145,24 +153,28 @@ export async function ensureViberSettings(db: D1Database): Promise<ViberSettings
   return row!;
 }
 
-export function serializeViberConfig(row: ViberSettingsRow): ViberPublicConfig {
+export function serializeViberConfig(
+  row: ViberSettingsRow,
+  env?: any,
+): ViberPublicConfig {
   const defaultCategory = VALID_CATEGORIES.includes(row.default_category as StoreCategory)
     ? (row.default_category as StoreCategory)
     : "Odzież";
   const logoPosition = VALID_LOGO_POSITIONS.has(row.logo_position as LogoPosition)
     ? (row.logo_position as LogoPosition)
     : "bottom-right";
-  const botToken = (row.viber_bot_token || "").trim();
-  const mask = botToken
-    ? `${botToken.slice(0, 6)}••••${botToken.slice(-4)}`
-    : "";
+  // Token đọc từ Worker Secrets (env.*), D1 chỉ giữ placeholder/chu legacy.
+  const envBotToken = (env as any)?.VIBER_BOT_TOKEN ? String((env as any).VIBER_BOT_TOKEN).trim() : "";
+  const envBridgeToken = (env as any)?.BRIDGE_TOKEN ? String((env as any).BRIDGE_TOKEN).trim() : "";
+  const botToken = envBotToken || (row.viber_bot_token || "").trim();
+  const mask = botToken ? `${botToken.slice(0, 6)}••••${botToken.slice(-4)}` : "";
 
   return {
     enabled: Number(row.enabled) === 1,
     groupsOnly: Number(row.groups_only) === 1,
     allowedGroups: row.allowed_groups || "",
     autoPublish: Number(row.auto_publish) === 1,
-    markupPercent: Number(row.markup_percent ?? 20),
+    markupPercent: Number(row.markup_percent ?? 0),
     priceRounding: Number(row.price_rounding ?? 1),
     defaultCategory,
     defaultPackSize: Math.max(1, Number(row.default_pack_size ?? 6)),
@@ -172,7 +184,7 @@ export function serializeViberConfig(row: ViberSettingsRow): ViberPublicConfig {
     logoScale: Number(row.logo_scale ?? 0.24),
     hasBotToken: botToken.length > 0,
     botTokenMask: mask,
-    bridgeToken: row.bridge_token || "",
+    bridgeToken: envBridgeToken || row.bridge_token || "",
     updatedAt: Number(row.updated_at || 0),
   };
 }

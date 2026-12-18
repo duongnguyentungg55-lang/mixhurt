@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "mixhurtwolka",
+  // Tài khoản Cloudflare production (pin cố định, KHÔNG đổi sang tài khoản cũ 336a).
   "account_id": "a291a7113f8ea05e881dc57d3c3496f8",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-07",
@@ -43,12 +44,13 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/command-center", "/command-center/*", "/command-center.html"]
   },
-"d1_databases": [
+  "d1_databases": [
 {
-"binding": "DB",
-"database_name": "mixhurtwolka-db",
-"database_id": "1d64b532-c360-441a-9522-c7c39b1dfbed",
-"migrations_dir": "migrations"
+  "binding": "DB",
+  "database_name": "mixhurtwolka-db",
+  // Pin cố định database production (bắt đầu bằng 1d64b532).
+  "database_id": "1d64b532-c360-441a-9522-c7c39b1dfbed",
+  "migrations_dir": "migrations"
 }
 ],
   "ai": {
@@ -60,13 +62,14 @@
     "crons": [
       "0 5 * * *",
       "30 6 * * *",
-      "30 18 * * *"
+      "30 18 * * *",
+      "*/15 * * * *"
     ],
   "vars": {
     "ADMIN_USERNAME": "admin",
     "ENVIRONMENT": "production"
   },
   "secrets": {
-    "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY"]
+    "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY", "FB_PAGE_TOKEN", "VIBER_BOT_TOKEN", "BRIDGE_TOKEN"]
   }
 }
