@@ -58,6 +58,14 @@ interface ProductRow {
   created_at: number;
   updated_at: number;
   is_published?: number;
+  name_pl?: string;
+  units_per_pack?: number;
+  min_floor_price?: number;
+  stock_status?: string;
+  bot_reply_mode?: string;
+  bot_keywords?: string;
+  bot_note?: string;
+  internal_note?: string;
 }
 
 interface SettingsRow {
@@ -5039,9 +5047,494 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     return c.json({ status: "received" }, 200);
   });
 
-  // ============================================================================
-  // Fallback for non-API routes -> delegate to Static Assets (SPA handling)
-  app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
+// ============================================================================
+// ENDPOINT NOI BO (bao mat bang Bearer token) — cho Google Sheets & Bot AI
+// KHONG thay doi GET /api/products, GET /api/skills/health hoac route khac.
+// ============================================================================
+
+function internalAuth(c: AppContext): Response | null {
+  const auth = c.req.header("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token) return c.json({ error: "Thieu Bearer token" }, 401);
+  const sheetsSecret = (c.env as any).SHEETS_SYNC_SECRET || "";
+  const botSecret = (c.env as any).BOT_API_SECRET || "";
+  const ok =
+    (sheetsSecret && constantTimeEquals(token, sheetsSecret)) ||
+    (botSecret && constantTimeEquals(token, botSecret));
+  if (!ok) return c.json({ error: "Token khong chinh xac" }, 401);
+  return null;
+}
+
+function hasBase64Image(url: string): boolean {
+  return /data:image/i.test(url) || /base64/i.test(url);
+}
+
+function isValidPrice(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0;
+}
+
+function normalizeSku(s: string): string {
+  return String(s ?? "").trim().toUpperCase();
+}
+
+function stockStatusFrom(stock: string | null): string {
+  const v = String(stock ?? "").trim().toLowerCase();
+  if (v === "wyprzedany") return "HẾT HÀNG";
+  if (v === "ostatnie sztuki") return "SẮP HẾT";
+  if (v === "dostępny") return "CÒN HÀNG";
+  return "HỎI KHO";
+}
+
+function botDecision(
+  found: boolean,
+  stockStatus: string,
+  pack_price: number | null,
+  min_floor_price: number | null,
+  offered_price: number | null,
+  bot_reply_mode: string,
+): string {
+  if (!found) return "NOT_FOUND";
+  if (stockStatus === "HẾT HÀNG" || bot_reply_mode === "OUT_OF_STOCK") return "OUT_OF_STOCK";
+  if (!pack_price || pack_price <= 0) return "ASK_ADMIN";
+  if (offered_price != null && min_floor_price != null && offered_price < min_floor_price)
+    return "BELOW_FLOOR_ASK_ADMIN";
+  if (bot_reply_mode === "HOLD" || bot_reply_mode === "ASK_ADMIN") return "ASK_ADMIN";
+  return "AUTO_QUOTE";
+}
+
+// GET /api/internal/sheets/products — danh sach san pham cho Google Sheet
+app.get("/api/internal/sheets/products", async (c) => {
+  const denied = internalAuth(c);
+  if (denied) return denied;
+
+  const db = c.env.DB;
+  const offset = Math.max(0, parseInt(c.req.query("offset") || "0", 10));
+  const limit = Math.min(1000, Math.max(1, parseInt(c.req.query("limit") || "500", 10)));
+  const published = c.req.query("published") || "all";
+
+  let whereSql = "WHERE 1=1";
+  if (published === "1") whereSql += " AND is_published = 1";
+  else if (published === "0") whereSql += " AND is_published = 0";
+
+  const countRes = await db.prepare(`SELECT COUNT(*) as n FROM products ${whereSql}`).first<{ n: number }>();
+  const total = countRes?.n ?? 0;
+
+  const rows = await db.prepare(
+    `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published, name_pl, units_per_pack, min_floor_price, stock_status, bot_reply_mode, bot_keywords, bot_note, internal_note FROM products ${whereSql} ORDER BY sku LIMIT ? OFFSET ?`
+  )
+    .bind(limit, offset)
+    .all<ProductRow>();
+
+  const items = (rows.results ?? []).map((r) => ({
+    id: r.id,
+    sku: r.sku,
+    sku_upper: normalizeSku(r.sku),
+    name: r.name,
+    name_pl: r.name_pl || "",
+    category: r.category || "",
+    source_origin: "D1_DB",
+    pack_size: r.pack_size ?? 0,
+    units_per_pack: r.units_per_pack ?? 1,
+    pack_price: r.pack_price ?? null,
+    unit_price_auto: (r.pack_size && r.pack_size > 0 && r.pack_price)
+      ? Math.round((r.pack_price / r.pack_size) * 100) / 100
+      : null,
+    min_floor_price: r.min_floor_price ?? null,
+    currency: "PLN",
+    variant: r.variant || "",
+    badge: r.badge || "",
+    description: r.description || "",
+    stock: r.stock || "",
+    stock_status: r.stock_status || stockStatusFrom(r.stock),
+    is_published: r.is_published ?? 1,
+    sort_order: r.sort_order ?? 0,
+    image_url: r.image_url || "",
+    full_image_url: (r.image_url && !hasBase64Image(r.image_url))
+      ? (r.image_url.startsWith("http") ? r.image_url : `https://mixhurtwolka.shop${r.image_url.startsWith("/") ? "" : "/"}${r.image_url}`)
+      : "",
+    created_at: r.created_at ?? 0,
+    updated_at: r.updated_at ?? 0,
+    bot_reply_mode: r.bot_reply_mode || "ASK_ADMIN",
+    bot_keywords: r.bot_keywords || "",
+    bot_note: r.bot_note || "",
+    bot_check_status: "",
+    sync_action: "KEEP",
+    sync_status: "DA DONG BO",
+    last_synced_at: new Date().toISOString(),
+    sync_error: "",
+    internal_note: r.internal_note || "",
+  }));
+
+  return c.json({
+    ok: true,
+    total,
+    offset,
+    limit,
+    hasMore: offset + limit < total,
+    items,
+  });
+});
+
+// POST /api/internal/sheets/products/batch — cap nhat hang tu Google Sheet
+app.post("/api/internal/sheets/products/batch", async (c) => {
+  const denied = internalAuth(c);
+  if (denied) return denied;
+
+  const db = c.env.DB;
+  let body: {
+    items?: unknown;
+    confirmDelete?: unknown;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "JSON khong hop le" }, 400);
+  }
+
+  const items = Array.isArray(body.items) ? body.items : [];
+  const confirmDelete = body.confirmDelete === true;
+  if (items.length === 0) return c.json({ error: "Danh sach items trong" }, 400);
+  if (items.length > 200) return c.json({ error: "Toi da 200 dong/lan" }, 400);
+
+  const now = Date.now();
+  const results: Array<{ sku: string; id: string; action: string; ok: boolean; error?: string }> = [];
+  let hasWrite = false;
+
+  for (const it of items) {
+    const sku = String(it.sku || "").trim();
+    const id = String(it.id || "").trim() || undefined;
+    const action = String(it.sync_action || "KEEP").toUpperCase();
+    if (!sku && !id) {
+      results.push({ sku, id: id || "", action, ok: false, error: "Thieu sku va id" });
+      continue;
+    }
+
+    // Tim hang ton tai theo id hoac sku
+    let existingId: string | null = null;
+    try {
+      const found = await db
+        .prepare(`SELECT id FROM products WHERE id = ? OR UPPER(TRIM(sku)) = UPPER(TRIM(?)) LIMIT 1`)
+        .bind(id || sku, id || sku)
+        .first<{ id: string }>();
+      existingId = found?.id || null;
+    } catch {
+      // bo qua
+    }
+
+    try {
+      switch (action) {
+        case "KEEP": {
+          results.push({ sku, id: existingId || id || "", action, ok: true });
+          break;
+        }
+        case "PUSH_PRICE": {
+          if (!existingId) {
+            results.push({ sku, id: id || "", action, ok: false, error: "Khong tim thay trong D1" });
+            break;
+          }
+          const pp = isValidPrice(it.pack_price) ? it.pack_price : null;
+          const mfp = isValidPrice(it.min_floor_price) ? it.min_floor_price : null;
+          if (pp != null && mfp != null && pp < mfp) {
+            results.push({ sku, id: existingId, action, ok: false, error: "pack_price < min_floor_price" });
+            break;
+          }
+          await db.prepare(
+            `UPDATE products SET pack_price = COALESCE(?, pack_price), min_floor_price = COALESCE(?, min_floor_price), stock = COALESCE(?, stock), stock_status = COALESCE(?, stock_status), bot_reply_mode = COALESCE(?, bot_reply_mode), bot_keywords = COALESCE(?, bot_keywords), bot_note = COALESCE(?, bot_note), updated_at = ? WHERE id = ?`
+          )
+            .bind(pp, mfp, it.stock ?? null, it.stock_status ?? null, it.bot_reply_mode ?? null, it.bot_keywords ?? null, it.bot_note ?? null, now, existingId)
+            .run();
+          hasWrite = true;
+          results.push({ sku, id: existingId, action, ok: true });
+          break;
+        }
+        case "PUSH_FULL": {
+          const pp = isValidPrice(it.pack_price) ? it.pack_price : null;
+          const mfp = isValidPrice(it.min_floor_price) ? it.min_floor_price : null;
+          if (pp != null && mfp != null && pp < mfp) {
+            results.push({ sku, id: id || "", action, ok: false, error: "pack_price < min_floor_price" });
+            break;
+          }
+          const imageUrl = String(it.image_url || "");
+          if (hasBase64Image(imageUrl)) {
+            results.push({ sku, id: id || "", action, ok: false, error: "Anh base64 khong duoc phep" });
+            break;
+          }
+          const newId = id || `prod_${sku || Date.now()}`;
+          if (existingId) {
+            await db.prepare(
+              `UPDATE products SET sku = ?, category = ?, name = ?, pack_size = ?, pack_price = ?, variant = ?, badge = ?, stock = ?, image_url = ?, description = ?, sort_order = ?, updated_at = ?, min_floor_price = ?, units_per_pack = ?, name_pl = ?, bot_reply_mode = ?, bot_keywords = ?, bot_note = ?, internal_note = ? WHERE id = ?`
+            )
+              .bind(
+                sku, it.category ?? "", it.name ?? "", Number(it.pack_size) || 1, pp,
+                it.variant ?? "", it.badge ?? "", it.stock ?? "", imageUrl, it.description ?? "",
+                Number(it.sort_order) || 0, now, mfp, Number(it.units_per_pack) || 1,
+                it.name_pl ?? "", it.bot_reply_mode ?? "ASK_ADMIN", it.bot_keywords ?? "",
+                it.bot_note ?? "", it.internal_note ?? "", existingId
+              )
+              .run();
+          } else {
+            await db.prepare(
+              `INSERT INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published, min_floor_price, units_per_pack, name_pl, bot_reply_mode, bot_keywords, bot_note, internal_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`
+            )
+              .bind(
+                newId, sku, it.category ?? "", it.name ?? "", Number(it.pack_size) || 1, pp,
+                it.variant ?? "", it.badge ?? "", it.stock ?? "", imageUrl, it.description ?? "",
+                Number(it.sort_order) || 0, now, now, mfp, Number(it.units_per_pack) || 1,
+                it.name_pl ?? "", it.bot_reply_mode ?? "ASK_ADMIN", it.bot_keywords ?? "",
+                it.bot_note ?? "", it.internal_note ?? ""
+              )
+              .run();
+          }
+          hasWrite = true;
+          results.push({ sku, id: newId, action, ok: true });
+          break;
+        }
+        case "PUBLISH": {
+          if (!existingId) {
+            // Insert moi tu EXTRA_JSON roi doi is_published = 1
+            const newId = id || `prod_${sku || Date.now()}`;
+            await db.prepare(
+              `INSERT INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+            )
+              .bind(
+                newId, sku, it.category ?? "", it.name ?? "", Number(it.pack_size) || 1,
+                isValidPrice(it.pack_price) ? it.pack_price : null,
+                it.variant ?? "", it.badge ?? "", it.stock ?? "", String(it.image_url || ""),
+                it.description ?? "", Number(it.sort_order) || 0, now, now
+              )
+              .run();
+            hasWrite = true;
+            results.push({ sku, id: newId, action, ok: true });
+          } else {
+            await db.prepare("UPDATE products SET is_published = 1, updated_at = ? WHERE id = ?")
+              .bind(now, existingId)
+              .run();
+            hasWrite = true;
+            results.push({ sku, id: existingId, action, ok: true });
+          }
+          break;
+        }
+        case "UNPUBLISH": {
+          if (!existingId) {
+            results.push({ sku, id: id || "", action, ok: false, error: "Khong tim thay trong D1" });
+            break;
+          }
+          await db.prepare("UPDATE products SET is_published = 0, updated_at = ? WHERE id = ?")
+            .bind(now, existingId)
+            .run();
+          hasWrite = true;
+          results.push({ sku, id: existingId, action, ok: true });
+          break;
+        }
+        case "DELETE": {
+          if (!confirmDelete) {
+            results.push({ sku, id: id || "", action, ok: false, error: "Can confirmDelete=true de xoa" });
+            break;
+          }
+          if (!existingId) {
+            results.push({ sku, id: id || "", action, ok: false, error: "Khong tim thay trong D1" });
+            break;
+          }
+          await db.prepare("DELETE FROM products WHERE id = ?").bind(existingId).run();
+          hasWrite = true;
+          results.push({ sku, id: existingId, action, ok: true });
+          break;
+        }
+        default: {
+          results.push({ sku, id: id || "", action, ok: false, error: "Action khong ho tro" });
+        }
+      }
+    } catch (err) {
+      results.push({
+        sku,
+        id: id || "",
+        action,
+        ok: false,
+        error: err instanceof Error ? err.message : "Loi khong xac dinh",
+      });
+    }
+  }
+
+  if (hasWrite) {
+    catalogMemo = null;
+  }
+
+  return c.json({ ok: true, results, processed: results.length });
+});
+
+// GET /api/internal/bot/price — tra gia voi bot AI
+app.get("/api/internal/bot/price", async (c) => {
+  const denied = internalAuth(c);
+  if (denied) return denied;
+
+  const sku = normalizeSku(c.req.query("sku") || "");
+  if (!sku) return c.json({ error: "Thieu sku" }, 400);
+
+  const db = c.env.DB;
+  const row = await db
+    .prepare(
+      `SELECT id, sku, category, name, name_pl, pack_size, units_per_pack, pack_price, min_floor_price, stock, stock_status, bot_reply_mode, bot_keywords, bot_note, is_published FROM products WHERE UPPER(TRIM(sku)) = ? LIMIT 1`
+    )
+    .bind(sku)
+    .first<ProductRow>();
+
+  if (!row) {
+    return c.json({
+      found: false,
+      sku_upper: sku,
+      sku: "",
+      decision: "NOT_FOUND",
+    });
+  }
+
+  const pack_price = row.pack_price ?? null;
+  const min_floor_price = row.min_floor_price ?? null;
+  const unit_price = (row.pack_size && row.pack_size > 0 && pack_price)
+    ? Math.round((pack_price / row.pack_size) * 100) / 100
+    : null;
+  const stock_status = row.stock_status || stockStatusFrom(row.stock);
+  const decision = botDecision(
+    true,
+    stock_status,
+    pack_price,
+    min_floor_price,
+    null,
+    row.bot_reply_mode || "ASK_ADMIN",
+  );
+
+  let suggestedReplyPl = "";
+  if (decision === "ASK_ADMIN" || decision === "BELOW_FLOOR_ASK_ADMIN" || decision === "NOT_FOUND") {
+    suggestedReplyPl =
+      "Zapytaj o cenę hurtową — napisz na WhatsApp +48 880 659 992 lub odwiedź mixhurtwolka.shop.";
+  } else if (decision === "OUT_OF_STOCK") {
+    suggestedReplyPl =
+      "Produkt jest wyprzedany. Zapytaj o dostępność na WhatsApp +48 880 659 992.";
+  } else {
+    suggestedReplyPl =
+      `Cena hurtowa: ${pack_price?.toFixed(2)} PLN za opakowanie. Napisz na WhatsApp +48 880 659 992.`;
+  }
+
+  return c.json({
+    found: true,
+    sku_upper: normalizeSku(row.sku),
+    sku: row.sku,
+    name: row.name || "",
+    name_pl: row.name_pl || "",
+    pack_size: row.pack_size ?? 0,
+    units_per_pack: row.units_per_pack ?? 1,
+    pack_price,
+    unit_price,
+    min_floor_price,
+    currency: "PLN",
+    stock: row.stock || "",
+    stock_status,
+    is_published: row.is_published ?? 1,
+    bot_reply_mode: row.bot_reply_mode || "ASK_ADMIN",
+    bot_note: row.bot_note || "",
+    decision,
+    suggestedReplyPl,
+  });
+});
+
+// POST /api/internal/bot/check-cart — kiem tra gio hang cho bot
+app.post("/api/internal/bot/check-cart", async (c) => {
+  const denied = internalAuth(c);
+  if (denied) return denied;
+
+  const db = c.env.DB;
+  let body: { items?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "JSON khong hop le" }, 400);
+  }
+
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (items.length === 0) return c.json({ error: "Danh sach items trong" }, 400);
+
+  const results = [];
+  for (const it of items) {
+    const sku = normalizeSku(it.sku || "");
+    const qty = Number(it.qty) || 1;
+    const offered = isValidPrice(it.offered_price) ? it.offered_price : null;
+
+    const row = await db
+      .prepare(
+        `SELECT id, sku, name, pack_size, units_per_pack, pack_price, min_floor_price, stock, stock_status, bot_reply_mode, is_published FROM products WHERE UPPER(TRIM(sku)) = ? LIMIT 1`
+      )
+      .bind(sku)
+      .first<ProductRow>();
+
+    if (!row) {
+      results.push({ sku, qty, found: false, decision: "NOT_FOUND" });
+      continue;
+    }
+
+    const pack_price = row.pack_price ?? null;
+    const min_floor_price = row.min_floor_price ?? null;
+    const stock_status = row.stock_status || stockStatusFrom(row.stock);
+    const decision = botDecision(
+      true,
+      stock_status,
+      pack_price,
+      min_floor_price,
+      offered,
+      row.bot_reply_mode || "ASK_ADMIN",
+    );
+
+    results.push({
+      sku,
+      qty,
+      found: true,
+      name: row.name || "",
+      pack_size: row.pack_size ?? 0,
+      pack_price,
+      min_floor_price,
+      stock: row.stock || "",
+      stock_status,
+      is_published: row.is_published ?? 1,
+      bot_reply_mode: row.bot_reply_mode || "ASK_ADMIN",
+      decision,
+      line_total: pack_price ? Math.round(pack_price * qty * 100) / 100 : null,
+    });
+  }
+
+  return c.json({ ok: true, results });
+});
+
+// POST /api/internal/bot/order-log — chuyen don tu Bot AI sang Google Sheet
+app.post("/api/internal/bot/order-log", async (c) => {
+  const denied = internalAuth(c);
+  if (denied) return denied;
+
+  const webhookUrl = (c.env as any).SHEETS_LOG_WEBHOOK_URL || "";
+  if (!webhookUrl) return c.json({ error: "Chua cau hinh SHEETS_LOG_WEBHOOK_URL" }, 500);
+
+  let body: Record<string, unknown>;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "JSON khong hop le" }, 400);
+  }
+
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      return c.json({ error: `Webhook tra ve ${res.status}` }, 502);
+    }
+    return c.json({ ok: true });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Loi gui webhook" }, 502);
+  }
+});
+
+// ============================================================================
+// Fallback for non-API routes -> delegate to Static Assets (SPA handling)
+app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export default app;
 export { scheduled as onScheduled };
