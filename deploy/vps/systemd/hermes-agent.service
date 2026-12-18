@@ -1,0 +1,21 @@
+[Unit]
+Description=Hermes Agent (VPS mixhurt-pl)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hermes
+Group=hermes
+WorkingDirectory={{HERMES_HOME}}
+EnvironmentFile=/etc/hermes/hermes.env
+Environment=HOME={{HERMES_HOME}}
+Environment=HERMES_HOME={{HERMES_HOME}}
+ExecStart={{HERMES_BIN}} gateway
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
