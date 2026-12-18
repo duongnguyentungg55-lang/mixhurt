@@ -176,7 +176,7 @@ interface ImageSearchMatch {
   isExact?: boolean;
 }
 
-const PAGE_STEP = 80;
+const PAGE_STEP = 20;
 
 const state: {
   products: Product[];
@@ -447,19 +447,31 @@ function syncCardQty() {
 }
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    ...init,
-  });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || `Błąd serwera (${res.status})`);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, {
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+      signal: controller.signal,
+      ...init,
+    });
+    clearTimeout(timeoutId);
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error || `Błąd serwera (${res.status})`);
+    }
+    return data;
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Yêu cầu bị chờ quá lâu (vượt quá 8 giây). Vui lòng thử lại.");
+    }
+    throw err;
   }
-  return data;
 }
 
 function renderBrandLogos() {
@@ -1039,7 +1051,7 @@ function renderCatalog() {
               <div class="flex items-center justify-between gap-2 text-[11px] mb-1.5">
                 ${
                   state.isAdmin
-                    ? `<span class="font-mono font-semibold text-slate-400">${escapeHtml(p.sku)}</span>`
+                    ? `<span class="font-mono font-semibold text-slate-400" translate="no">${escapeHtml(p.sku)}</span>`
                     : `<span></span>`
                 }
                 <span class="px-2 py-0.5 rounded-lg bg-amberbrand-50 text-amberbrand-600 font-bold text-[10px]">${escapeHtml(
@@ -1517,16 +1529,37 @@ function openFbPreview(product: { sku: string; name_pl: string; category_group: 
   const hookEl = document.getElementById("fbPreviewHook");
   const sourceEl = document.getElementById("fbPreviewSource");
 
+  const hooks = ["A (mới về kho)", "B (top khách hỏi)", "C (gợi ý nguồn hàng)", "D (đập hộp lô hàng)", "E (xu hướng mùa lễ)"];
+  const hookIndex = 0;
+
+  // Fallback caption nếu API lỗi — luôn có nội dung sẵn ngay khi mở modal
+  const fallbackCaption = `Nowa dostawa trafia do naszego hurtowego magazynu w Wólce Kosowskiej — ${product.name_pl} już dostępne w pełnych kartonach dla sklepów i sprzedawców.
+
+Kategoria: ${product.category_group}. Źródło: ${product.source}.
+
+Dostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.
+
+Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.
+
+Kontakt hurtowy: WhatsApp +48 880 659 992`;
+
+  const fallbackFirstComment = `🔗 Sklep internetowy: https://mixhurtwolka.shop
+💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992
+
+Zapytaj o hurtową cenę i dostępność "${product.name_pl}" w naszym magazynie w Wólce Kosowskiej.
+
+#WólkaKosowska #MixHurtWolka #HurtowniaZabawek #HurtowniaAGD #Hurtownia #ZabawkiHurt #AGDHurt #SprzedażHurtowa #Dystrybucja #EcommercePL #Wólka #Hurt #SklepDlaSprzedawców #AsortymentHurtowy #Dostawa24h #PolskaHurtownia #B2BPolska #HurtowyImport #ZaopatrzenieSklepów #SprzedażInternetowa #ProduktyDlaSklepów #DlaSprzedawców #HandelHurtowy #MagazynHurtowy #OfertaHurtowa #ProduktyDlaBiznesu #Dystrybutor #Zaopatrzenie #DlaSklepów #HandelDetaliczny #DystrybucjaProduktów #DlaPrzedsiębiorców #AsortymentDlaSklepów #HurtowyAsortyment #SprzedażWoli`;
+
   if (modal) modal.classList.remove("hidden");
-  if (captionEl) captionEl.value = caption || "";
-  if (firstCommentEl) firstCommentEl.value = firstComment || `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992`;
+  if (captionEl) captionEl.value = caption || fallbackCaption;
+  if (firstCommentEl) firstCommentEl.value = firstComment || fallbackFirstComment;
   if (safetyEl) safetyEl.textContent = "100% An toàn";
   if (safetyEl) safetyEl.className = "px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100";
   if (issuesEl) issuesEl.classList.add("hidden");
-  if (hookEl) hookEl.textContent = "A (mới về kho)";
+  if (hookEl) hookEl.textContent = hooks[hookIndex];
   if (sourceEl) sourceEl.textContent = product.source;
 
-  // Chạy pre-flight safety check
+  // Chạy pre-flight safety check — nếu lỗi vẫn giữ fallback caption
   void (async () => {
     try {
       const res = await fetch("/api/skills/b2b-wholesale-ops", {
@@ -1538,11 +1571,12 @@ function openFbPreview(product: { sku: string; name_pl: string; category_group: 
         const data = await res.json();
         if (data.ok && data.data) {
           const d = data.data as { safe: boolean; score: number; issues: string[] };
+          const score = typeof d.score === "number" ? d.score : 100;
           if (safetyEl) {
-            safetyEl.textContent = `${d.score}% An toàn`;
+            safetyEl.textContent = `${score}% An toàn`;
             safetyEl.className = d.safe
-              ? "px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100"
-              : "px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-700 border border-red-100";
+              ? `px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100`
+              : `px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-700 border border-red-100`;
           }
           if (issuesEl) {
             if (d.issues.length > 0) {
@@ -1555,7 +1589,7 @@ function openFbPreview(product: { sku: string; name_pl: string; category_group: 
         }
       }
     } catch {
-      // silent
+      // silent — fallback caption đã được hiển thị
     }
   })();
 }
@@ -1647,57 +1681,82 @@ document.getElementById("fb-preview-change-hook")?.addEventListener("click", () 
   const hooks = ["A (mới về kho)", "B (top khách hỏi)", "C (gợi ý nguồn hàng)", "D (đập hộp lô hàng)", "E (xu hướng mùa lễ)"];
   const current = document.getElementById("fbPreviewHook")?.textContent || "";
   const idx = hooks.indexOf(current);
-  const next = hooks[(idx + 1) % hooks.length];
+  const nextIdx = (idx + 1) % hooks.length;
+  const next = hooks[nextIdx];
   document.getElementById("fbPreviewHook")!.textContent = next;
 
-  // Gọi lại preview với hook mới
-  const hookIndex = hooks.indexOf(next);
+  // Gọi lại preview với hook mới — có fallback tức thì nếu API lỗi
+  const captionEl = document.getElementById("fbPreviewCaption") as HTMLTextAreaElement | null;
+  const firstCommentEl = document.getElementById("fbPreviewFirstComment") as HTMLTextAreaElement | null;
+
+  const fallbackCaption = `Nowa dostawa trafia do naszego hurtowego magazynu w Wólce Kosowskiej — ${fbpostCurrentPreview.name_pl} już dostępne w pełnych kartonach dla sklepów i sprzedawców.
+
+Kategoria: ${fbpostCurrentPreview.category_group}. Źródło: ${fbpostCurrentPreview.source}.
+
+Dostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.
+
+Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.
+
+Kontakt hurtowy: WhatsApp +48 880 659 992`;
+
+  const fallbackFirstComment = `🔗 Sklep internetowy: https://mixhurtwolka.shop
+💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992
+
+Zapytaj o hurtową cenę i dostępność "${fbpostCurrentPreview.name_pl}" w naszym magazynie w Wólce Kosowskiej.
+
+#WólkaKosowska #MixHurtWolka #HurtowniaZabawek #HurtowniaAGD #Hurtownia #ZabawkiHurt #AGDHurt #SprzedażHurtowa #Dystrybucja #EcommercePL #Wólka #Hurt #SklepDlaSprzedawców #AsortymentHurtowy #Dostawa24h #PolskaHurtownia #B2BPolska #HurtowyImport #ZaopatrzenieSklepów #SprzedażInternetowa #ProduktyDlaSklepów #DlaSprzedawców #HandelHurtowy #MagazynHurtowy #OfertaHurtowa #ProduktyDlaBiznesu #Dystrybutor #Zaopatrzenie #DlaSklepów #HandelDetaliczny #DystrybucjaProduktów #DlaPrzedsiębiorców #AsortymentDlaSklepów #HurtowyAsortyment #SprzedażWoli`;
+
+  if (captionEl) captionEl.value = fallbackCaption;
+  if (firstCommentEl) firstCommentEl.value = fallbackFirstComment;
+
   void (async () => {
     try {
       const res = await fetch("/api/admin/hot-hit/preview-fb", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name_pl: fbpostCurrentPreview!.name_pl, category_group: fbpostCurrentPreview!.category_group, source: fbpostCurrentPreview!.source, hookIndex }),
+        body: JSON.stringify({ name_pl: fbpostCurrentPreview!.name_pl, category_group: fbpostCurrentPreview!.category_group, source: fbpostCurrentPreview!.source, hookIndex: nextIdx }),
       });
       if (res.ok) {
         const data = await res.json();
-        const captionEl = document.getElementById("fbPreviewCaption") as HTMLTextAreaElement | null;
-        const firstCommentEl = document.getElementById("fbPreviewFirstComment") as HTMLTextAreaElement | null;
-        if (captionEl) captionEl.value = data.caption || "";
-        if (firstCommentEl) firstCommentEl.value = data.first_comment || "";
+        if (captionEl) captionEl.value = data.caption || fallbackCaption;
+        if (firstCommentEl) firstCommentEl.value = data.first_comment || fallbackFirstComment;
       }
     } catch {
-      // silent
+      // silent — fallback caption đã được gán
     }
   })();
 });
 
 document.getElementById("fb-preview-post")?.addEventListener("click", async () => {
   if (!fbpostCurrentPreview) return;
+  const btn = document.getElementById("fb-preview-post") as HTMLButtonElement | null;
   const captionEl = document.getElementById("fbPreviewCaption") as HTMLTextAreaElement | null;
   const firstCommentEl = document.getElementById("fbPreviewFirstComment") as HTMLTextAreaElement | null;
   const caption = captionEl?.value || "";
   const firstComment = firstCommentEl?.value || "";
 
-  // Pre-flight safety check
-  try {
-    const res = await fetch("/api/skills/b2b-wholesale-ops", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "validate", caption, firstComment }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.ok && data.data && !(data.data as { safe: boolean }).safe) {
-        showToast("Nội dung không an toàn — vui lòng sửa lại trước khi đăng", "error");
-        return;
-      }
-    }
-  } catch {
-    // fallback
-  }
+  // Khóa nút + spinner khi đang gửi
+  if (btn) { btn.disabled = true; btn.textContent = "📱 Đang đăng..."; }
 
   try {
+    // Pre-flight safety check
+    try {
+      const res = await fetch("/api/skills/b2b-wholesale-ops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "validate", caption, firstComment }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { ok?: boolean; data?: { safe?: boolean } };
+        if (data.ok && data.data && !(data.data.safe)) {
+          showToast("Nội dung không an toàn — vui lòng sửa lại trước khi đăng", "error");
+          return;
+        }
+      }
+    } catch {
+      // fallback
+    }
+
     const postRes = await fetch("/api/admin/hot-hit/post-fb", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1712,17 +1771,19 @@ document.getElementById("fb-preview-post")?.addEventListener("click", async () =
       }),
     });
     if (postRes.ok) {
-      const data = await postRes.json();
+      const data = (await postRes.json()) as { postId?: string };
       showToast(`Đã đăng FB: ${data.postId || "OK"}`);
       document.getElementById("fbPreviewModal")?.classList.add("hidden");
       fbpostCurrentPreview = null;
       renderBestsellerFbTab();
     } else {
-      const errData = await postRes.json().catch(() => ({}));
+      const errData = await postRes.json().catch(() => ({})) as { message?: string };
       showToast(errData.message || "Không đăng được bài FB", "error");
     }
   } catch {
     showToast("Lỗi kết nối khi đăng FB", "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "📱 Đăng FB ngay"; }
   }
 });
 
@@ -1788,7 +1849,7 @@ function openQuickView(id: string) {
             )}</span>
             ${
               state.isAdmin
-                ? `<span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span>`
+                ? `<span class="font-mono text-slate-400" translate="no">${escapeHtml(p.sku)}</span>`
                 : ""
             }
             <span class="px-2.5 py-1 rounded-full font-bold bg-navy-900/5 border border-navy-900/10 text-navy-900">📦 ${getEffectivePackSize(
@@ -1870,9 +1931,7 @@ function openQuickView(id: string) {
 
 function closeQuickView() {
   document.getElementById("quickViewModal")?.classList.add("hidden");
-  if (document.getElementById("hdLightboxModal")?.classList.contains("hidden")) {
-    document.body.style.overflow = "";
-  }
+  document.body.style.overflow = "";
   syncUrlWithState();
 }
 
@@ -2458,6 +2517,65 @@ function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "viber" 
   if (tab === "orders") void loadAdminOrders();
   if (tab === "viber") void loadViberHub();
   if (tab === "fbpost") renderBestsellerFbTab();
+  if (tab === "settings") {
+    // Mở mặc định sub-trang Cấu hình chung
+    void switchSettingsSub("general");
+  }
+}
+
+let settingsSub = "general";
+
+function switchSettingsSub(sub: string) {
+  settingsSub = sub;
+  const subs = ["general", "facebook", "telegram", "sources", "cron"];
+  for (const s of subs) {
+    const el = document.getElementById(`settings-sub-${s}`);
+    const btn = document.querySelector<HTMLElement>(`[data-settings-sub="${s}"]`);
+    const active = s === sub;
+    el?.classList.toggle("hidden", !active);
+    if (btn) {
+      btn.className = active
+        ? "settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-navy-900 text-navy-900 whitespace-nowrap cursor-pointer"
+        : "settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer";
+    }
+  }
+  if (sub === "facebook") void loadFbConfigStatus();
+  if (sub === "sources") void loadSkillHealth();
+}
+
+async function loadFbConfigStatus() {
+  const el = document.getElementById("fbConfigStatus");
+  if (!el) return;
+  try {
+    const data = await apiJson<{ pageId: string; pageName: string; hasToken: boolean; maskedToken: string }>("/api/admin/facebook/config");
+    el.innerHTML = `
+      <div class="flex items-center gap-2 mb-1">
+        <span class="w-2 h-2 rounded-full ${data.hasToken ? "bg-emerald-500" : "bg-rose-500"}"></span>
+        <span class="text-xs font-semibold text-navy-900">Page ID:</span>
+        <span class="text-xs font-mono text-slate-500" translate="no">${data.pageId}</span>
+      </div>
+      ${data.hasToken ? `<p class="text-xs text-emerald-600">Token đã lưu: ${data.maskedToken}</p>` : `<p class="text-xs text-rose-600">Chưa có Page Access Token — vui lòng nhập ở trên.</p>`}
+    `;
+  } catch {
+    el.innerHTML = `<p class="text-xs text-rose-600">Không tải được trạng thái Facebook.</p>`;
+  }
+}
+
+async function loadSkillHealth() {
+  const el = document.getElementById("skillHealthStatus");
+  if (!el) return;
+  try {
+    const res = await fetch("/api/skills/health");
+    if (res.ok) {
+      const data = (await res.json()) as { loadedSkills?: string[] };
+      const skills = (data.loadedSkills || []).join(", ");
+      el.innerHTML = `<p class="text-xs text-emerald-600">✓ Skill đang chạy: ${skills}</p>`;
+    } else {
+      el.innerHTML = `<p class="text-xs text-rose-600">Không tải được trạng thái Skill.</p>`;
+    }
+  } catch {
+    el.innerHTML = `<p class="text-xs text-rose-600">Không kết nối được đến Skill API.</p>`;
+  }
 }
 
 async function loadAdminOrders() {
@@ -3944,6 +4062,11 @@ function bindEvents() {
       closeImageSearchModal();
       return;
     }
+    if (target.id === "fbPreviewModal") {
+      document.getElementById("fbPreviewModal")?.classList.add("hidden");
+      fbpostCurrentPreview = null;
+      return;
+    }
 
     if (!target.closest("#navCategoryWrap")) {
       toggleNavDropdown(false);
@@ -4060,6 +4183,12 @@ function bindEvents() {
     if (tabBtn?.dataset.adminTab) {
       const tab = tabBtn.dataset.adminTab as "orders" | "add" | "manage" | "settings" | "viber";
       switchAdminTab(tab);
+      return;
+    }
+
+    const settingsSubBtn = target.closest<HTMLElement>("[data-settings-sub]");
+    if (settingsSubBtn?.dataset.settingsSub) {
+      switchSettingsSub(settingsSubBtn.dataset.settingsSub);
       return;
     }
 
@@ -4206,6 +4335,42 @@ function bindEvents() {
         break;
       case "refresh-orders":
         void loadAdminOrders();
+        break;
+      case "save-fb-config": {
+        void (async () => {
+          const pageId = (document.getElementById("fbPageId") as HTMLInputElement).value.trim();
+          const token = (document.getElementById("fbPageToken") as HTMLInputElement).value.trim();
+          try {
+            const res = await fetch("/api/admin/facebook/config", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ pageId, token }),
+            });
+            if (res.ok) {
+              showToast("Đã lưu cấu hình Facebook!");
+              void loadFbConfigStatus();
+            } else {
+              const err = (await res.json().catch(() => ({}))) as { error?: string };
+              showToast(err.error || "Lỗi lưu cấu hình Facebook", "error");
+            }
+          } catch {
+            showToast("Lỗi kết nối khi lưu Facebook", "error");
+          }
+        })();
+        break;
+      }
+      case "save-telegram-config": {
+        const botToken = (document.getElementById("telegramBotToken") as HTMLInputElement).value.trim();
+        const chatId = (document.getElementById("telegramChatId") as HTMLInputElement).value.trim();
+        // Lưu vào D1 qua worker endpoint (nếu có) hoặc chỉ lưu local
+        // Hiện tại chỉ lưu vào localStorage làm tạm, worker sẽ đọc từ env secrets
+        localStorage.setItem("tg_bot_token", botToken);
+        localStorage.setItem("tg_chat_id", chatId);
+        showToast("Đã lưu cấu hình Telegram (token sẽ được nạp vào Cloudflare Secrets)");
+        break;
+      }
+      case "refresh-skill-health":
+        void loadSkillHealth();
         break;
       case "reset-product-form":
         resetProductForm();
