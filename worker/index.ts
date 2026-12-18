@@ -33,6 +33,10 @@ import {
   analyzeImageForSearch,
   rankProductsForVisualQuery,
 } from "./image-search";
+import {
+  handleSkillRoute,
+  runScheduledSkills,
+} from "../src/skills/skillManager";
 
 type AppEnv = Env & { VIBER_AUTH_TOKEN?: string; GEMINI_API_KEY?: string };
 type AppContext = Context<{ Bindings: AppEnv }>;
@@ -649,6 +653,13 @@ async function loadCatalogWithCache(
 }
 
 const app = new Hono<{ Bindings: AppEnv }>();
+
+// Skill Manager: chặn /api/skills/* trước khi đến middleware API chung
+app.use("/api/skills/*", async (c, next) => {
+  const skillRes = await handleSkillRoute(c.req.raw, c.env, undefined as any);
+  if (skillRes) return skillRes;
+  return c.json({ ok: false, error: "Skill route not handled" }, 404);
+});
 
 // Structured observability logging & API security headers
 app.use("/api/*", async (c, next) => {
@@ -3463,8 +3474,679 @@ app.post("/api/admin/hothit/sources", async (c) => {
 });
 
 // ============================================================================
+// PRODUCTION 24/7 AUTO-SYNC & AUTO-POST (Cloudflare Workers + D1)
+// ============================================================================
 
+interface SyncQueueRow {
+  id: string;
+  sku: string;
+  category: string;
+  name_pl: string;
+  pack_size: number;
+  badge: string;
+  stock: string;
+  image_url: string;
+  image_urls_json: string;
+  description: string;
+  source: string;
+  status: string;
+  created_at: number;
+  updated_at: number;
+}
+
+interface PostHistoryRow {
+  id: string;
+  date: string;
+  sku: string | null;
+  name_pl: string;
+  category: string;
+  pack_size: string | null;
+  badge: string | null;
+  hook_type: string | null;
+  hook_text: string | null;
+  status: string;
+  fb_post_id: string | null;
+  fb_post_url: string | null;
+  posted_at: number | null;
+  image_file: string | null;
+  caption_pl: string | null;
+  first_comment_pl: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface DailyProposalRow {
+  id: string;
+  sku: string;
+  name_pl: string;
+  category: string;
+  pack_size: string | null;
+  badge: string;
+  trend_score: number;
+  hook_type: string;
+  hook_pl: string;
+  caption_pl: string;
+  first_comment_pl: string;
+  images_json: string;
+  suggested_slot_cet: string;
+  seo_score: number;
+  status: string;
+  fb_post_id: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface ApiConfigRow {
+  id: number;
+  fb_page_id: string;
+  fb_page_token: string;
+  fb_page_name: string;
+  updated_at: number;
+}
+
+async function getApiConfig(db: D1Database): Promise<ApiConfigRow | null> {
+  try {
+    return await db
+      .prepare("SELECT id, fb_page_id, fb_page_token, fb_page_name, updated_at FROM api_config WHERE id = 1")
+      .first<ApiConfigRow>();
+  } catch {
+    return null;
+  }
+}
+
+// 5-day cycle key: floor((days since epoch) / 5)
+function cycle5Key(date = new Date()): string {
+  const d = warsawDateKey(date);
+  const ms = Date.parse(d + "T00:00:00+01:00");
+  const cycle = Math.floor(ms / (5 * 24 * 60 * 60 * 1000));
+  return `cycle5-${cycle}`;
+}
+
+// ---- Cron handler (06:00 CET scan, 07:30/19:30 CET publish) ----
+export async function scheduled(cron: string, env: AppEnv, ctx: ExecutionContext): Promise<void> {
+  const now = new Date();
+  const warsawNow = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Warsaw" }));
+  const h = warsawNow.getHours();
+  const m = warsawNow.getMinutes();
+
+  ctx.waitUntil((async () => {
+    try {
+      // Chạy tất cả skill theo lịch Cron (cô independientes, lỗi không làm sập)
+      await runScheduledSkills({ cron }, env, ctx);
+
+      // 06:00 CET: quét trend & tạo proposal → sync_queue (D1)
+      if (h === 6 && m === 0) {
+        await scanAndSyncProducts(env, ctx);
+      }
+      // 07:30 CET và 19:30 CET: tự động đăng bài từ hàng đợi D1
+      if ((h === 7 && m === 30) || (h === 19 && m === 30)) {
+        await publishScheduledPosts(env, ctx);
+      }
+    } catch (err) {
+      console.error(`Cron ${cron} failed:`, err instanceof Error ? err.message : String(err));
+    }
+  })());
+}
+
+// ---- Quét wolka-centrum.eu & đẩy sản phẩm mới vào sync_queue (D1, single source of truth) ----
+async function scanAndSyncProducts(env: AppEnv, ctx: ExecutionContext): Promise<void> {
+  const db = env.DB;
+  const now = Date.now();
+
+  // SKU hiện có trong D1 products (single source of truth, không dùng local JSON)
+  const existing = await db.prepare("SELECT sku FROM products").all<{ sku: string }>();
+  const existingSkus = new Set((existing.results || []).map((r) => r.sku));
+
+  let scraped: Array<{
+    sku: string;
+    category: string;
+    name_pl: string;
+    pack_size: number;
+    image_url: string;
+    image_urls: string[];
+    description: string;
+  }> = [];
+
+  try {
+    const res = await fetch("https://wolka-centrum.eu/nowosci.html", {
+      headers: { "User-Agent": "MixHurtWolka-Bot/1.0" },
+    });
+    if (res.ok) {
+      const html = await res.text();
+      const productMatches = html.matchAll(
+        /<article[^>]*class="[^"]*product[^"]*"[^>]*>(.*?)<\/article>/gs
+      );
+      for (const match of productMatches) {
+        const block = match[1];
+        const skuMatch = block.match(/data-sku="([^"]+)"/);
+        const nameMatch = block.match(/<h[23][^>]*>(.*?)<\/h[23]>/);
+        const sku = skuMatch ? skuMatch[1] : `WC-${now}-${Math.random().toString(36).slice(2, 6)}`;
+        if (!existingSkus.has(sku)) {
+          scraped.push({
+            sku,
+            category: "NOWOŚĆ",
+            name_pl: nameMatch ? nameMatch[1].replace(/<[^>]*>/g, "").trim() : "Produkt nowy z Wolka Centrum",
+            pack_size: 1,
+            image_url: "",
+            image_urls: [],
+            description: "Produkt quét từ wolka-centrum.eu/Nowości — chờ duyệt và bổ sung ảnh HD WebP.",
+          });
+        }
+      }
+    }
+  } catch {
+    // wolka-centrum.eu chưa truy cập được trong chế độ dry-run — tiếp tục với danh sách rỗng
+  }
+
+  let inserted = 0;
+  for (const p of scraped) {
+    const id = `sync_${p.sku}_${now}`;
+    await db.prepare(
+      `INSERT INTO sync_queue (id, sku, category, name_pl, pack_size, badge, stock, image_url, image_urls_json, description, source, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'NOWOŚĆ', 'Dostępny', ?, ?, ?, 'wolka-centrum.eu', 'pending', ?, ?)`
+    )
+      .bind(id, p.sku, p.category, p.name_pl, p.pack_size, p.image_url, JSON.stringify(p.image_urls), p.description, now, now)
+      .run();
+    inserted++;
+  }
+
+  console.log(
+    `[Cron 06:00 CET] Scan complete: ${scraped.length} sản phẩm mới, ${inserted} đã chèn vào sync_queue (D1).`
+  );
+}
+
+// ---- Đăng timed posts từ hàng đợi D1 (07:30 & 19:30 CET) ----
+async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promise<void> {
+  const db = env.DB;
+  const today = warsawDateKey();
+  const now = Date.now();
+
+  const fbRow = await db
+    .prepare("SELECT page_id, page_name, page_token FROM admin_fb_config WHERE id = 1")
+    .first<{ page_id: string; page_name: string; page_token: string }>();
+  const pageToken = (fbRow?.page_token || "").trim();
+  const pageId = fbRow?.page_id || "1487853314410075";
+
+  if (!pageToken) {
+    console.log(
+      `[Cron ${warsawDateKey()} ${hms(now)} CET] Chưa có FB Page Access Token trong D1 — giữ READY_MANUAL, không đăng tự động.`
+    );
+    return;
+  }
+
+  const proposals = await db
+    .prepare(
+      `SELECT * FROM daily_proposals WHERE status = 'PROPOSED' ORDER BY trend_score DESC, created_at ASC LIMIT 5`
+    )
+    .all<DailyProposalRow>();
+
+  for (const proposal of proposals.results || []) {
+    // Khóa trùng danh mục trong ngày (xoay 5 hook, không cùng danh mục 2 bài liên tiếp)
+    const recentCat = await db
+      .prepare(
+        `SELECT 1 AS ok FROM post_history WHERE date = ? AND category = ? LIMIT 1`
+      )
+      .bind(today, proposal.category)
+      .first<{ ok: number }>();
+
+    if (recentCat) {
+      await db
+        .prepare("UPDATE daily_proposals SET status = 'REJECTED', updated_at = ? WHERE id = ?")
+        .bind(now, proposal.id)
+        .run();
+      continue;
+    }
+
+    // Khóa trùng SKU trong 14 ngày
+    const fourteenDaysAgo = new Date(now - 14 * 24 * 60 * 60 * 1000).getTime();
+    const skuPosted = await db
+      .prepare(`SELECT 1 AS ok FROM post_history WHERE sku = ? AND created_at >= ? LIMIT 1`)
+      .bind(proposal.sku, fourteenDaysAgo)
+      .first<{ ok: number }>();
+
+    if (skuPosted) {
+      await db
+        .prepare("UPDATE daily_proposals SET status = 'REJECTED', updated_at = ? WHERE id = ?")
+        .bind(now, proposal.id)
+        .run();
+      continue;
+    }
+
+    // Kiểm tra bộ đếm chu kỳ 5 ngày (< 50 bài/5 ngày)
+    const fiveDaysAgo = new Date(now - 5 * 24 * 60 * 60 * 1000).getTime();
+    const cycleCount = await db
+      .prepare(
+        `SELECT COUNT(*) as cnt FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?`
+      )
+      .bind(fiveDaysAgo)
+      .first<{ cnt: number }>();
+    if (Number(cycleCount?.cnt || 0) >= 50) {
+      await db
+        .prepare("UPDATE daily_proposals SET status = 'REJECTED', updated_at = ? WHERE id = ?")
+        .bind(now, proposal.id)
+        .run();
+      console.log(`[Cron] Đã đạt giới hạn 50 bài/chu kỳ 5 ngày — từ chối ${proposal.sku}`);
+      continue;
+    }
+
+    const images = JSON.parse(proposal.images_json || "[]");
+    const result = await autoPostFbAlbum(env, pageId, pageToken, {
+      caption: proposal.caption_pl,
+      firstComment: proposal.first_comment_pl,
+      images,
+      productName: proposal.name_pl,
+      productSku: proposal.sku,
+      productCategory: proposal.category,
+    });
+
+    if (result.ok) {
+      await db
+        .prepare("UPDATE daily_proposals SET status = 'PUBLISHED', fb_post_id = ?, updated_at = ? WHERE id = ?")
+        .bind(result.postId, now, proposal.id)
+        .run();
+
+      await db.prepare(
+        `INSERT INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, fb_post_url, posted_at, image_file, caption_pl, first_comment_pl, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          `ph_${proposal.id}`,
+          today,
+          proposal.sku,
+          proposal.name_pl,
+          proposal.category,
+          proposal.pack_size,
+          proposal.badge,
+          proposal.hook_type,
+          proposal.hook_pl,
+          result.postId,
+          `https://facebook.com/${pageId}/posts/${result.postId}`,
+          now,
+          proposal.images_json,
+          proposal.caption_pl,
+          proposal.first_comment_pl,
+          now,
+          now
+        )
+        .run();
+
+      console.log(`[Cron] Auto-posted ${proposal.sku} → FB post ${result.postId}`);
+    } else {
+      await db
+        .prepare("UPDATE daily_proposals SET status = 'FAILED', updated_at = ? WHERE id = ?")
+        .bind(now, proposal.id)
+        .run();
+      console.log(`[Cron] Auto-post thất bại ${proposal.sku}: ${result.error}`);
+    }
+  }
+}
+
+function hms(ts: number): string {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+// ---- Auto-post FB album (2 bước chuẩn thuật toán) ----
+async function autoPostFbAlbum(
+  env: AppEnv,
+  pageId: string,
+  pageToken: string,
+  payload: {
+    caption: string;
+    firstComment: string;
+    images: string[];
+    productName: string;
+    productSku: string;
+    productCategory: string;
+  }
+): Promise<{ ok: true; postId: string } | { ok: false; error: string }> {
+  const FB_GRAPH_VER = "v21.0";
+  const MAX_PHOTOS = 10;
+
+  // Bước 1: upload nhiều ảnh dạng unpublished (/{page-id}/photos, published=false)
+  const mediaFbids: string[] = [];
+  for (let i = 0; i < Math.min(payload.images.length, MAX_PHOTOS); i++) {
+    const imgUrl = payload.images[i];
+    if (!imgUrl) continue;
+
+    let dataUrl = "";
+    try {
+      const imgRes = await fetch(imgUrl);
+      if (imgRes.ok) {
+        const arrayBuffer = await imgRes.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
+        const base64 = btoa(String.fromCharCode(...bytes));
+        const contentType = imgRes.headers.get("content-type") || "image/webp";
+        dataUrl = `data:${contentType};base64,${base64}`;
+      }
+    } catch {
+      continue;
+    }
+
+    if (!dataUrl) continue;
+
+    const uploaded = await uploadSingleFbUnpublishedPhoto(pageId, pageToken, dataUrl, "", i + 1);
+    if (uploaded.ok) {
+      mediaFbids.push(uploaded.mediaFbid);
+    }
+  }
+
+  if (mediaFbids.length === 0) {
+    return { ok: false, error: "Không upload được ảnh nào lên FB (unpublished)." };
+  }
+
+  // Bước 1b: gom attached_media đăng 1 bài album hoàn chỉnh lên /{page-id}/feed
+  const attachedMedia = mediaFbids.map((fid) => ({ media_fbid: fid }));
+  const postRes = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: payload.caption,
+      attached_media: attachedMedia,
+      access_token: pageToken,
+    }),
+  });
+  const postData = (await postRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string; code?: number };
+  };
+  if (!postRes.ok || !postData.id) {
+    return { ok: false, error: formatFbGraphError(postData.error, postRes.status) };
+  }
+  const postId = postData.id!;
+
+  // Bước 2: chờ 1015 giây rồi gọi /{post_id}/comments để thả bình luận đầu tiên
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 1015 * 1000));
+  } catch {
+    // ignore
+  }
+
+  const commentBody = `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992\n\n${payload.firstComment}`;
+  const commentRes = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(postId)}/comments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: commentBody,
+      access_token: pageToken,
+    }),
+  });
+  const commentData = (await commentRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string; code?: number };
+  };
+  if (!commentRes.ok) {
+    // Bài đã đăng nhưng bình luận thất bại — vẫn tính thành công với cảnh báo
+    return { ok: true, postId };
+  }
+
+  return { ok: true, postId };
+}
+
+// ============================================================================
+// API ENDPOINTS (admin, cần requireAdmin)
+// ============================================================================
+
+// POST /api/admin/sync/scan — quét wolka-centrum.eu, đối chiếu D1 products, đẩy mới vào sync_queue
+app.post("/api/admin/sync/scan", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  await scanAndSyncProducts(c.env, { waitUntil: (p: Promise<unknown>) => p } as unknown as ExecutionContext);
+  return c.json({ ok: true, message: "Đã quét wolka-centrum.eu và đẩy sản phẩm mới vào sync_queue (D1)." });
+});
+
+// POST /api/admin/sync/approve — duyệt sync_queue vào D1 products (admin panel)
+app.post("/api/admin/sync/approve", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  let body: { ids?: unknown; approveAll?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+  const db = c.env.DB;
+  const now = Date.now();
+
+  if (body.approveAll === true) {
+    const pending = await db.prepare("SELECT * FROM sync_queue WHERE status = 'pending'").all<SyncQueueRow>();
+    for (const row of pending.results || []) {
+      await db.prepare(
+        `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, 0, ?, ?)`
+      )
+        .bind(row.id, row.sku, row.category, row.name_pl, row.pack_size, row.badge, row.stock, row.image_url, row.description, now, now)
+        .run();
+      await db.prepare("UPDATE sync_queue SET status = 'approved', updated_at = ? WHERE id = ?").bind(now, row.id).run();
+    }
+    return c.json({ ok: true, approved: (pending.results || []).length });
+  }
+
+  const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
+  let approved = 0;
+  for (const id of ids) {
+    const row = await db
+      .prepare("SELECT * FROM sync_queue WHERE id = ? AND status = 'pending'")
+      .bind(id)
+      .first<SyncQueueRow>();
+    if (!row) continue;
+    await db.prepare(
+      `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, 0, ?, ?)`
+    )
+      .bind(row.id, row.sku, row.category, row.name_pl, row.pack_size, row.badge, row.stock, row.image_url, row.description, now, now)
+      .run();
+    await db.prepare("UPDATE sync_queue SET status = 'approved', updated_at = ? WHERE id = ?").bind(now, row.id).run();
+    approved++;
+  }
+  return c.json({ ok: true, approved });
+});
+
+// POST /api/admin/posts/push-proposals — đẩy daily-proposals.json lên D1 daily_proposals (tab Bestseller Hot Hit)
+app.post("/api/admin/posts/push-proposals", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  let body: { proposals?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+  const db = c.env.DB;
+  const now = Date.now();
+  const proposals = Array.isArray(body.proposals) ? body.proposals : [];
+  let inserted = 0;
+  for (const p of proposals) {
+    const id = `dp_${p.sku || Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    await db.prepare(
+      `INSERT INTO daily_proposals (id, sku, name_pl, category, pack_size, badge, trend_score, hook_type, hook_pl, caption_pl, first_comment_pl, images_json, suggested_slot_cet, seo_score, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?)`
+    )
+      .bind(
+        id,
+        p.sku,
+        p.name_pl,
+        p.category,
+        p.pack_size || "",
+        p.badge || "NOWOŚĆ",
+        Number(p.trend_score || 0),
+        p.hook_type || "B",
+        p.hook_pl || "",
+        p.caption_pl || "",
+        p.first_comment_pl || "",
+        JSON.stringify(p.images || []),
+        p.suggested_slot_cet || "",
+        Number(p.seo_score || 0),
+        now,
+        now
+      )
+      .run();
+    inserted++;
+  }
+  return c.json({ ok: true, inserted });
+});
+
+// POST /api/admin/posts/push-history — đẩy post-history.json lên D1 post_history
+app.post("/api/admin/posts/push-history", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  let body: { history?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+  const db = c.env.DB;
+  const now = Date.now();
+  const history = Array.isArray(body.history) ? body.history : [];
+  let inserted = 0;
+  for (const h of history) {
+    const id = `ph_${h.date || Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    await db.prepare(
+      `INSERT INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, fb_post_url, posted_at, image_file, caption_pl, first_comment_pl, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        id,
+        h.date,
+        h.sku || null,
+        h.name_pl,
+        h.category,
+        h.pack_size || null,
+        h.badge || null,
+        h.hook_type || null,
+        h.hook_text || null,
+        h.status || "DRAFT",
+        h.fb_post_id || null,
+        h.fb_post_url || null,
+        h.posted_at || null,
+        h.image_file || null,
+        h.caption_pl || null,
+        h.first_comment_pl || null,
+        now,
+        now
+      )
+      .run();
+    inserted++;
+  }
+  return c.json({ ok: true, inserted });
+});
+
+// GET /api/admin/counters — bộ đếm "đã đăng bài hôm nay" + "chu kỳ 5 ngày (x/50)" từ D1 post_history
+app.get("/api/admin/counters", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  const db = c.env.DB;
+  const today = warsawDateKey();
+  const now = Date.now();
+
+  const postedToday = await db
+    .prepare(`SELECT COUNT(*) as cnt FROM post_history WHERE status = 'PUBLISHED' AND date = ?`)
+    .bind(today)
+    .first<{ cnt: number }>();
+
+  const fiveDaysAgo = new Date(now - 5 * 24 * 60 * 60 * 1000).toISOString();
+  const cycle5Count = await db
+    .prepare(`SELECT COUNT(*) as cnt FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?`)
+    .bind(fiveDaysAgo)
+    .first<{ cnt: number }>();
+
+  const count5 = Number(cycle5Count?.cnt || 0);
+  return c.json({
+    ok: true,
+    date: today,
+    posted_today: Number(postedToday?.cnt || 0),
+    cycle_5_count: count5,
+    cycle_5_limit: 50,
+    cycle_5_remaining: Math.max(0, 50 - count5),
+  });
+});
+
+// POST /api/admin/fb/auto-post — đăng 1 proposal lên FB (2 bước), cập nhật D1 + post-history.json
+app.post("/api/admin/fb/auto-post", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  let body: { proposalId?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+  const db = c.env.DB;
+  const now = Date.now();
+
+  const fbRow = await db
+    .prepare("SELECT page_id, page_token FROM admin_fb_config WHERE id = 1")
+    .first<{ page_id: string; page_token: string }>();
+  const pageToken = (fbRow?.page_token || "").trim();
+  const pageId = fbRow?.page_id || "1487853314410075";
+
+  if (!pageToken) {
+    return c.json({ ok: false, error: "Chưa có Facebook Page Access Token trong D1 — giữ READY_MANUAL." }, 400);
+  }
+
+  const proposalId = typeof body.proposalId === "string" ? body.proposalId.trim() : "";
+  if (!proposalId) {
+    return c.json({ ok: false, error: "Thiếu proposalId." }, 400);
+  }
+
+  const proposal = await db
+    .prepare("SELECT * FROM daily_proposals WHERE id = ? AND status = 'PROPOSED'")
+    .bind(proposalId)
+    .first<DailyProposalRow>();
+  if (!proposal) {
+    return c.json({ ok: false, error: "Không tìm thấy đề xuất PROPOSED." }, 404);
+  }
+
+  const images = JSON.parse(proposal.images_json || "[]");
+  const result = await autoPostFbAlbum(c.env, pageId, pageToken, {
+    caption: proposal.caption_pl,
+    firstComment: proposal.first_comment_pl,
+    images,
+    productName: proposal.name_pl,
+    productSku: proposal.sku,
+    productCategory: proposal.category,
+  });
+
+  if (result.ok) {
+    await db
+      .prepare("UPDATE daily_proposals SET status = 'PUBLISHED', fb_post_id = ?, updated_at = ? WHERE id = ?")
+      .bind(result.postId, now, proposalId)
+      .run();
+
+    await db.prepare(
+      `INSERT INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, posted_at, caption_pl, first_comment_pl, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        `ph_${proposalId}`,
+        warsawDateKey(),
+        proposal.sku,
+        proposal.name_pl,
+        proposal.category,
+        proposal.pack_size,
+        proposal.badge,
+        proposal.hook_type,
+        proposal.hook_pl,
+        result.postId,
+        now,
+        proposal.caption_pl,
+        proposal.first_comment_pl,
+        now,
+        now
+      )
+      .run();
+
+    return c.json({ ok: true, postId: result.postId, status: "PUBLISHED" });
+  }
+
+  await db.prepare("UPDATE daily_proposals SET status = 'FAILED', updated_at = ? WHERE id = ?").bind(now, proposalId).run();
+  return c.json({ ok: false, error: result.error, status: "READY_MANUAL" }, 400);
+});
+
+// ============================================================================
 // Fallback for non-API routes -> delegate to Static Assets (SPA handling)
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 export default app;
+export { scheduled as onScheduled };

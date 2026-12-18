@@ -52,11 +52,16 @@
 }
 ],
   "ai": {
-    "binding": "AI"
-  },
-  "images": {
-    "binding": "IMAGES"
-  },
+      "binding": "AI"
+    },
+    "images": {
+      "binding": "IMAGES"
+    },
+    "crons": [
+      "0 5 * * *",
+      "30 6 * * *",
+      "30 18 * * *"
+    ],
   "vars": {
     "ADMIN_USERNAME": "admin",
     "ENVIRONMENT": "production"
