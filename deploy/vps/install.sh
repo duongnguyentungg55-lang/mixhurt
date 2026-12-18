@@ -40,6 +40,8 @@ log "[1/10] Cập nhật hệ thống và cài gói cơ bản..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get upgrade -y
+# Đồng bộ múi giờ theo Warszawa (Poland) — tránh sai lệch giờ SSL, cronjob và xác thực token API.
+timedatectl set-timezone Europe/Warsaw || log "CẢNH BÁO: timedatectl không thiết lập được múi giờ (tiếp tục cài đặt)."
 apt-get install -y git curl ufw fail2ban unattended-upgrades python3-venv build-essential ca-certificates gnupg
 
 ###############################################################################
