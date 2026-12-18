@@ -71,6 +71,7 @@ interface Product {
   desc: string;
   sortOrder?: number;
   createdAt?: number;
+  isPublished?: number;
 }
 
 interface StoreSettings {
@@ -275,6 +276,12 @@ const state: {
     scoreById: {},
   },
 };
+
+// Admin "Danh sách sản phẩm" UI state (bulk select, filter, pagination)
+const ADMIN_MANAGE_PAGE_SIZE = 50;
+let adminManageSelected = new Set<string>();
+let adminManageFilter: "all" | "published" | "unpublished" = "all";
+let adminManagePage = 1;
 
 function escapeHtml(raw: unknown): string {
   return String(raw ?? "")
@@ -1071,15 +1078,19 @@ function renderCatalog() {
 
               <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-4">
                 <div class="flex items-baseline justify-between gap-2">
-                  <span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(
-                    p.packPrice,
-                  )}</span>
-                  <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>
+                  ${
+                    state.isAdmin
+                      ? `<span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(p.packPrice)}</span>
+                      <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>`
+                      : `<span class="font-display font-extrabold text-lg text-amberbrand-600" translate="no">Zapytaj o cenę hurtową</span>`
+                  }
                 </div>
                 <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
-                  <span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(
-                    p.packPrice,
-                  )}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>
+                  ${
+                    state.isAdmin
+                      ? `<span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(p.packPrice)}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>`
+                      : `<span class="text-[10px] text-slate-400 italic" translate="no">Giá sỉ — liên hệ WhatsApp</span>`
+                  }
                   <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(
                     p,
                   )} szt./pak.</span>
@@ -1156,12 +1167,12 @@ function renderCatalog() {
             </td>
             <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
             <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} szt./pak.</td>
-            <td class="py-3.5 px-3 text-right font-display font-extrabold text-navy-900">${formatPLN(
+            <td class="py-3.5 px-3 text-right font-display font-extrabold">${state.isAdmin ? formatPLN(
               p.packPrice,
-            )}</td>
-            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${formatGrossPLN(
+            ) : '<span class="text-amberbrand-600" translate="no">Zapytaj</span>'}</td>
+            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${state.isAdmin ? formatGrossPLN(
               p.packPrice,
-            )}</td>
+            ) : '<span class="text-[10px] text-slate-400 italic" translate="no">liên hệ WhatsApp</span>'}</td>
             <td class="py-3.5 px-5">
               <div class="flex items-center justify-end gap-2">
                 <div class="flex items-center border border-line rounded-xl bg-white">
@@ -1870,7 +1881,9 @@ function openQuickView(id: string) {
           )}</p>
 
           <div class="bg-surface rounded-2xl p-3.5 border border-line space-y-2">
-            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Progi rabatowe w koszyku (ceny netto)</p>
+            ${
+              state.isAdmin
+                ? `<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Progi rabatowe w koszyku (ceny netto)</p>
             <div class="grid grid-cols-3 gap-2 text-center text-xs">
               <div class="bg-white p-2 rounded-xl border border-line">
                 <span class="text-[10px] text-slate-500 block">1–2 kartony</span>
@@ -1887,7 +1900,9 @@ function openQuickView(id: string) {
             </div>
             <p class="text-[11px] text-slate-500 text-center">Cena z VAT 23%: <strong class="text-amberbrand-600">${formatGrossPLN(
               unitPrice,
-            )}</strong></p>
+            )}</strong></p>`
+                : `<p class="text-[11px] text-center text-amberbrand-600 font-semibold" translate="no">Zapytaj o cenę hurtową — WhatsApp +48 880 659 992</p>`
+            }
           </div>
         </div>
 
@@ -2784,60 +2799,140 @@ function renderAdminProductList() {
   const q = ((document.getElementById("adminManageSearch") as HTMLInputElement | null)?.value || "")
     .toLowerCase()
     .trim();
-  const list = state.products.filter(
+
+  let list = state.products.filter(
     (p) =>
       p.name.toLowerCase().includes(q) ||
       p.sku.toLowerCase().includes(q) ||
       p.category.toLowerCase().includes(q),
   );
+
+  // Apply publish filter
+  if (adminManageFilter === "published") {
+    list = list.filter((p) => p.isPublished === 1);
+  } else if (adminManageFilter === "unpublished") {
+    list = list.filter((p) => p.isPublished !== 1);
+  }
+
+  const total = list.length;
+  const totalPages = Math.ceil(total / ADMIN_MANAGE_PAGE_SIZE) || 1;
+  if (adminManagePage > totalPages) adminManagePage = totalPages;
+  if (adminManagePage < 1) adminManagePage = 1;
+
+  const start = (adminManagePage - 1) * ADMIN_MANAGE_PAGE_SIZE;
+  const shown = list.slice(start, start + ADMIN_MANAGE_PAGE_SIZE);
+
   const container = document.getElementById("adminProductList");
   if (!container) return;
+
+  // Build filter + bulk action toolbar
+  const filterBtn = (key: string, label: string, active: boolean) =>
+    `<button type="button" data-admin-manage-filter="${key}" class="px-3 py-1.5 rounded-xl text-xs font-bold border ${active ? "bg-amberbrand-50 text-amberbrand-700 border-amberbrand-100" : "bg-white text-slate-600 border-line"} transition cursor-pointer whitespace-nowrap">${escapeHtml(label)}</button>`;
+
+  const bulkToolbar =
+    total > 0
+      ? `
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-2 px-2">
+        <div class="flex items-center gap-2">
+          <input type="checkbox" id="adminManageSelectAll" class="w-4 h-4 rounded border-line text-amberbrand-600 focus:ring-amberbrand-500 cursor-pointer" translate="no">
+          <label for="adminManageSelectAll" class="text-xs font-semibold text-slate-600 cursor-pointer whitespace-nowrap" translate="no">Chọn tất cả trang hiện tại</label>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-admin-manage-bulk-publish="1" class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition cursor-pointer ${adminManageSelected.size === 0 ? "opacity-50 cursor-not-allowed" : ""}" translate="no" ${adminManageSelected.size === 0 ? "disabled" : ""}>
+            📤 Đăng mục đã chọn lên web
+          </button>
+          <button type="button" data-admin-manage-bulk-unpublish="1" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer ${adminManageSelected.size === 0 ? "opacity-50 cursor-not-allowed" : ""}" translate="no" ${adminManageSelected.size === 0 ? "disabled" : ""}>
+            🙈 Ẩn mục đã chọn
+          </button>
+        </div>
+      </div>
+      `
+      : "";
+
+  const filterToolbar = `
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-2 px-2">
+      <div class="flex items-center gap-1.5">
+        ${filterBtn("all", "Tất cả", adminManageFilter === "all")}
+        ${filterBtn("published", "Đang trên web", adminManageFilter === "published")}
+        ${filterBtn("unpublished", "Chưa đăng", adminManageFilter === "unpublished")}
+      </div>
+      <div class="text-[11px] text-slate-500 whitespace-nowrap" translate="no">
+        Tổng: ${total} • Trang ${adminManagePage}/${totalPages}
+      </div>
+    </div>
+  `;
 
   if (list.length === 0) {
     container.innerHTML = `<p class="text-center py-8 text-sm text-slate-500">Brak produktów.</p>`;
     return;
   }
 
-  const shown = list.slice(0, 60);
-  const headerNote =
-    list.length > shown.length
-      ? `<p class="text-[11px] text-slate-500 px-1 pb-1">Wyświetlono ${shown.length} z ${list.length} produktów — wpisz SKU lub nazwę w wyszukiwarce, aby szybko znaleźć produkt.</p>`
-      : `<p class="text-[11px] text-slate-500 px-1 pb-1">Znaleziono: ${list.length} produktów</p>`;
-
   container.innerHTML =
-    headerNote +
+    filterToolbar +
+    bulkToolbar +
     shown
       .map((p) => {
         const imgSrc = safeImageSrc(p.imageUrl);
+        const isPublished = p.isPublished === 1;
+        const isSelected = adminManageSelected.has(p.id);
+        const statusBadge = isPublished
+          ? `<span class="px-2.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100" translate="no">Đang trên web</span>`
+          : `<span class="px-2.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200" translate="no">Chưa đăng</span>`;
+        const toggleLabel = isPublished ? "Ẩn khỏi web" : "Đăng lên web";
+        const toggleVariant = isPublished
+          ? "bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200"
+          : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200";
+        const toggleIcon = isPublished ? "🙈" : "📤";
+
         return `
         <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-2xl border border-line bg-white">
           <div class="flex items-center gap-3 min-w-0">
             <div class="w-14 h-12 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(
-                p.sku,
-              )}" class="js-adm-img w-full h-full object-cover">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(p.sku)}" class="js-adm-img w-full h-full object-cover">
             </div>
             <div class="min-w-0">
               <p class="font-bold text-xs sm:text-sm text-navy-900 truncate">${escapeHtml(p.name)}</p>
-              <p class="text-[11px] text-slate-500 font-mono">${escapeHtml(p.sku)} • ${escapeHtml(
-                p.category,
-              )} • ${formatPLN(p.packPrice)} netto / ${formatGrossPLN(p.packPrice)} brutto</p>
+              <p class="text-[11px] text-slate-500 font-mono" translate="no">${escapeHtml(p.sku)} • ${escapeHtml(p.category)}</p>
+              <div class="flex items-center gap-2 mt-1">
+                ${statusBadge}
+                <input type="checkbox" data-admin-manage-select="${escapeHtml(p.id)}" class="w-4 h-4 rounded border-line text-amberbrand-600 focus:ring-amberbrand-500 cursor-pointer" translate="no" ${isSelected ? "checked" : ""}>
+              </div>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
-            <div class="flex items-center gap-1 bg-surface border border-line rounded-xl px-2 py-1">
-              <input id="admPrice-${escapeHtml(p.id)}" type="number" step="0.01" min="0.01" value="${p.packPrice.toFixed(2)}" aria-label="Cena netto zł" class="w-20 bg-transparent text-xs font-bold text-navy-900 focus:outline-none">
-              <span class="text-[10px] text-slate-400 font-semibold">zł</span>
-            </div>
-            <button type="button" data-admin-save-price="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 text-xs font-bold transition cursor-pointer">Zapisz cenę</button>
-            <button type="button" data-admin-edit="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 cursor-pointer">Edytuj</button>
-            <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white text-xs font-bold transition cursor-pointer">Usuń</button>
+            <button type="button" data-admin-manage-publish="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl ${toggleVariant} text-xs font-bold transition cursor-pointer whitespace-nowrap" translate="no" title="${toggleLabel}">
+              ${toggleIcon} ${toggleLabel}
+            </button>
+            <button type="button" data-admin-manage-bump="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer whitespace-nowrap" translate="no" title="Đẩy lên đầu web">
+              ⬆️ Đầu web
+            </button>
+            <button type="button" data-admin-edit="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800 cursor-pointer whitespace-nowrap" translate="no">Edytuj</button>
+            <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white text-xs font-bold transition cursor-pointer whitespace-nowrap" translate="no">Usuń</button>
           </div>
         </div>
       `;
       })
       .join("");
 
+  // Pagination controls
+  const pagination =
+    totalPages > 1
+      ? `
+      <div class="flex items-center justify-between gap-2 mt-3 px-2">
+        <button type="button" data-admin-manage-page-prev="1" class="px-3 py-1.5 rounded-xl bg-surface hover:bg-slate-100 text-xs font-bold text-navy-900 border border-line transition cursor-pointer ${adminManagePage === 1 ? "opacity-40 cursor-not-allowed" : ""}" translate="no" ${adminManagePage === 1 ? "disabled" : ""}>
+          ◀ Trang trước
+        </button>
+        <span class="text-[11px] font-bold text-slate-600 whitespace-nowrap" translate="no">Trang ${adminManagePage} / ${totalPages}</span>
+        <button type="button" data-admin-manage-page-next="1" class="px-3 py-1.5 rounded-xl bg-surface hover:bg-slate-100 text-xs font-bold text-navy-900 border border-line transition cursor-pointer ${adminManagePage === totalPages ? "opacity-40 cursor-not-allowed" : ""}" translate="no" ${adminManagePage === totalPages ? "disabled" : ""}>
+          Trang sau ▶
+        </button>
+      </div>
+      `
+      : "";
+
+  container.innerHTML = container.innerHTML + pagination;
+
+  // Wire up image fallbacks
   container.querySelectorAll<HTMLImageElement>("img.js-adm-img").forEach((img) => {
     const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
     if (!img.getAttribute("src")) {
@@ -2846,6 +2941,123 @@ function renderAdminProductList() {
       img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
     }
   });
+
+  // Select all checkbox
+  const selectAll = document.getElementById("adminManageSelectAll") as HTMLInputElement | null;
+  if (selectAll) {
+    selectAll.checked = shown.length > 0 && shown.every((p) => adminManageSelected.has(p.id));
+    selectAll.onchange = () => {
+      if (selectAll.checked) {
+        shown.forEach((p) => adminManageSelected.add(p.id));
+      } else {
+        shown.forEach((p) => adminManageSelected.delete(p.id));
+      }
+      renderAdminProductList();
+    };
+  }
+
+  // Row checkboxes
+  container.querySelectorAll<HTMLElement>("[data-admin-manage-select]").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const id = cb.dataset.adminManageSelect || "";
+      if ((cb as HTMLInputElement).checked) adminManageSelected.add(id);
+      else adminManageSelected.delete(id);
+      renderAdminProductList();
+    });
+  });
+
+  // Per-row publish toggle
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-manage-publish]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.adminManagePublish || "";
+      const prod = state.products.find((x) => x.id === id);
+      if (!prod) return;
+      const currentlyPublished = prod.isPublished === 1;
+      const originalText = btn.textContent || "";
+      btn.textContent = "Đang xử lý...";
+      btn.disabled = true;
+      await publishProduct(id, !currentlyPublished);
+      btn.textContent = originalText;
+      btn.disabled = false;
+    });
+  });
+
+  // Per-row bump to top
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-manage-bump]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.adminManageBump || "";
+      const originalText = btn.textContent || "";
+      btn.textContent = "Đang đẩy...";
+      btn.disabled = true;
+      await publishProduct(id, true, true);
+      btn.textContent = originalText;
+      btn.disabled = false;
+    });
+  });
+
+  // Bulk publish
+  const bulkPublishBtn = document.querySelector<HTMLButtonElement>("[data-admin-manage-bulk-publish]");
+  if (bulkPublishBtn) {
+    bulkPublishBtn.onclick = async () => {
+      const ids = Array.from(adminManageSelected);
+      const originalText = bulkPublishBtn.textContent || "";
+      bulkPublishBtn.textContent = "Đang đăng...";
+      bulkPublishBtn.disabled = true;
+      await bulkPublishProducts(ids, true);
+      adminManageSelected.clear();
+      bulkPublishBtn.textContent = originalText;
+      bulkPublishBtn.disabled = false;
+      renderAdminProductList();
+    };
+  }
+
+  // Bulk unpublish
+  const bulkUnpublishBtn = document.querySelector<HTMLButtonElement>("[data-admin-manage-bulk-unpublish]");
+  if (bulkUnpublishBtn) {
+    bulkUnpublishBtn.onclick = async () => {
+      const ids = Array.from(adminManageSelected);
+      const originalText = bulkUnpublishBtn.textContent || "";
+      bulkUnpublishBtn.textContent = "Đang ẩn...";
+      bulkUnpublishBtn.disabled = true;
+      await bulkPublishProducts(ids, false);
+      adminManageSelected.clear();
+      bulkUnpublishBtn.textContent = originalText;
+      bulkUnpublishBtn.disabled = false;
+      renderAdminProductList();
+    };
+  }
+
+  // Filter buttons
+  container.querySelectorAll<HTMLElement>("[data-admin-manage-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      adminManageFilter = (btn.dataset.adminManageFilter as any) || "all";
+      adminManagePage = 1;
+      adminManageSelected.clear();
+      renderAdminProductList();
+    });
+  });
+
+  // Pagination
+  const prevBtn = document.querySelector<HTMLButtonElement>("[data-admin-manage-page-prev]");
+  if (prevBtn) {
+    prevBtn.onclick = () => {
+      if (adminManagePage > 1) {
+        adminManagePage--;
+        adminManageSelected.clear();
+        renderAdminProductList();
+      }
+    };
+  }
+  const nextBtn = document.querySelector<HTMLButtonElement>("[data-admin-manage-page-next]");
+  if (nextBtn) {
+    nextBtn.onclick = () => {
+      if (adminManagePage < totalPages) {
+        adminManagePage++;
+        adminManageSelected.clear();
+        renderAdminProductList();
+      }
+    };
+  }
 }
 
 async function updateAdminProductPrice(id: string, rawPrice: number) {
@@ -2873,6 +3085,60 @@ async function updateAdminProductPrice(id: string, rawPrice: number) {
     showToast(`Zaktualizowano cenę ${prod.sku}: ${formatPLN(rawPrice)} netto`);
   } catch (err) {
     showToast(err instanceof Error ? err.message : "Błąd aktualizacji ceny", "error");
+  }
+}
+
+async function publishProduct(id: string, isPublished: boolean, bumpToTop?: boolean) {
+  try {
+    const res = await apiJson<{ ok: boolean; id: string; is_published: number; bumped_to_top?: boolean; message: string }>(
+      `/api/admin/products/${encodeURIComponent(id)}/publish`,
+      {
+        method: "POST",
+        body: JSON.stringify({ is_published: isPublished, bumpToTop: bumpToTop || false }),
+      },
+    );
+    if (res.ok) {
+      const idx = state.products.findIndex((x) => x.id === id);
+      if (idx >= 0) {
+        state.products[idx].isPublished = res.is_published;
+        if (res.bumped_to_top) {
+          state.products[idx].sortOrder = 999999;
+        }
+      }
+      renderAdminProductList();
+      renderCatalog();
+      showToast(res.message);
+    } else {
+      showToast("Không cập nhật được trạng thái sản phẩm", "error");
+    }
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Lỗi kết nối khi đăng sản phẩm", "error");
+  }
+}
+
+async function bulkPublishProducts(ids: string[], isPublished: boolean) {
+  if (ids.length === 0) return;
+  try {
+    const res = await apiJson<{ ok: boolean; updated: number; is_published: number; message: string }>(
+      "/api/admin/products/bulk-publish",
+      {
+        method: "POST",
+        body: JSON.stringify({ ids, is_published: isPublished }),
+      },
+    );
+    if (res.ok) {
+      for (const id of ids) {
+        const idx = state.products.findIndex((x) => x.id === id);
+        if (idx >= 0) state.products[idx].isPublished = res.is_published;
+      }
+      renderAdminProductList();
+      renderCatalog();
+      showToast(res.message);
+    } else {
+      showToast("Không cập nhật được hàng loạt sản phẩm", "error");
+    }
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : "Lỗi kết nối khi đăng hàng loạt", "error");
   }
 }
 

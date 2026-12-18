@@ -57,6 +57,7 @@ interface ProductRow {
   sort_order: number;
   created_at: number;
   updated_at: number;
+  is_published?: number;
 }
 
 interface SettingsRow {
@@ -402,6 +403,30 @@ function serializeProduct(row: ProductRow) {
     sortOrder: Number(row.sort_order),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
+    isPublished: row.is_published ?? 1,
+  };
+}
+
+// Public catalog serialization: excludes packPrice/pack_size (B2B prices never exposed publicly)
+function serializePublicProduct(row: ProductRow) {
+  const effectiveCategory = PERFUME_COSMETICS_REGEX.test(row.name || "")
+    ? "Perfumy, Kosmetyki i Zapachy"
+    : row.category;
+  return {
+    id: row.id,
+    sku: row.sku,
+    category: effectiveCategory,
+    name: row.name,
+    packSize: Number(row.pack_size),
+    variant: row.variant,
+    badge: row.badge,
+    stock: row.stock,
+    imageUrl: row.image_url,
+    desc: row.description,
+    sortOrder: Number(row.sort_order),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+    isPublished: row.is_published ?? 1,
   };
 }
 
@@ -570,7 +595,7 @@ const ORDER_RATE_LIMIT = 10;
 const ORDER_WINDOW_MS = 15 * 60 * 1000;
 
 interface CachedCatalogSnapshot {
-  products: ReturnType<typeof serializeProduct>[];
+  products: ReturnType<typeof serializePublicProduct>[];
   rawRows: ProductRow[];
   settings: ReturnType<typeof serializePublicSettings>;
   fetchedAt: number;
@@ -598,10 +623,27 @@ function purgeBootstrapCache(c: AppContext): void {
   }
 }
 
+async function ensureIsPublishedColumn(db: D1Database): Promise<void> {
+  try {
+    const info = await db.prepare("PRAGMA table_info(products)").all<{ name: string }>();
+    const hasPublished = (info.results || []).some((c) => c.name === "is_published");
+    if (!hasPublished) {
+      await db.prepare("ALTER TABLE products ADD COLUMN is_published INTEGER NOT NULL DEFAULT 1").run();
+      // Backfill: existing products are published by default
+      await db.prepare("UPDATE products SET is_published = 1 WHERE is_published IS NULL OR is_published = 0").run();
+      // Rebuild index
+      await db.prepare("CREATE INDEX IF NOT EXISTS idx_products_is_published ON products(is_published)").run();
+      await db.prepare("CREATE INDEX IF NOT EXISTS idx_products_published_sort ON products(is_published, sort_order ASC, created_at DESC)").run();
+    }
+  } catch {
+    // Column may already exist or migration handled elsewhere; continue gracefully
+  }
+}
+
 async function loadCatalogWithCache(
   c: AppContext,
 ): Promise<{
-  products: ReturnType<typeof serializeProduct>[];
+  products: ReturnType<typeof serializePublicProduct>[];
   rawRows: ProductRow[];
   settings: ReturnType<typeof serializePublicSettings>;
   cacheState: "MEMO" | "D1" | "DEGRADED";
@@ -617,15 +659,18 @@ async function loadCatalogWithCache(
   }
 
   try {
+    // Ensure is_published column exists before querying
+    await ensureIsPublishedColumn(c.env.DB);
+
     const [productsRes, settingsRow] = await Promise.all([
       c.env.DB.prepare(
-        "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
+        "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products WHERE is_published = 1 ORDER BY sort_order ASC, created_at DESC",
       ).all<ProductRow>(),
       getSettingsRow(c.env.DB),
     ]);
 
     const rawRows = productsRes.results ?? [];
-    const products = rawRows.map(serializeProduct);
+    const products = rawRows.map(serializePublicProduct);
     const settings = serializePublicSettings(settingsRow);
     catalogMemo = { products, rawRows, settings, fetchedAt: now };
     return { products, rawRows, settings, cacheState: "D1" };
@@ -1629,7 +1674,101 @@ app.delete("/api/admin/products/:id", async (c) => {
   if ((res.meta.changes ?? 0) === 0) {
     return c.json({ error: "Nie znaleziono produktu." }, 404);
   }
+  catalogMemo = null;
   return c.json({ ok: true, id });
+});
+
+// POST /api/admin/products/:id/publish — publish/unpublish single product (1 chạm)
+app.post("/api/admin/products/:id/publish", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  const id = c.req.param("id");
+  let body: { is_published?: unknown; bumpToTop?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+  const isPublished = typeof body.is_published === "boolean" ? body.is_published : true;
+  const bumpToTop = typeof body.bumpToTop === "boolean" && body.bumpToTop;
+
+  await ensureIsPublishedColumn(c.env.DB);
+
+  const now = Date.now();
+  let sortOrder: number | null = null;
+  if (bumpToTop) {
+    // Lấy sort_order lớn nhất hiện tại, rồi gán lớn hơn 1 để nhảy lên đầu
+    const maxRes = await c.env.DB.prepare(
+      "SELECT MAX(sort_order) AS max_so FROM products",
+    ).first<{ max_so: number | null }>();
+    sortOrder = (maxRes?.max_so ?? 0) + 1;
+  }
+
+  const res = await c.env.DB.prepare(
+    `UPDATE products SET is_published = ?, updated_at = ?${sortOrder !== null ? ", sort_order = ?" : ""} WHERE id = ?`,
+  )
+    .bind(isPublished ? 1 : 0, now, ...(sortOrder !== null ? [sortOrder] : []), id)
+    .run();
+
+  if ((res.meta.changes ?? 0) === 0) {
+    return c.json({ error: "Nie znaleziono produktu." }, 404);
+  }
+
+  // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
+  catalogMemo = null;
+
+  return c.json({
+    ok: true,
+    id,
+    is_published: isPublished ? 1 : 0,
+    bumped_to_top: bumpToTop ? true : false,
+    message: isPublished
+      ? "Sản phẩm đã được đăng lên web."
+      : "Sản phẩm đã được ẩn khỏi web.",
+  });
+});
+
+// POST /api/admin/products/bulk-publish — publish/unpublish hàng loạt
+app.post("/api/admin/products/bulk-publish", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { ids?: unknown; is_published?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+  const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
+  const isPublished = typeof body.is_published === "boolean" ? body.is_published : true;
+
+  if (ids.length === 0) {
+    return c.json({ error: "Danh sách ID sản phẩm trống." }, 400);
+  }
+
+  await ensureIsPublishedColumn(c.env.DB);
+
+  const now = Date.now();
+  const statements = ids.map((id) =>
+    c.env.DB.prepare("UPDATE products SET is_published = ?, updated_at = ? WHERE id = ?").bind(
+      isPublished ? 1 : 0,
+      now,
+      id,
+    ),
+  );
+
+  await c.env.DB.batch(statements);
+  catalogMemo = null;
+
+  return c.json({
+    ok: true,
+    updated: ids.length,
+    is_published: isPublished ? 1 : 0,
+    message: isPublished
+      ? `Đã đăng ${ids.length} sản phẩm lên web.`
+      : `Đã ẩn ${ids.length} sản phẩm khỏi web.`,
+  });
 });
 
 app.post("/api/admin/products/restore", async (c) => {
