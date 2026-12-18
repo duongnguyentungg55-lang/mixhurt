@@ -45,6 +45,39 @@ timedatectl set-timezone Europe/Warsaw || log "CẢNH BÁO: timedatectl không t
 apt-get install -y git curl ufw fail2ban unattended-upgrades python3-venv build-essential ca-certificates gnupg
 
 ###############################################################################
+# 1.5. Swap 2GB (idempotent) + vm.swappiness=10
+###############################################################################
+log "[1.5/10] Kiểm tra/tạo Swap 2GB..."
+if ! grep -qF '/swapfile' < <(swapon --show --noheadings 2>/dev/null); then
+  if [[ ! -f /swapfile ]]; then
+    fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null
+  fi
+  swapon /swapfile
+  grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  log "Đã tạo và gắn /swapfile 2GB."
+else
+  log "Swap /swapfile đã tồn tại, bỏ qua."
+fi
+grep -q '^vm.swappiness' /etc/sysctl.conf 2>/dev/null \
+  && sed -i 's/^vm.swappiness.*/vm.swappiness=10/' /etc/sysctl.conf \
+  || echo 'vm.swappiness=10' >> /etc/sysctl.conf
+sysctl vm.swappiness=10 >/dev/null 2>&1 || true
+
+###############################################################################
+# 1.6. Giữ log journald (SystemMaxUse=200M, MaxRetentionSec=14day)
+###############################################################################
+log "[1.6/10] Giới hạn dung lượng log journald..."
+install -d -m 0755 /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/limit.conf <<'EOF'
+[Journal]
+SystemMaxUse=200M
+MaxRetentionSec=14day
+EOF
+systemctl restart systemd-journald 2>/dev/null || log "CẢNH BÁO: không restart được systemd-journald (tiếp tục cài đặt)."
+
+###############################################################################
 # 2. Node.js 22 qua NodeSource
 ###############################################################################
 log "[2/10] Cài Node.js 22 (NodeSource)..."
@@ -62,9 +95,13 @@ id -u mixhurt >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbi
 install -d -o mixhurt -g mixhurt -m 0755 "${APP_DIR}" "${STATE_DIR}" "${ENV_DIR}"
 
 ###############################################################################
-# 4. Tường lửa UFW (mở SSH TRƯỚC khi chặn incoming)
+# 4. Tường lửa UFW (mở SSH thực tế TRƯỚC khi chặn incoming)
 ###############################################################################
 log "[4/10] Cấu hình UFW..."
+# Phát hiện cổng SSH thực tế từ /etc/ssh/sshd_config (mặc định 22 nếu không tìm thấy)
+SSH_PORT=$(grep -E '^\s*Port\s+' /etc/ssh/sshd_config 2>/dev/null | awk '{print $2}' | head -1)
+SSH_PORT="${SSH_PORT:-22}"
+ufw allow "${SSH_PORT}/tcp" || true
 ufw allow OpenSSH || true
 ufw default deny incoming
 ufw default allow outgoing
@@ -185,7 +222,11 @@ if [[ "${ENABLE_HERMES}" == "1" ]]; then systemctl status hermes-agent --no-page
 
 log "=== KIỂM TRA CỔNG ỨNG DỤNG ${APP_PORT} ==="
 sleep 5
-curl -fsS "http://127.0.0.1:${APP_PORT}/" && echo "" || log "CẢNH BÁO: curl http://127.0.0.1:${APP_PORT}/ chưa phản hồi (ứng dụng chưa sẵn sàng)."
+if curl -fsS "http://127.0.0.1:${APP_PORT}/" >/dev/null 2>&1; then
+  echo ""
+else
+  log "CẢNH BÁO: curl http://127.0.0.1:${APP_PORT}/ chưa phản hồi (ứng dụng chưa sẵn sàng)."
+fi
 
 log "=== HOÀN TẤT ==="
 log "File bí mật: ${ENV_FILE} (chmod 640, điền giá trị thực rồi restart mixhurt-web)"
