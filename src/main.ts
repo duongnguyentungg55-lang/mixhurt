@@ -3090,17 +3090,39 @@ async function updateAdminProductPrice(id: string, rawPrice: number) {
 
 async function publishProduct(id: string, isPublished: boolean, bumpToTop?: boolean) {
   try {
-    const res = await apiJson<{ ok: boolean; id: string; is_published: number; bumped_to_top?: boolean; message: string }>(
+    const prod = state.products.find((x) => x.id === id);
+    const res = await apiJson<{ ok: boolean; id: string; sku: string; is_published: number; bumped_to_top?: boolean; inserted?: boolean; message: string }>(
       `/api/admin/products/${encodeURIComponent(id)}/publish`,
       {
         method: "POST",
-        body: JSON.stringify({ is_published: isPublished, bumpToTop: bumpToTop || false }),
+        body: JSON.stringify({
+          is_published: isPublished,
+          bumpToTop: bumpToTop || false,
+          // Gửi đầy đủ dữ liệu sản phẩm để backend có thể INSERT nếu chưa có trong D1
+          sku: prod?.sku || "",
+          name: prod?.name || "",
+          category: prod?.category || "",
+          pack_size: prod?.packSize ?? 1,
+          pack_price: prod?.packPrice ?? 0,
+          variant: prod?.variant || "",
+          badge: prod?.badge || "",
+          stock: prod?.stock || "Dostępny",
+          image_url: prod?.imageUrl || "",
+          description: prod?.desc || "",
+          sort_order: prod?.sortOrder ?? 0,
+          created_at: prod?.createdAt ?? Date.now(),
+          updated_at: Date.now(),
+        }),
       },
     );
     if (res.ok) {
       const idx = state.products.findIndex((x) => x.id === id);
       if (idx >= 0) {
         state.products[idx].isPublished = res.is_published;
+        if (res.inserted && res.id !== id) {
+          // Nếu backend tạo id mới, cập nhật ref trong state
+          state.products[idx].id = res.id;
+        }
         if (res.bumped_to_top) {
           state.products[idx].sortOrder = 999999;
         }

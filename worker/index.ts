@@ -1683,8 +1683,29 @@ app.post("/api/admin/products/:id/publish", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
-  const id = c.req.param("id");
-  let body: { is_published?: unknown; bumpToTop?: unknown };
+  const rawId = c.req.param("id");
+  const id = (rawId || "").trim();
+  if (!id) {
+    return c.json({ error: "Thiếu mã định danh sản phẩm." }, 400);
+  }
+
+  let body: {
+    is_published?: unknown;
+    bumpToTop?: unknown;
+    sku?: unknown;
+    name?: unknown;
+    category?: unknown;
+    pack_size?: unknown;
+    pack_price?: unknown;
+    variant?: unknown;
+    badge?: unknown;
+    stock?: unknown;
+    image_url?: unknown;
+    description?: unknown;
+    sort_order?: unknown;
+    created_at?: unknown;
+    updated_at?: unknown;
+  };
   try {
     body = await c.req.json();
   } catch {
@@ -1696,36 +1717,89 @@ app.post("/api/admin/products/:id/publish", async (c) => {
   await ensureIsPublishedColumn(c.env.DB);
 
   const now = Date.now();
-  let sortOrder: number | null = null;
-  if (bumpToTop) {
-    // Lấy sort_order lớn nhất hiện tại, rồi gán lớn hơn 1 để nhảy lên đầu
-    const maxRes = await c.env.DB.prepare(
-      "SELECT MAX(sort_order) AS max_so FROM products",
-    ).first<{ max_so: number | null }>();
-    sortOrder = (maxRes?.max_so ?? 0) + 1;
+
+  // Bước 1: Tìm sản phẩm đã tồn tại theo id hoặc sku (khớp linh hoạt, trim + case-insensitive)
+  let existing: ProductRow | null = null;
+  try {
+    const found = await c.env.DB.prepare(
+      `SELECT * FROM products WHERE id = ? OR UPPER(TRIM(sku)) = UPPER(TRIM(?)) LIMIT 1`
+    )
+      .bind(id, id)
+      .first<ProductRow>();
+    existing = found || null;
+  } catch {
+    // Bỏ qua lỗi tìm kiếm, tiếp tục nhánh Insert
   }
 
-  const res = await c.env.DB.prepare(
-    `UPDATE products SET is_published = ?, updated_at = ?${sortOrder !== null ? ", sort_order = ?" : ""} WHERE id = ?`,
-  )
-    .bind(isPublished ? 1 : 0, now, ...(sortOrder !== null ? [sortOrder] : []), id)
-    .run();
+  if (existing) {
+    // Cập nhật sản phẩm đã có trong D1
+    let sortOrder = existing.sort_order;
+    if (bumpToTop) {
+      const maxRes = await c.env.DB.prepare(
+        "SELECT MAX(sort_order) AS max_so FROM products"
+      ).first<{ max_so: number | null }>();
+      sortOrder = (maxRes?.max_so ?? 0) + 1;
+    }
+    const res = await c.env.DB.prepare(
+      `UPDATE products SET is_published = ?, updated_at = ?${bumpToTop ? ", sort_order = ?" : ""} WHERE id = ?`
+    )
+      .bind(isPublished ? 1 : 0, now, ...(bumpToTop ? [sortOrder] : []), existing.id)
+      .run();
 
-  if ((res.meta.changes ?? 0) === 0) {
-    return c.json({ error: "Nie znaleziono produktu." }, 404);
+    // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
+    catalogMemo = null;
+    return c.json({
+      ok: true,
+      id: existing.id,
+      sku: existing.sku,
+      is_published: isPublished ? 1 : 0,
+      bumped_to_top: bumpToTop ? true : false,
+      inserted: false,
+      message: isPublished ? "Sản phẩm đã được đăng lên web." : "Sản phẩm đã được ẩn khỏi web.",
+    });
+  }
+
+  // Bước 2: Không tìm thấy trong D1 → INSERT mới (dùng dữ liệu gửi kèm từ frontend, v.d. extra-products.json)
+  const sku = typeof body.sku === "string" ? body.sku.trim() : "";
+  const name = typeof body.name === "string" ? body.name : "Sản phẩm mới";
+  const category = typeof body.category === "string" ? body.category : "Khác";
+  const packSize = typeof body.pack_size === "number" ? body.pack_size : 1;
+  const packPrice = typeof body.pack_price === "number" ? body.pack_price : 0;
+  const variant = typeof body.variant === "string" ? body.variant : "";
+  const badge = typeof body.badge === "string" ? body.badge : "";
+  const stock = typeof body.stock === "string" ? body.stock : "Dostępny";
+  const imageUrl = typeof body.image_url === "string" ? body.image_url : "";
+  const desc = typeof body.description === "string" ? body.description : "";
+  const sortOrder = typeof body.sort_order === "number" ? body.sort_order : 0;
+  const createdAt = typeof body.created_at === "number" ? body.created_at : now;
+  const updatedAt = now;
+
+  const newId = id || `prod_${sku || Date.now()}`;
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(newId, sku, category, name, packSize, packPrice, variant, badge, stock, imageUrl, desc, sortOrder, createdAt, updatedAt, isPublished ? 1 : 0)
+      .run();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("UNIQUE")) {
+      return c.json({ error: `Mã định danh "${newId}" đã tồn tại trong katalog.` }, 409);
+    }
+    console.error(`[Publish Insert Error] id=${newId}:`, msg);
+    return c.json({ error: `Lỗi chèn sản phẩm mới: ${msg}` }, 500);
   }
 
   // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
   catalogMemo = null;
-
   return c.json({
     ok: true,
-    id,
+    id: newId,
+    sku,
     is_published: isPublished ? 1 : 0,
-    bumped_to_top: bumpToTop ? true : false,
-    message: isPublished
-      ? "Sản phẩm đã được đăng lên web."
-      : "Sản phẩm đã được ẩn khỏi web.",
+    bumped_to_top: false,
+    inserted: true,
+    message: isPublished ? "Sản phẩm đã được thêm và đăng lên web." : "Sản phẩm đã được thêm (chưa đăng).",
   });
 });
 
@@ -1740,7 +1814,9 @@ app.post("/api/admin/products/bulk-publish", async (c) => {
   } catch {
     body = {};
   }
-  const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
+  const ids = Array.isArray(body.ids)
+    ? body.ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0).map((id) => id.trim())
+    : [];
   const isPublished = typeof body.is_published === "boolean" ? body.is_published : true;
 
   if (ids.length === 0) {
@@ -1750,24 +1826,45 @@ app.post("/api/admin/products/bulk-publish", async (c) => {
   await ensureIsPublishedColumn(c.env.DB);
 
   const now = Date.now();
-  const statements = ids.map((id) =>
-    c.env.DB.prepare("UPDATE products SET is_published = ?, updated_at = ? WHERE id = ?").bind(
-      isPublished ? 1 : 0,
-      now,
-      id,
-    ),
-  );
+  let updated = 0;
+  const notFound: string[] = [];
 
-  await c.env.DB.batch(statements);
+  for (const id of ids) {
+    // Tìm sản phẩm theo id hoặc sku trước khi cập nhật
+    let existingId: string | null = null;
+    try {
+      const found = await c.env.DB.prepare(
+        `SELECT id FROM products WHERE id = ? OR UPPER(TRIM(sku)) = UPPER(TRIM(?)) LIMIT 1`
+      )
+        .bind(id, id)
+        .first<{ id: string }>();
+      existingId = found?.id || null;
+    } catch {
+      // Bỏ qua lỗi, đánh dấu không tìm thấy
+    }
+
+    if (existingId) {
+      await c.env.DB.prepare("UPDATE products SET is_published = ?, updated_at = ? WHERE id = ?")
+        .bind(isPublished ? 1 : 0, now, existingId)
+        .run();
+      updated++;
+    } else {
+      notFound.push(id);
+    }
+  }
+
+  // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
   catalogMemo = null;
 
   return c.json({
     ok: true,
-    updated: ids.length,
+    updated,
+    not_found: notFound,
+    total: ids.length,
     is_published: isPublished ? 1 : 0,
     message: isPublished
-      ? `Đã đăng ${ids.length} sản phẩm lên web.`
-      : `Đã ẩn ${ids.length} sản phẩm khỏi web.`,
+      ? `Đã đăng ${updated}/${ids.length} sản phẩm lên web.${notFound.length > 0 ? ` ${notFound.length} không tìm thấy trong D1.` : ""}`
+      : `Đã ẩn ${updated}/${ids.length} sản phẩm khỏi web.${notFound.length > 0 ? ` ${notFound.length} không tìm thấy trong D1.` : ""}`,
   });
 });
 
