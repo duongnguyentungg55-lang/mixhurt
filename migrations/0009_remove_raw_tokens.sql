@@ -13,7 +13,15 @@ SET fb_page_token = '__REPLACE_WITH_WRANGLER_SECRET_FB_PAGE_TOKEN__',
     updated_at = strftime('%s','now') * 1000
 WHERE id = 1;
 
--- 2) admin_fb_config (tao bo boi ensureFbConfigTable trong Worker) - cot page_token
+-- 2) admin_fb_config (tao bo boi ensureFbConfigTable trong Worker; them CREATE IF NOT EXISTS de migration sach tren DB moi)
+CREATE TABLE IF NOT EXISTS admin_fb_config (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  page_id TEXT NOT NULL DEFAULT '1487853314410075',
+  page_name TEXT NOT NULL DEFAULT '',
+  page_token TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
 UPDATE admin_fb_config
 SET page_token = '__REPLACE_WITH_WRANGLER_SECRET_FB_PAGE_TOKEN__',
     updated_at = strftime('%s','now') * 1000
