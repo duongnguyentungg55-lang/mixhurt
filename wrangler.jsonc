@@ -54,22 +54,23 @@
 }
 ],
   "ai": {
-      "binding": "AI"
-    },
-    "images": {
-      "binding": "IMAGES"
-    },
+    "binding": "AI"
+  },
+  "images": {
+    "binding": "IMAGES"
+  },
+  "triggers": {
     "crons": [
-      "0 5 * * *",
-      "30 6 * * *",
-      "30 18 * * *",
-      "*/15 * * * *"
-    ],
+      "0 4,5 * * *",
+      "30 5,6 * * *",
+      "30 17,18 * * *"
+    ]
+  },
   "vars": {
     "ADMIN_USERNAME": "admin",
     "ENVIRONMENT": "production"
   },
   "secrets": {
-    "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY", "FB_PAGE_TOKEN", "VIBER_BOT_TOKEN", "BRIDGE_TOKEN"]
+    "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY", "BRIDGE_TOKEN"]
   }
 }

@@ -631,7 +631,12 @@ function purgeBootstrapCache(c: AppContext): void {
   }
 }
 
+// Cờ memo capa module: ensureIsPublishedColumn chỉ chạy DDL/PRAGMA 1 lần duy nhất mỗi Worker isolate,
+// tránh đọc D1 lặp lại trên mọi request (giảm risiko tiêu quota D1 free tier).
+let isPublishedColumnEnsured = false;
+
 async function ensureIsPublishedColumn(db: D1Database): Promise<void> {
+  if (isPublishedColumnEnsured) return;
   try {
     const info = await db.prepare("PRAGMA table_info(products)").all<{ name: string }>();
     const hasPublished = (info.results || []).some((c) => c.name === "is_published");
@@ -643,6 +648,7 @@ async function ensureIsPublishedColumn(db: D1Database): Promise<void> {
       await db.prepare("CREATE INDEX IF NOT EXISTS idx_products_is_published ON products(is_published)").run();
       await db.prepare("CREATE INDEX IF NOT EXISTS idx_products_published_sort ON products(is_published, sort_order ASC, created_at DESC)").run();
     }
+    isPublishedColumnEnsured = true;
   } catch {
     // Column may already exist or migration handled elsewhere; continue gracefully
   }
@@ -654,7 +660,7 @@ async function loadCatalogWithCache(
   products: ReturnType<typeof serializePublicProduct>[];
   rawRows: ProductRow[];
   settings: ReturnType<typeof serializePublicSettings>;
-  cacheState: "MEMO" | "D1" | "DEGRADED";
+  cacheState: "MEMO" | "D1" | "DEGRADED" | "EDGE";
 }> {
   const now = Date.now();
   if (catalogMemo && now - catalogMemo.fetchedAt < CATALOG_MEMO_TTL_MS) {
@@ -666,8 +672,44 @@ async function loadCatalogWithCache(
     };
   }
 
+  // Edge cache (Cloudflare Cache API) cho phản hồi công khai, không yêu cầu xác thực.
+  // Giảm lượt đọc D1, giúp tránh hết quota free tier (mã 7500).
+  const authenticated = await isAuthenticatedAdmin(c);
+  const edgeCache =
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  const edgeCacheKey = new Request("https://mixhurtwolka.shop/__cache/products-v1");
+  if (!authenticated && edgeCache) {
+    try {
+      const cached = await edgeCache.match(edgeCacheKey);
+      if (cached) {
+        const body = await cached.json() as {
+          products: ReturnType<typeof serializePublicProduct>[];
+          rawRows: ProductRow[];
+          settings: ReturnType<typeof serializePublicSettings>;
+          fetchedAt: number;
+        };
+        if (body && Array.isArray(body.products)) {
+          catalogMemo = {
+            products: body.products,
+            rawRows: body.rawRows ?? [],
+            settings: body.settings ?? serializePublicSettings(null),
+            fetchedAt: body.fetchedAt ?? now,
+          };
+          return {
+            products: catalogMemo.products,
+            rawRows: catalogMemo.rawRows,
+            settings: catalogMemo.settings,
+            cacheState: "EDGE",
+          };
+        }
+      }
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+
   try {
-    // Ensure is_published column exists before querying
+    // Ensure is_published column exists before querying (memoized 1 lần/isolate)
     await ensureIsPublishedColumn(c.env.DB);
 
     const [productsRes, settingsRow] = await Promise.all([
@@ -681,6 +723,25 @@ async function loadCatalogWithCache(
     const products = rawRows.map(serializePublicProduct);
     const settings = serializePublicSettings(settingsRow);
     catalogMemo = { products, rawRows, settings, fetchedAt: now };
+
+    // Lưu vào Edge cache (public, TTL 5 phút) — KHÔNG cache khi D1 ném lỗi (catch bên dưới).
+    if (!authenticated && edgeCache) {
+      try {
+        const toCache = new Response(JSON.stringify({
+          products,
+          rawRows,
+          settings,
+          fetchedAt: now,
+        }), {
+          status: 200,
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+        });
+        c.executionCtx.waitUntil(edgeCache.put(edgeCacheKey, toCache));
+      } catch {
+        // Ignore cache API errors in local/test environments
+      }
+    }
+
     return { products, rawRows, settings, cacheState: "D1" };
   } catch (err) {
     console.error(
@@ -689,6 +750,7 @@ async function loadCatalogWithCache(
         error: err instanceof Error ? err.message : String(err),
       }),
     );
+    // KHÔNG ghi cache khi D1 throw error để tránh ghim mảng r [] trong 5 phút.
     if (catalogMemo) {
       return {
         products: catalogMemo.products,
@@ -834,9 +896,12 @@ app.get("/api/bootstrap", async (c) => {
 });
 
 app.get("/api/products", async (c) => {
+  const limitRaw = c.req.query("limit");
+  const limit = limitRaw ? Math.max(1, Math.min(1000, parseInt(limitRaw, 10) || 1000)) : undefined;
   const catalog = await loadCatalogWithCache(c);
+  const products = limit !== undefined ? catalog.products.slice(0, limit) : catalog.products;
   return c.json({
-    products: catalog.products,
+    products,
   });
 });
 

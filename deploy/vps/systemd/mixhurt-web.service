@@ -1,0 +1,21 @@
+[Unit]
+Description=mixhurtwolka Cloudflare Worker (wrangler dev)
+After=network-online.target cloudflared.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mixhurt
+Group=mixhurt
+WorkingDirectory={{APP_DIR}}
+EnvironmentFile={{ENV_FILE}}
+ExecStart={{WRANGLER_BIN}} dev --ip 127.0.0.1 --port {{APP_PORT}}
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths={{APP_DIR}}/.wrangler {{APP_DIR}}/dist {{STATE_DIR}} /tmp
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
