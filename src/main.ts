@@ -1533,7 +1533,7 @@ function attachFbpostEventListeners() {
 }
 
 function updateQueueButton() {
-  const btn = document.getElementById("btnQueueBulk");
+  const btn = document.getElementById("btnQueueBulk") as HTMLButtonElement | null;
   const countEl = document.getElementById("queueSelectedCount");
   if (!btn) return;
   if (fbpostSelectedSkus.size === 0) {
