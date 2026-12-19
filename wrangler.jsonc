@@ -70,6 +70,6 @@
     "ENVIRONMENT": "production"
   },
   "secrets": {
-    "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY", "FB_PAGE_TOKEN", "VIBER_BOT_TOKEN", "BRIDGE_TOKEN"]
+    "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY", "BRIDGE_TOKEN"]
   }
 }
