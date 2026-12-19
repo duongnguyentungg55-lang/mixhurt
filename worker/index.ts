@@ -4141,7 +4141,7 @@ app.post("/api/admin/hot-hit/queue-bulk", async (c) => {
           now,
           now
         ).run();
-        inserted.push(p.sku);
+        inserted.push(String(p.sku));
       } catch {
         // Bỏ qua sản phẩm này nếu lỗi skill
       }
@@ -6035,9 +6035,10 @@ function injectSeoMetadata(
       },
     });
   if (meta.image) {
+    const imageUrl = meta.image;
     rewriter.on('meta[property="og:image"]', {
       element(el) {
-        el.setAttribute("content", meta.image);
+        el.setAttribute("content", imageUrl);
       },
     });
   }
