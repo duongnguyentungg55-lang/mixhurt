@@ -128,27 +128,47 @@ else
 fi
 
 ###############################################################################
-# 7. Biến bắt buộc trong /etc/hermes/hermes.env đã điền thực (không trống)
+# 7. Cấu hình Hermes không tốn token (/home/hermes/.hermes/config.yaml & hermes.env)
 ###############################################################################
+HERMES_CONFIG="/home/hermes/.hermes/config.yaml"
+if [[ -f "${HERMES_CONFIG}" ]]; then
+  check "Hermes config.yaml" "PASS" "${HERMES_CONFIG}"
+else
+  check "Hermes config.yaml" "FAIL" "không tìm thấy ${HERMES_CONFIG} (chạy lại deploy/vps/hermes.sh)"
+fi
+
 HERMES_ENV="/etc/hermes/hermes.env"
-HERMES_VARS=(HERMES_MODEL_PROVIDER_API_KEY CLOUDFLARE_API_TOKEN TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN)
-HERMES_OK=1
-HERMES_DETAIL=""
+HERMES_AI_KEYS=(OPENROUTER_API_KEY NVIDIA_API_KEY GEMINI_API_KEY HERMES_MODEL_PROVIDER_API_KEY)
+HERMES_CF_VARS=(CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID)
+HERMES_OPTIONAL=(TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN)
+HERMES_AI_READY=""
+HERMES_WARN=""
 if [[ -f "${HERMES_ENV}" ]]; then
-  for v in "${HERMES_VARS[@]}"; do
+  for v in "${HERMES_AI_KEYS[@]}"; do
     val=$(grep -E "^${v}=" "${HERMES_ENV}" 2>/dev/null | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-    if [[ -z "${val}" ]]; then
-      HERMES_OK=0
-      HERMES_DETAIL+="${v}=trống; "
+    if [[ -n "${val}" ]]; then
+      HERMES_AI_READY+="${v} "
     fi
   done
-  if [[ "${HERMES_OK}" -eq 1 ]]; then
-    check "/etc/hermes/hermes.env đã điền" "PASS" "tất cả ${#HERMES_VARS[@]} biến có giá trị"
+  if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 2 "http://127.0.0.1:11434/api/tags" >/dev/null 2>&1; then
+    HERMES_AI_READY+="ollama-local "
+  fi
+  if [[ -n "${HERMES_AI_READY}" ]]; then
+    check "Hermes zero-cost AI backend" "PASS" "sẵn sàng: ${HERMES_AI_READY}"
   else
-    check "/etc/hermes/hermes.env đã điền" "FAIL" "chưa điền: ${HERMES_DETAIL}"
+    check "Hermes zero-cost AI backend" "FAIL" "chưa có key miễn phí (OPENROUTER_API_KEY / NVIDIA_API_KEY / GEMINI_API_KEY) và chưa thấy Ollama local"
+  fi
+  for v in "${HERMES_CF_VARS[@]}" "${HERMES_OPTIONAL[@]}"; do
+    val=$(grep -E "^${v}=" "${HERMES_ENV}" 2>/dev/null | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    if [[ -z "${val}" ]]; then
+      HERMES_WARN+="${v}=trống; "
+    fi
+  done
+  if [[ -n "${HERMES_WARN}" ]]; then
+    printf 'WARN | %-40s | %s\n' "/etc/hermes/hermes.env (tùy chọn)" "chưa điền: ${HERMES_WARN}"
   fi
 else
-  check "/etc/hermes/hermes.env đã điền" "FAIL" "file không tồn tại"
+  check "Hermes zero-cost AI backend" "FAIL" "${HERMES_ENV} không tồn tại"
 fi
 
 ###############################################################################

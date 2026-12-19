@@ -7,11 +7,32 @@ on:
         description: Task for Hermes to perform on the Mix Hurt storefront
         required: true
         type: string
-      model:
-        description: OpenAI model ID
+      provider:
+        description: LLM provider (default openrouter free tier — $0/token)
         required: true
-        default: gpt-4.1-mini
+        default: openrouter
+        type: choice
+        options:
+          - openrouter
+          - nvidia
+          - gemini
+          - cf-workers-ai
+          - openai-api
+      model:
+        description: Optional model override (leave blank for provider's zero-cost default)
+        required: false
+        default: ""
         type: string
+      use_cf_ai_fallback:
+        description: Add Cloudflare Workers AI as fallback (free up to 10k neurons/day, shared with production Worker)
+        required: false
+        default: false
+        type: boolean
+      allow_paid:
+        description: Allow paid providers/models (openai-api or OpenRouter models without :free suffix)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -40,6 +61,7 @@ jobs:
         run: |
           curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.hermes/bin" >> "$GITHUB_PATH"
 
       - name: Create run branch
         id: branch
@@ -48,19 +70,197 @@ jobs:
           git switch -c "$branch"
           echo "name=$branch" >> "$GITHUB_OUTPUT"
 
+      - name: Configure zero-cost Hermes provider & fallback chain
+        env:
+          HERMES_PROVIDER: ${{ inputs.provider }}
+          HERMES_MODEL_INPUT: ${{ inputs.model }}
+          ALLOW_PAID: ${{ inputs.allow_paid }}
+          USE_CF_AI_FALLBACK: ${{ inputs.use_cf_ai_fallback }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.hermes"
+          python3 - <<'PY'
+          import os
+          import sys
+          import json
+          from pathlib import Path
+
+          provider = os.environ.get("HERMES_PROVIDER", "openrouter").strip()
+          model_input = os.environ.get("HERMES_MODEL_INPUT", "").strip()
+          allow_paid = os.environ.get("ALLOW_PAID", "false").lower() == "true"
+          use_cf_fallback = os.environ.get("USE_CF_AI_FALLBACK", "false").lower() == "true"
+
+          or_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+          nv_key = os.environ.get("NVIDIA_API_KEY", "").strip()
+          gm_key = os.environ.get("GEMINI_API_KEY", "").strip()
+          oa_key = os.environ.get("OPENAI_API_KEY", "").strip()
+          cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+          cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+
+          defaults = {
+              "openrouter": "nvidia/nemotron-3-ultra-550b-a55b:free",
+              "nvidia": "nvidia/nemotron-3-ultra-550b-a55b",
+              "gemini": "gemini-3.6-flash",
+              "cf-workers-ai": "@cf/qwen/qwen3-30b-a3b-fp8",
+              "openai-api": "gpt-4.1-mini",
+          }
+
+          if provider not in defaults:
+              sys.exit(f"Unsupported provider: {provider}")
+
+          model = model_input or defaults[provider]
+
+          # Zero-cost guard: prevent accidental paid token billing unless explicitly enabled
+          if not allow_paid:
+              if provider == "openai-api":
+                  sys.exit("Refusing paid provider 'openai-api' while allow_paid=false. Choose openrouter, nvidia, gemini, or cf-workers-ai.")
+              if provider == "openrouter" and model != "openrouter/free" and not model.endswith(":free"):
+                  sys.exit(
+                      f"Refusing OpenRouter model '{model}' without ':free' suffix while allow_paid=false. "
+                      "Use 'nvidia/nemotron-3-ultra-550b-a55b:free', 'openrouter/free', or another ':free' model."
+                  )
+
+          key_checks = {
+              "openrouter": ("OPENROUTER_API_KEY", or_key),
+              "nvidia": ("NVIDIA_API_KEY", nv_key),
+              "gemini": ("GEMINI_API_KEY", gm_key),
+              "openai-api": ("OPENAI_API_KEY", oa_key),
+              "cf-workers-ai": ("CLOUDFLARE_API_TOKEN", cf_token),
+          }
+          req_name, req_val = key_checks[provider]
+          if not req_val:
+              sys.exit(f"Missing repository secret {req_name} for provider '{provider}'.")
+          if provider == "cf-workers-ai" and not cf_account:
+              sys.exit("Missing repository variable CLOUDFLARE_ACCOUNT_ID for provider 'cf-workers-ai'.")
+
+          named_providers = {}
+          if provider == "cf-workers-ai":
+              named_providers["cf-workers-ai"] = {
+                  "api": f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/v1",
+                  "key_env": "CLOUDFLARE_API_TOKEN",
+              }
+              primary_cfg = {
+                  "provider": "custom:cf-workers-ai",
+                  "default": model,
+              }
+          else:
+              primary_cfg = {
+                  "provider": provider,
+                  "default": model,
+              }
+
+          # Free-only fallback chain: never includes paid providers/models
+          candidates = []
+          if or_key:
+              candidates.append(("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", None, None))
+              candidates.append(("openrouter", "openrouter/free", None, None))
+          if nv_key:
+              candidates.append(("nvidia", "nvidia/nemotron-3-ultra-550b-a55b", None, None))
+          if gm_key:
+              candidates.append(("gemini", "gemini-3.6-flash", None, None))
+          if use_cf_fallback and cf_token and cf_account:
+              candidates.append((
+                  "custom",
+                  "@cf/qwen/qwen3-30b-a3b-fp8",
+                  f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/v1",
+                  "CLOUDFLARE_API_TOKEN",
+              ))
+
+          primary_base = named_providers["cf-workers-ai"]["api"] if provider == "cf-workers-ai" else None
+          primary_tuple = (
+              "custom" if provider == "cf-workers-ai" else primary_cfg["provider"],
+              primary_cfg["default"],
+              primary_base,
+          )
+          fallbacks = []
+          seen = {primary_tuple}
+          for p, m, b, k in candidates:
+              t = (p, m, b)
+              if t in seen:
+                  continue
+              seen.add(t)
+              entry = {"provider": p, "model": m}
+              if b:
+                  entry["base_url"] = b
+              if k:
+                  entry["key_env"] = k
+              fallbacks.append(entry)
+
+          def yq(val: str) -> str:
+              return json.dumps(val)
+
+          lines = [
+              "# Generated by .github/workflows/hermes-agent.yml (zero-cost by default)",
+          ]
+          if named_providers:
+              lines.append("providers:")
+              for pname, pcfg in named_providers.items():
+                  lines.append(f"  {pname}:")
+                  lines.append(f"    api: {yq(pcfg['api'])}")
+                  if "key_env" in pcfg:
+                      lines.append(f"    key_env: {yq(pcfg['key_env'])}")
+          lines += [
+              "model:",
+              f"  provider: {yq(primary_cfg['provider'])}",
+              f"  default: {yq(primary_cfg['default'])}",
+          ]
+
+          if fallbacks:
+              lines.append("fallback_providers:")
+              for entry in fallbacks:
+                  lines.append(f"  - provider: {yq(entry['provider'])}")
+                  lines.append(f"    model: {yq(entry['model'])}")
+                  if "base_url" in entry:
+                      lines.append(f"    base_url: {yq(entry['base_url'])}")
+                  if "key_env" in entry:
+                      lines.append(f"    key_env: {yq(entry['key_env'])}")
+          else:
+              lines.append("fallback_providers: []")
+
+          # Keep all auxiliary tasks on 'auto': with an explicit main provider set,
+          # Hermes routes main -> fallback_providers -> skip(warn) and never bills unrelated providers.
+          lines += [
+              "auxiliary:",
+              '  vision: { provider: "auto" }',
+              '  compression: { provider: "auto" }',
+              '  mcp: { provider: "auto" }',
+              '  approval: { provider: "auto" }',
+              '  title_generation: { provider: "auto" }',
+              '  review: { provider: "auto" }',
+              '  triage_specifier: { provider: "auto" }',
+              "",
+          ]
+
+          cfg_path = Path.home() / ".hermes" / "config.yaml"
+          cfg_path.write_text("\n".join(lines), encoding="utf-8")
+          print(f"Configured Hermes primary={primary_cfg['provider']}/{primary_cfg['default']} fallbacks={len(fallbacks)} allow_paid={allow_paid}")
+          PY
+
       - name: Run Hermes
         id: agent
         env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           HERMES_TASK: ${{ inputs.task }}
-          HERMES_MODEL: ${{ inputs.model }}
         run: |
           set -euo pipefail
-          test -n "$OPENAI_API_KEY" || { echo "Missing repository secret OPENAI_API_KEY"; exit 1; }
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing repository secret CLOUDFLARE_API_TOKEN"; exit 1; }
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing repository variable CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          export HERMES_HOME="$HOME/.hermes"
+          CF_MODE_NOTE="Cloudflare credentials are configured."
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            CF_MODE_NOTE="CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set: operate in CODE-ONLY mode (edit repo files and run local checks only; do not run wrangler deploy or D1 commands)."
+            echo "WARN: $CF_MODE_NOTE"
+          fi
+          hermes fallback check || echo "WARN: hermes fallback check reported non-ready entry (continuing with configured chain)."
           {
             cat <<'PROMPT'
           You are managing the Mix Hurt Wolka website in this repository and its Cloudflare Worker/D1 production resources.
@@ -68,12 +268,11 @@ jobs:
           Only read, change, or delete production D1 data, and only deploy to production, when the user's task explicitly asks for that action.
           Never include API keys, tokens, customer personal data, or full order records in logs, pull requests, or your final response.
           Limit Cloudflare operations to the Worker and D1 database configured in wrangler.jsonc. Do not access unrelated Cloudflare resources.
-
-          User task:
           PROMPT
-            printf '%s\n' "$HERMES_TASK"
+            printf '%s\n\nUser task:\n%s\n' "$CF_MODE_NOTE" "$HERMES_TASK"
           } > "$RUNNER_TEMP/hermes-task.txt"
-          hermes --provider openai-api --model "$HERMES_MODEL" --toolsets terminal,file -z "$(cat "$RUNNER_TEMP/hermes-task.txt")"
+          hermes --toolsets terminal,file -z "$(cat "$RUNNER_TEMP/hermes-task.txt")"
+
 
       - name: Validate repository changes
         id: validation

@@ -92,7 +92,8 @@ log "Node: $(node -v) | npm: $(npm -v)"
 ###############################################################################
 log "[3/10] Tạo system user mixhurt..."
 id -u mixhurt >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin mixhurt
-install -d -o mixhurt -g mixhurt -m 0755 "${APP_DIR}" "${STATE_DIR}" "${ENV_DIR}"
+install -d -o mixhurt -g mixhurt -m 2775 "${APP_DIR}"
+install -d -o mixhurt -g mixhurt -m 0755 "${STATE_DIR}" "${ENV_DIR}"
 
 ###############################################################################
 # 4. Tường lửa UFW (mở SSH thực tế TRƯỚC khi chặn incoming)
@@ -189,7 +190,7 @@ log "Cloudflare Tunnel 'VPS mixhurt-pl' (ID ${TUNNEL_ID}) đã cài."
 ###############################################################################
 log "[10/10] Cài systemd units..."
 
-WRANGLER_BIN_ABS="$(cd "${APP_DIR}" && npm bin)/wrangler"
+WRANGLER_BIN_ABS="${APP_DIR}/node_modules/.bin/wrangler"
 
 # Sinh file systemd từ template commit trong repo
 sed -e "s#{{APP_DIR}}#${APP_DIR}#g" \
