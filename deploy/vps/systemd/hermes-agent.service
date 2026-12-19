@@ -10,7 +10,7 @@ Group=hermes
 WorkingDirectory={{HERMES_HOME}}
 EnvironmentFile=/etc/hermes/hermes.env
 Environment=HOME={{HERMES_HOME}}
-Environment=HERMES_HOME={{HERMES_HOME}}
+Environment=HERMES_HOME={{HERMES_HOME}}/.hermes
 ExecStart={{HERMES_BIN}} gateway
 Restart=always
 RestartSec=5
