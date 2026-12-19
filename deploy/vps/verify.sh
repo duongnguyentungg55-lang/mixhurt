@@ -94,24 +94,37 @@ fi
 # 6. Biến bắt buộc trong /etc/mixhurt/mixhurt.env đã điền thực (không trống)
 ###############################################################################
 MIXHURT_ENV="/etc/mixhurt/mixhurt.env"
-MIXHURT_VARS=(ADMIN_PASSWORD BOT_API_TOKEN GEMINI_API_KEY FB_PAGE_TOKEN VIBER_BOT_TOKEN BRIDGE_TOKEN)
+# 4 biến bắt buộc (khớp secrets.required trong wrangler.jsonc, commit e418c62)
+MIXHURT_REQUIRED=(ADMIN_PASSWORD BOT_API_TOKEN GEMINI_API_KEY BRIDGE_TOKEN)
+# 2 biến tùy chọn: chỉ cảnh báo nếu trống, không làm verify.sh.exit lỗi
+MIXHURT_OPTIONAL=(FB_PAGE_TOKEN VIBER_BOT_TOKEN)
 MIXHURT_OK=1
 MIXHURT_DETAIL=""
+MIXHURT_WARN=""
 if [[ -f "${MIXHURT_ENV}" ]]; then
-  for v in "${MIXHURT_VARS[@]}"; do
+  for v in "${MIXHURT_REQUIRED[@]}"; do
     val=$(grep -E "^${v}=" "${MIXHURT_ENV}" 2>/dev/null | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
     if [[ -z "${val}" ]]; then
       MIXHURT_OK=0
       MIXHURT_DETAIL+="${v}=trống; "
     fi
   done
+  for v in "${MIXHURT_OPTIONAL[@]}"; do
+    val=$(grep -E "^${v}=" "${MIXHURT_ENV}" 2>/dev/null | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    if [[ -z "${val}" ]]; then
+      MIXHURT_WARN+="${v}=trống; "
+    fi
+  done
   if [[ "${MIXHURT_OK}" -eq 1 ]]; then
-    check "/etc/mixhurt/mixhurt.env đã điền" "PASS" "tất cả ${#MIXHURT_VARS[@]} biến có giá trị"
+    check "/etc/mixhurt/mixhurt.env (bắt buộc)" "PASS" "tất cả ${#MIXHURT_REQUIRED[@]} biến bắt buộc có giá trị"
   else
-    check "/etc/mixhurt/mixhurt.env đã điền" "FAIL" "chưa điền: ${MIXHURT_DETAIL}"
+    check "/etc/mixhurt/mixhurt.env (bắt buộc)" "FAIL" "chưa điền: ${MIXHURT_DETAIL}"
+  fi
+  if [[ -n "${MIXHURT_WARN}" ]]; then
+    printf 'WARN | %-40s | %s\n' "/etc/mixhurt/mixhurt.env (tùy chọn)" "chưa điền: ${MIXHURT_WARN}"
   fi
 else
-  check "/etc/mixhurt/mixhurt.env đã điền" "FAIL" "file không tồn tại"
+  check "/etc/mixhurt/mixhurt.env (bắt buộc)" "FAIL" "file không tồn tại"
 fi
 
 ###############################################################################

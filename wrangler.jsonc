@@ -54,17 +54,18 @@
 }
 ],
   "ai": {
-      "binding": "AI"
-    },
-    "images": {
-      "binding": "IMAGES"
-    },
+    "binding": "AI"
+  },
+  "images": {
+    "binding": "IMAGES"
+  },
+  "triggers": {
     "crons": [
-      "0 5 * * *",
-      "30 6 * * *",
-      "30 18 * * *",
-      "*/15 * * * *"
-    ],
+      "0 4,5 * * *",
+      "30 5,6 * * *",
+      "30 17,18 * * *"
+    ]
+  },
   "vars": {
     "ADMIN_USERNAME": "admin",
     "ENVIRONMENT": "production"

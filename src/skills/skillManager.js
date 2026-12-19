@@ -525,6 +525,20 @@ async function cacheHotHitProducts(db, products) {
 }
 
 registerSkill('competitor-news-monitor', async (payload, env, ctx) => {
+  // Khoá tác vụ nặng (Workers AI + đọc/ghi D1 hot_hit_cache) chỉ chạy đúng 1 lần/ngày
+  // tại 06:00 Europe/Warsaw. Các tick cron khác (04:00, 05:00, 05:30, 17:30, 18:30 UTC)
+  // sẽ bỏ qua skill này để tránh tốn quota AI/D1 free tier.
+  const warsawNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Warsaw" }));
+  if (warsawNow.getHours() !== 6 || warsawNow.getMinutes() !== 0) {
+    return {
+      skill: 'competitor-news-monitor',
+      action: 'scan',
+      mode: 'skipped',
+      reason: 'not-0600-warsaw',
+      processedAt: new Date().toISOString(),
+    };
+  }
+
   const { forceRefresh = false, targetCount = 1220, sources = null } = payload || {};
   const db = env.DB;
   const now = new Date().toISOString();
