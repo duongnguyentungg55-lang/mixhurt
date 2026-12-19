@@ -122,9 +122,9 @@ function pullAllProducts() {
     allRows = allRows.concat(items);
     hasMore = json.hasMore === true;
     offset += json.limit || CONFIG.PAGE_LIMIT;
-    // Checkpoint de trung timeout 6 phut
-    if (allRows.length % 1000 === 0) {
-      SpreadsheetApp.getUi().modelessHtmlOutput(HtmlService.createHtmlOutput('Dang pull... ' + allRows.length + ' san pham')).setWidth(1).setHeight(1);
+    // Checkpoint tránh timeout 6 phút (dùng toast hợp lệ thay vì modelessHtmlOutput không tồn tại)
+    if (allRows.length > 0 && allRows.length % 1000 === 0) {
+      ss.toast('Đang tải... ' + allRows.length + ' sản phẩm', 'Mix Hurt Sync', 5);
     }
   }
 

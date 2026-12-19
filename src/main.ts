@@ -219,7 +219,7 @@ const state: {
   products: [],
   settings: {
     storeName: "Mix Hurt Wolka",
-    whatsapp: "48500123456",
+    whatsapp: "48880659992",
     messengerId: "61597170003642",
     customLogoUrl: "",
     announcementText:
@@ -475,7 +475,7 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   } catch (err) {
     clearTimeout(timeoutId);
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new Error("Yêu cầu bị chờ quá lâu (vượt quá 8 giây). Vui lòng thử lại.");
+      throw new Error("Przekroczono czas oczekiwania na odpowiedź serwera (8 s). Spróbuj ponownie.");
     }
     throw err;
   }
@@ -498,7 +498,7 @@ function renderBrandLogos() {
 }
 
 function updateContactLinks() {
-  const wa = (state.settings.whatsapp || "48500123456").replace(/\D/g, "");
+  const wa = (state.settings.whatsapp || "48880659992").replace(/\D/g, "");
   const msg = (state.settings.messengerId || "61597170003642").trim();
   const fWa = document.getElementById("footerWaLink") as HTMLAnchorElement | null;
   const floatWa = document.getElementById("floatingWaLink") as HTMLAnchorElement | null;
@@ -967,7 +967,8 @@ function renderCatalog() {
   }
   if (state.currentPage < 1) state.currentPage = 1;
   const start = (state.currentPage - 1) * PAGE_STEP;
-  const list = fullList.slice(start, start + PAGE_STEP);
+  const pageSpan = Math.max(PAGE_STEP, state.visibleCount || PAGE_STEP);
+  const list = fullList.slice(start, start + pageSpan);
   const grid = document.getElementById("productGrid");
   const tableWrap = document.getElementById("productTableWrap");
   const tableBody = document.getElementById("productTableBody");
@@ -989,7 +990,7 @@ function renderCatalog() {
     : `Wyświetlono ${list.length} z ${fullList.length} produktów${groupNote} • Ceny netto (bez VAT) i brutto (+23% VAT)`;
 
   if (loadMoreWrap) {
-    const remaining = fullList.length - list.length;
+    const remaining = Math.max(0, fullList.length - (start + list.length));
     loadMoreWrap.classList.toggle("hidden", remaining <= 0);
     if (loadMoreMeta && remaining > 0) {
       loadMoreMeta.textContent = `Pokazano ${list.length} z ${fullList.length} (pozostało ${remaining})`;
@@ -1014,7 +1015,7 @@ function renderCatalog() {
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
         const loadingAttrs =
-          idx < 8 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+          idx < 4 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         const isExactAiMatch = Boolean(
           state.imageSearch.active && state.imageSearch.scoreById[p.id]?.isExact,
         );
@@ -1079,17 +1080,17 @@ function renderCatalog() {
               <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-4">
                 <div class="flex items-baseline justify-between gap-2">
                   ${
-                    state.isAdmin
+                    Number.isFinite(p.packPrice) && p.packPrice > 0
                       ? `<span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(p.packPrice)}</span>
                       <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>`
-                      : `<span class="font-display font-extrabold text-lg text-amberbrand-600" translate="no">Zapytaj o cenę hurtową</span>`
+                      : `<span class="font-display font-extrabold text-sm text-amberbrand-600">Cena na zapytanie</span>`
                   }
                 </div>
                 <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
                   ${
-                    state.isAdmin
+                    Number.isFinite(p.packPrice) && p.packPrice > 0
                       ? `<span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(p.packPrice)}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>`
-                      : `<span class="text-[10px] text-slate-400 italic" translate="no">Giá sỉ — liên hệ WhatsApp</span>`
+                      : `<span class="text-[10px] text-slate-400 italic">Wycena hurtowa — kontakt WhatsApp</span>`
                   }
                   <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(
                     p,
@@ -1167,12 +1168,16 @@ function renderCatalog() {
             </td>
             <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
             <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} szt./pak.</td>
-            <td class="py-3.5 px-3 text-right font-display font-extrabold">${state.isAdmin ? formatPLN(
-              p.packPrice,
-            ) : '<span class="text-amberbrand-600" translate="no">Zapytaj</span>'}</td>
-            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${state.isAdmin ? formatGrossPLN(
-              p.packPrice,
-            ) : '<span class="text-[10px] text-slate-400 italic" translate="no">liên hệ WhatsApp</span>'}</td>
+            <td class="py-3.5 px-3 text-right font-display font-extrabold">${
+              Number.isFinite(p.packPrice) && p.packPrice > 0
+                ? formatPLN(p.packPrice)
+                : '<span class="text-amberbrand-600 text-xs">Na zapytanie</span>'
+            }</td>
+            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${
+              Number.isFinite(p.packPrice) && p.packPrice > 0
+                ? formatGrossPLN(p.packPrice)
+                : '<span class="text-[10px] text-slate-400 italic">kontakt WhatsApp</span>'
+            }</td>
             <td class="py-3.5 px-5">
               <div class="flex items-center justify-end gap-2">
                 <div class="flex items-center border border-line rounded-xl bg-white">
@@ -1220,7 +1225,8 @@ function renderBestseller() {
   if (!grid || !empty || !section) return;
 
   const best = state.products
-    .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p));
+    .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p))
+    .slice(0, 12);
 
   if (best.length === 0) {
     section.classList.add("hidden");
@@ -1234,7 +1240,8 @@ function renderBestseller() {
       .map((p, idx) => {
         const imgSrc = safeImageSrc(p.imageUrl);
         const loadingAttrs =
-          idx < 24 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+          idx < 4 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+        const hasPrice = Number.isFinite(p.packPrice) && p.packPrice > 0;
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="product-card flex flex-col group cursor-pointer">
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
@@ -1251,11 +1258,19 @@ function renderBestseller() {
             <p class="text-xs text-slate-500 mb-2 line-clamp-1">${escapeHtml(p.variant || `Pakiet ${p.packSize} szt.`)}</p>
             <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-3">
               <div class="flex items-baseline justify-between gap-2">
-                <span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(p.packPrice)}</span>
-                <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>
+                ${
+                  hasPrice
+                    ? `<span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(p.packPrice)}</span>
+                       <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>`
+                    : `<span class="font-display font-extrabold text-sm text-amberbrand-600">Cena na zapytanie</span>`
+                }
               </div>
               <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
-                <span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(p.packPrice)}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>
+                ${
+                  hasPrice
+                    ? `<span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(p.packPrice)}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>`
+                    : `<span class="text-[10px] text-slate-400 italic">kontakt WhatsApp</span>`
+                }
                 <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(p)} szt./pak.</span>
               </div>
             </div>
@@ -1360,7 +1375,7 @@ function renderBestsellerFbTab() {
           return true;
         });
         if (fbpostFilter.status === "Chưa đăng FB") {
-          return products.filter((p: any) => p.status !== "Đã đăng");
+          products = products.filter((p: any) => p.status !== "Đã đăng");
         }
       }
       if (counterRes.ok) {
@@ -1493,7 +1508,7 @@ function attachFbpostEventListeners() {
         });
         if (prevRes.ok) {
           const data = await prevRes.json();
-          openFbPreview({ sku, name_pl: name, category_group: category, source, image_url: image }, data.caption || "", data.first_comment || "");
+          openFbPreview({ sku, name_pl: name, category_group: category, source, image_url: image }, data.caption || "", data.firstComment || data.first_comment || "");
         } else {
           openFbPreview({ sku, name_pl: name, category_group: category, source, image_url: image });
         }
@@ -1730,7 +1745,7 @@ Zapytaj o hurtową cenę i dostępność "${fbpostCurrentPreview.name_pl}" w nas
       if (res.ok) {
         const data = await res.json();
         if (captionEl) captionEl.value = data.caption || fallbackCaption;
-        if (firstCommentEl) firstCommentEl.value = data.first_comment || fallbackFirstComment;
+        if (firstCommentEl) firstCommentEl.value = data.firstComment || data.first_comment || fallbackFirstComment;
       }
     } catch {
       // silent — fallback caption đã được gán
@@ -1882,7 +1897,7 @@ function openQuickView(id: string) {
 
           <div class="bg-surface rounded-2xl p-3.5 border border-line space-y-2">
             ${
-              state.isAdmin
+              hasValidPrice(p)
                 ? `<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Progi rabatowe w koszyku (ceny netto)</p>
             <div class="grid grid-cols-3 gap-2 text-center text-xs">
               <div class="bg-white p-2 rounded-xl border border-line">
@@ -1898,9 +1913,9 @@ function openQuickView(id: string) {
                 <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice * 0.9)}</strong>
               </div>
             </div>
-            <p class="text-[11px] text-slate-500 text-center">Cena z VAT 23%: <strong class="text-amberbrand-600">${formatGrossPLN(
-              unitPrice,
-            )}</strong></p>`
+            <p class="text-[11px] text-slate-500 text-center">Pakiet z VAT 23%: <strong class="text-amberbrand-600">${formatGrossPLN(
+              p.packPrice,
+            )}</strong> (${formatGrossPLN(unitPrice)} / szt.)</p>`
                 : `<p class="text-[11px] text-center text-amberbrand-600 font-semibold" translate="no">Zapytaj o cenę hurtową — WhatsApp +48 880 659 992</p>`
             }
           </div>
@@ -2102,16 +2117,25 @@ function bindHdLightboxInteractions() {
   });
 }
 
+function hasValidPrice(p: Product): boolean {
+  return Number.isFinite(p.packPrice) && p.packPrice > 0;
+}
+
 function calcCart() {
   let totalCartons = 0;
   let totalPieces = 0;
   let baseSum = 0;
+  let hasUnpriced = false;
   for (const item of state.cart) {
     const p = state.products.find((x) => x.id === item.productId);
     if (!p) continue;
     totalCartons += item.cartons;
     totalPieces += item.cartons * getEffectivePackSize(p);
-    baseSum += p.packPrice * item.cartons;
+    if (hasValidPrice(p)) {
+      baseSum += p.packPrice * item.cartons;
+    } else {
+      hasUnpriced = true;
+    }
   }
   const volRate = totalCartons >= 10 ? 0.1 : totalCartons >= 3 ? 0.05 : 0;
   const volDiscount = baseSum * volRate;
@@ -2129,15 +2153,23 @@ function calcCart() {
     promoRate,
     promoDiscount,
     finalTotal,
+    hasUnpriced,
   };
+}
+
+function formatCartTotalLabel(total: number, hasUnpriced: boolean): string {
+  if (hasUnpriced && total <= 0) return "Wycena ind.";
+  if (hasUnpriced) return `${formatPLN(total)} + wycena`;
+  return formatPLN(total);
 }
 
 function updateCartBadges() {
   const c = calcCart();
   const badge = document.getElementById("headerCartBadge");
   const total = document.getElementById("headerCartTotal");
+  const totalLabel = formatCartTotalLabel(c.finalTotal, c.hasUnpriced);
   if (badge) badge.textContent = String(c.totalCartons);
-  if (total) total.textContent = formatPLN(c.finalTotal);
+  if (total) total.textContent = totalLabel;
 
   const floatBar = document.getElementById("mobileFloatingCart");
   if (floatBar) {
@@ -2148,7 +2180,7 @@ function updateCartBadges() {
       const tot = document.getElementById("mobileFloatTotal");
       if (cnt) cnt.textContent = String(c.totalCartons);
       if (pcs) pcs.textContent = `${c.totalPieces} szt. w koszyku`;
-      if (tot) tot.textContent = formatPLN(c.finalTotal);
+      if (tot) tot.textContent = totalLabel;
     } else {
       floatBar.classList.add("hidden");
     }
@@ -2197,7 +2229,8 @@ function renderCartDrawer() {
     .map((item, idx) => {
       const p = state.products.find((x) => x.id === item.productId);
       if (!p) return "";
-      const lineSum = p.packPrice * item.cartons;
+      const priced = hasValidPrice(p);
+      const linePriceLabel = priced ? formatPLN(p.packPrice * item.cartons) : "Cena na zapytanie";
       const imgSrc = safeImageSrc(p.imageUrl);
       return `
         <div class="flex gap-3.5 p-3 rounded-2xl border border-line bg-white">
@@ -2220,7 +2253,7 @@ function renderCartDrawer() {
                 <span class="px-2 text-xs font-bold">${item.cartons}</span>
                 <button type="button" data-cart-idx="${idx}" data-delta="1" class="w-6 h-6 text-xs font-bold cursor-pointer">+</button>
               </div>
-              <span class="font-display font-extrabold text-xs text-navy-900">${formatPLN(lineSum)}</span>
+              <span class="font-display font-extrabold text-xs ${priced ? "text-navy-900" : "text-amberbrand-600"}">${linePriceLabel}</span>
             </div>
           </div>
         </div>
@@ -2247,7 +2280,7 @@ function renderCartDrawer() {
   const sumFinal = document.getElementById("sumFinal");
   const sumFinalGross = document.getElementById("sumFinalGross");
 
-  if (sumBase) sumBase.textContent = formatPLN(c.baseSum);
+  if (sumBase) sumBase.textContent = formatCartTotalLabel(c.baseSum, c.hasUnpriced);
   rowVol?.classList.toggle("hidden", c.volDiscount <= 0);
   if (labelVol) labelVol.textContent = `Rabat ilościowy (-${Math.round(c.volRate * 100)}%)`;
   if (sumVol) sumVol.textContent = "-" + formatPLN(c.volDiscount);
@@ -2255,8 +2288,15 @@ function renderCartDrawer() {
   rowPromo?.classList.toggle("hidden", c.promoDiscount <= 0);
   if (labelPromo) labelPromo.textContent = `Kod rabatowy (${state.promoCode || ""})`;
   if (sumPromo) sumPromo.textContent = "-" + formatPLN(c.promoDiscount);
-  if (sumFinal) sumFinal.textContent = formatPLN(c.finalTotal);
-  if (sumFinalGross) sumFinalGross.textContent = formatGrossPLN(c.finalTotal);
+  if (sumFinal) sumFinal.textContent = formatCartTotalLabel(c.finalTotal, c.hasUnpriced);
+  if (sumFinalGross) {
+    sumFinalGross.textContent =
+      c.hasUnpriced && c.finalTotal <= 0
+        ? "Po potwierdzeniu"
+        : c.hasUnpriced
+          ? `${formatGrossPLN(c.finalTotal)} + wycena`
+          : formatGrossPLN(c.finalTotal);
+  }
 }
 
 function buildOrderMessage(orderCode?: string): string {
@@ -2278,11 +2318,15 @@ function buildOrderMessage(orderCode?: string): string {
     const p = state.products.find((x) => x.id === item.productId);
     if (!p) return;
     const pcs = item.cartons * getEffectivePackSize(p);
-    const lineSum = p.packPrice * item.cartons;
     lines.push(`${i + 1}. ${getDisplayProductName(p)}`);
-    lines.push(
-      `   Ilość: ${item.cartons} kart./pak. (${pcs} szt.) × ${formatPLN(p.packPrice)} = ${formatPLN(lineSum)}`,
-    );
+    if (hasValidPrice(p)) {
+      const lineSum = p.packPrice * item.cartons;
+      lines.push(
+        `   Ilość: ${item.cartons} kart./pak. (${pcs} szt.) × ${formatPLN(p.packPrice)} = ${formatPLN(lineSum)}`,
+      );
+    } else {
+      lines.push(`   Ilość: ${item.cartons} kart./pak. (${pcs} szt.) — wycena indywidualna`);
+    }
   });
   lines.push("------------------------------------");
   if (c.volDiscount > 0) {
@@ -2291,8 +2335,15 @@ function buildOrderMessage(orderCode?: string): string {
   if (c.promoDiscount > 0) {
     lines.push(`Kod rabatowy (${state.promoCode}): -${formatPLN(c.promoDiscount)}`);
   }
-  lines.push(`💰 RAZEM NETTO (BEZ VAT): ${formatPLN(c.finalTotal)}`);
-  lines.push(`🧾 RAZEM BRUTTO (Z VAT 23%): ${formatGrossPLN(c.finalTotal)}`);
+  if (c.hasUnpriced && c.finalTotal <= 0) {
+    lines.push(`💰 RAZEM NETTO (BEZ VAT): wycena indywidualna (kontakt WhatsApp)`);
+  } else if (c.hasUnpriced) {
+    lines.push(`💰 RAZEM NETTO (BEZ VAT): ${formatPLN(c.finalTotal)} + wycena indywidualna`);
+    lines.push(`🧾 RAZEM BRUTTO (Z VAT 23%): ${formatGrossPLN(c.finalTotal)} + wycena indywidualna`);
+  } else {
+    lines.push(`💰 RAZEM NETTO (BEZ VAT): ${formatPLN(c.finalTotal)}`);
+    lines.push(`🧾 RAZEM BRUTTO (Z VAT 23%): ${formatGrossPLN(c.finalTotal)}`);
+  }
   lines.push(`🚚 Dostawa: ${delivery}`);
   if (custName) lines.push(`👤 Klient / Sklep: ${custName}`);
   if (custPhone) lines.push(`📞 Telefon: ${custPhone}`);
@@ -2341,7 +2392,7 @@ async function submitOrderToServer(channel: "whatsapp" | "messenger" | "direct")
 async function sendOrderWhatsApp() {
   if (state.cart.length === 0) return;
   const code = await submitOrderToServer("whatsapp");
-  const wa = (state.settings.whatsapp || "48500123456").replace(/\D/g, "");
+  const wa = (state.settings.whatsapp || "48880659992").replace(/\D/g, "");
   const text = encodeURIComponent(buildOrderMessage(code));
   window.open(`https://wa.me/${wa}?text=${text}`, "_blank", "noopener");
   showToast(
@@ -3167,9 +3218,10 @@ async function bulkPublishProducts(ids: string[], isPublished: boolean) {
 function promptQuickPriceEdit(id: string) {
   const prod = state.products.find((x) => x.id === id);
   if (!prod) return;
+  const currentPrice = Number.isFinite(prod.packPrice) && prod.packPrice > 0 ? prod.packPrice : 0;
   const input = window.prompt(
     `Nowa cena NETTO (bez VAT, zł) dla:\n${prod.name} [${prod.sku}]`,
-    prod.packPrice.toFixed(2),
+    currentPrice.toFixed(2),
   );
   if (input === null) return;
   const parsed = Number(input.replace(",", ".").trim());
@@ -4827,6 +4879,10 @@ function bindEvents() {
         : top
             .map((p) => {
               const imgSrc = safeImageSrc(p.imageUrl);
+              const hasPrice = Number.isFinite(p.packPrice) && p.packPrice > 0;
+              const priceHtml = hasPrice
+                ? `<strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span>`
+                : `<strong class="text-amberbrand-600">Cena na zapytanie</strong>`;
               return `
                 <button type="button" data-search-pick="${escapeHtml(p.id)}" class="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-surface transition text-left border-b border-line/60 last:border-b-0 cursor-pointer">
                   <div class="w-12 h-10 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
@@ -4836,7 +4892,7 @@ function bindEvents() {
                     <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>
                     <p class="text-[11px] text-slate-500 truncate">${
                       state.isAdmin ? `<span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span> • ` : ""
-                    }${escapeHtml(p.category)} • 📦 ${getEffectivePackSize(p)} szt./pak. • <strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span></p>
+                    }${escapeHtml(p.category)} • 📦 ${getEffectivePackSize(p)} szt./pak. • ${priceHtml}</p>
                   </div>
                 </button>
               `;
@@ -5188,11 +5244,12 @@ async function init() {
   renderBrandLogos();
   bindEvents();
 
-  const [bootstrapRes, pimgManifest, extraProducts] = await Promise.all([
+  const [bootstrapRes, pimgManifest] = await Promise.all([
     apiJson<{
       products: Product[];
       settings: StoreSettings;
       authenticated: boolean;
+      degraded?: boolean;
     }>("/api/bootstrap").catch((err) => {
       console.error("Bootstrap error:", err);
       return null;
@@ -5200,17 +5257,22 @@ async function init() {
     fetch("/pimg/manifest.json?v=hd4")
       .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
       .catch((): Record<string, string> => ({})),
-    fetch("/pimg/extra-products.json?v=hd7")
-      .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
-      .catch((): Product[] => []),
   ]);
 
   pimgManifestMap = pimgManifest || {};
   const dbProducts = (bootstrapRes?.products || []).map(applyStaticImageManifest);
+  const useFallback = !bootstrapRes || Boolean(bootstrapRes.degraded) || dbProducts.length === 0;
 
-  const seenIds = new Set(dbProducts.map((p) => p.id));
-  const mergedExtras = (extraProducts || []).filter((p) => p && p.id && !seenIds.has(p.id));
-  state.products = [...mergedExtras, ...dbProducts];
+  if (useFallback) {
+    const extraProducts = await fetch("/pimg/extra-products.json?v=hd7")
+      .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
+      .catch((): Product[] => []);
+    const seenIds = new Set(dbProducts.map((p) => p.id));
+    const mergedExtras = (extraProducts || []).filter((p) => p && p.id && !seenIds.has(p.id));
+    state.products = [...dbProducts, ...mergedExtras];
+  } else {
+    state.products = dbProducts;
+  }
 
   if (bootstrapRes) {
     state.settings = { ...state.settings, ...(bootstrapRes.settings || {}) };

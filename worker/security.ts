@@ -185,5 +185,14 @@ export function isAllowedAdminOrigin(request: Request): boolean {
     }
   }
 
-  return true;
+  if (fetchSite === "same-origin") {
+    return true;
+  }
+
+  const xRequestedWith = (request.headers.get("X-Requested-With") || "").trim().toLowerCase();
+  if (xRequestedWith === "xmlhttprequest") {
+    return true;
+  }
+
+  return false;
 }

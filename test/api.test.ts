@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 async function loginAsAdmin(password = "test-admin-password-123"): Promise<string> {
   const res = await SELF.fetch("https://example.com/api/admin/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://example.com",
+    },
     body: JSON.stringify({ username: "admin", password }),
   });
   expect(res.status).toBe(200);
@@ -24,12 +27,13 @@ describe("Mix Hurt Wolka Worker API", () => {
     const bootRes = await SELF.fetch("https://example.com/api/bootstrap");
     expect(bootRes.status).toBe(200);
     const boot = (await bootRes.json()) as {
-      products: Array<{ id: string; sku: string }>;
+      products: Array<{ id: string; sku: string; packPrice?: number }>;
       settings: { whatsapp: string };
       authenticated: boolean;
     };
     expect(boot.products.length).toBe(17);
-    expect(boot.settings.whatsapp).toBe("48500123456");
+    expect(boot.products[0].packPrice).toBeGreaterThan(0);
+    expect(boot.settings.whatsapp).toBe("48880659992");
     expect(boot.authenticated).toBe(false);
   });
 
@@ -79,6 +83,7 @@ describe("Mix Hurt Wolka Worker API", () => {
       headers: {
         "Content-Type": "application/json",
         Cookie: cookie,
+        Origin: "https://example.com",
       },
       body: JSON.stringify({
         name: "Kurtka testowa",
@@ -103,6 +108,7 @@ describe("Mix Hurt Wolka Worker API", () => {
       headers: {
         "Content-Type": "application/json",
         Cookie: cookie,
+        Origin: "https://example.com",
       },
       body: JSON.stringify({
         dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -120,6 +126,7 @@ describe("Mix Hurt Wolka Worker API", () => {
       headers: {
         "Content-Type": "application/json",
         Cookie: cookie,
+        Origin: "https://example.com",
       },
       body: JSON.stringify({
         whatsapp: "48600999888",
@@ -139,7 +146,7 @@ describe("Mix Hurt Wolka Worker API", () => {
     // Mark p1 as Wyprzedany and verify order rejection
     const soldOutRes = await SELF.fetch("https://example.com/api/admin/products/p1", {
       method: "PUT",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
       body: JSON.stringify({
         name: "Bluza test",
         sku: "MHW-ODZ-101",
@@ -163,7 +170,7 @@ describe("Mix Hurt Wolka Worker API", () => {
     // Reject SVG uploads to prevent stored XSS
     const svgUploadRes = await SELF.fetch("https://example.com/api/admin/media", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
       body: JSON.stringify({
         dataUrl: "data:image/svg+xml;base64,PHN2Zy8+",
       }),
@@ -177,6 +184,7 @@ describe("Mix Hurt Wolka Worker API", () => {
         headers: {
           "Content-Type": "application/json",
           "CF-Connecting-IP": "203.0.113.99",
+          Origin: "https://example.com",
         },
         body: JSON.stringify({ username: "admin", password: "wrong-password" }),
       });
@@ -187,6 +195,7 @@ describe("Mix Hurt Wolka Worker API", () => {
       headers: {
         "Content-Type": "application/json",
         "CF-Connecting-IP": "203.0.113.99",
+        Origin: "https://example.com",
       },
       body: JSON.stringify({ username: "admin", password: "test-admin-password-123" }),
     });

@@ -7,7 +7,7 @@ const SAMPLE_PNG_DATA_URL =
 async function loginAsAdmin(password = "test-admin-password-123"): Promise<string> {
   const res = await SELF.fetch("https://example.com/api/admin/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "https://example.com" },
     body: JSON.stringify({ username: "admin", password }),
   });
   expect(res.status).toBe(200);
@@ -32,7 +32,7 @@ async function signViberPayload(rawBody: string, token: string): Promise<string>
 }
 
 describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
-  it("enforces group-only filtering, auto-markup (+20%), deduplication, and auto-publishing", async () => {
+  it("enforces group-only filtering, zero default markup (giữ nguyên giá nhập), deduplication, and auto-publishing", async () => {
     const unauthCfg = await SELF.fetch("https://example.com/api/admin/viber/config");
     expect(unauthCfg.status).toBe(401);
 
@@ -53,7 +53,7 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
     expect(cfgData.config.groupsOnly).toBe(true);
     expect(cfgData.config.autoPublish).toBe(true);
     expect(cfgData.config.autoLogo).toBe(true);
-    expect(cfgData.config.markupPercent).toBe(20);
+    expect(cfgData.config.markupPercent).toBe(0);
     expect(cfgData.config.bridgeToken).toMatch(/^mhw_vbr_/);
 
     const bridgeToken = cfgData.config.bridgeToken;
@@ -108,7 +108,7 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
     };
     expect(casualBody.results[0].status).toBe("skipped_not_product");
 
-    // Real group product message + photo => auto +20% markup (40 * 10 = 400 -> 480 zł) and auto-published!
+    // Real group product message + photo => keeps supplier price unchanged (0% markup: 40 * 10 = 400 zł) and auto-published!
     const groupRes = await SELF.fetch("https://example.com/api/viber/ingest", {
       method: "POST",
       headers: {
@@ -142,11 +142,11 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
     };
     expect(groupBody.results[0].status).toBe("published");
     expect(groupBody.results[0].supplierPrice).toBe(400);
-    expect(groupBody.results[0].finalPrice).toBe(480);
+    expect(groupBody.results[0].finalPrice).toBe(400);
     expect(groupBody.results[0].watermarkedImageUrl).toMatch(/^\/api\/media\/m_/);
     expect(groupBody.publishedProducts.length).toBe(1);
     expect(groupBody.publishedProducts[0].sku).toBe("MHW-VBR-701");
-    expect(groupBody.publishedProducts[0].packPrice).toBe(480);
+    expect(groupBody.publishedProducts[0].packPrice).toBe(400);
 
     // Deduplication check on repeat externalMsgId
     const dupRes = await SELF.fetch("https://example.com/api/viber/ingest", {
@@ -177,7 +177,7 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
 
     const updateRes = await SELF.fetch("https://example.com/api/admin/viber/config", {
       method: "PUT",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
       body: JSON.stringify({
         viberBotToken: botToken,
         markupPercent: 25,
@@ -243,7 +243,7 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
     // Admin manual import without price => saves as draft => publish manually with price
     const draftRes = await SELF.fetch("https://example.com/api/admin/viber/import", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: cookie },
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
       body: JSON.stringify({
         chatType: "group",
         chatName: "Hurt Wólka",
@@ -259,7 +259,7 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
       `https://example.com/api/admin/viber/items/${draftJson.item.id}/publish`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: cookie },
+        headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
         body: JSON.stringify({
           name: "Sweter zimowy S-XL",
           sku: "MHW-ODZ-888",

@@ -2,6 +2,14 @@ import { fromHex, toHex } from "./security";
 
 export const VALID_CATEGORIES = [
   "Odzież",
+  "Piżamy i Bielizna",
+  "Obuwie",
+  "Torebki i Plecaki",
+  "Biżuteria",
+  "Rękawiczki",
+  "Skarpety",
+  "Akcesoria",
+  "Perfumy, Kosmetyki i Zapachy",
   "AGD",
   "Zabawki",
   "Prezenty",
@@ -39,14 +47,7 @@ const PRODUCT_SCHEMA = {
     sku: { type: "string" },
     category: {
       type: "string",
-      enum: [
-        "Odzież",
-        "AGD",
-        "Zabawki",
-        "Prezenty",
-        "Kolekcja Świąteczna",
-        "Palety i Kartony",
-      ],
+      enum: [...VALID_CATEGORIES],
     },
     price: { type: ["number", "null"] },
     priceType: { type: "string", enum: ["per_pack", "per_piece"] },
@@ -61,6 +62,14 @@ const PRODUCT_SCHEMA = {
 
 const CATEGORY_PREFIX_MAP: Record<StoreCategory, string> = {
   Odzież: "ODZ",
+  "Piżamy i Bielizna": "BIE",
+  Obuwie: "OBU",
+  "Torebki i Plecaki": "TOR",
+  Biżuteria: "BIZ",
+  Rękawiczki: "REK",
+  Skarpety: "SKR",
+  Akcesoria: "AKC",
+  "Perfumy, Kosmetyki i Zapachy": "PRF",
   AGD: "AGD",
   Zabawki: "ZAB",
   Prezenty: "PRZ",
@@ -111,6 +120,27 @@ export function detectCategoryFromText(text: string, fallback: StoreCategory): S
   if (/świąt|choink|mikołaj|noel|giáng sinh|gwiazdk|lampki|renifer|śnież|christmas/i.test(lower)) {
     return "Kolekcja Świąteczna";
   }
+  if (/perfum|woda perfumowana|kosmetyk|krem|szampon|żel pod prysznic|mgiełk|zapach|dyfuzor|nước hoa|mỹ phẩm/i.test(lower)) {
+    return "Perfumy, Kosmetyki i Zapachy";
+  }
+  if (/biżuteri|naszyjnik|bransolet|kolczyk|pierścion|łańcusz|trang sức|vòng tay|dây chuyền|nhẫn/i.test(lower)) {
+    return "Biżuteria";
+  }
+  if (/torebk|plecak|listonoszk|nerk|torb|walizk|túi xách|balo|ví /i.test(lower)) {
+    return "Torebki i Plecaki";
+  }
+  if (/rękawiczk|mitenk|găng tay/i.test(lower)) {
+    return "Rękawiczki";
+  }
+  if (/skarpet|stopk|podkolanówk|tất|vớ/i.test(lower)) {
+    return "Skarpety";
+  }
+  if (/piżam|bielizn|biustonosz|majtk|bokserk|figi|szlafrok|đồ ngủ|đồ lót|pijama/i.test(lower)) {
+    return "Piżamy i Bielizna";
+  }
+  if (/obuw|buty|butów|klapk|kapc|trampk|sneakers|kozaki|botki|sandał|giày|dép/i.test(lower)) {
+    return "Obuwie";
+  }
   if (/zabawk|klocki|lego|lalka|miś|plusz|autko|đồ chơi|gấu bông|puzzle|rc /i.test(lower)) {
     return "Zabawki";
   }
@@ -124,8 +154,11 @@ export function detectCategoryFromText(text: string, fallback: StoreCategory): S
   ) {
     return "AGD";
   }
+  if (/pasek|okular|parasol|czapk|szalik|komin|gumk|spink|phụ kiện|mũ|nón|khăn|kính/i.test(lower)) {
+    return "Akcesoria";
+  }
   if (
-    /odzież|bluza|kurtk|spodn|sweter|dres|sukienk|koszul|t-shirt|leggins|skarp|czapk|bielizn|płaszcz|áo|quần|váy|đầm|khoác|len|nỉ|bộ đồ|giày|dép|size [smlxs0-9]/i.test(
+    /odzież|bluza|kurtk|spodn|sweter|dres|sukienk|koszul|t-shirt|leggins|płaszcz|áo|quần|váy|đầm|khoác|len|nỉ|bộ đồ|size [smlxs0-9]/i.test(
       lower,
     )
   ) {

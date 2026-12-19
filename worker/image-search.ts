@@ -272,15 +272,18 @@ export async function analyzeImageForSearch(opts: {
     if (dataUrlMatch) {
       const mimeType = dataUrlMatch[1] === "image/jpg" ? "image/jpeg" : dataUrlMatch[1];
       const base64Data = dataUrlMatch[2];
-      const geminiModels = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"] as const;
+      const geminiModels = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3-flash-preview"] as const;
 
       for (const geminiModel of geminiModels) {
         try {
           const resp = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`,
             {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": geminiKey,
+              },
               body: JSON.stringify({
                 system_instruction: { parts: [{ text: systemPrompt }] },
                 contents: [

@@ -17,6 +17,7 @@ import {
   verifyViberWebhookSignature,
 } from "./viber-ai";
 import {
+  bytesToBase64,
   type LogoPosition,
   MAX_STORED_MEDIA_BYTES,
   VALID_LOGO_POSITIONS,
@@ -39,7 +40,22 @@ import {
   callSkill,
 } from "../src/skills/skillManager";
 
-type AppEnv = Env & { VIBER_AUTH_TOKEN?: string; GEMINI_API_KEY?: string };
+type AppEnv = Env & {
+  VIBER_AUTH_TOKEN?: string;
+  VIBER_BOT_TOKEN?: string;
+  BRIDGE_TOKEN?: string;
+  GEMINI_API_KEY?: string;
+  BOT_API_TOKEN?: string;
+  BOT_API_SECRET?: string;
+  SHEETS_SYNC_SECRET?: string;
+  FB_PAGE_TOKEN?: string;
+  FB_PAGE_ID?: string;
+  FB_VERIFY_TOKEN?: string;
+  FB_APP_SECRET?: string;
+  EUR_PLN_RATE?: string;
+  USD_PLN_RATE?: string;
+  SHEETS_LOG_WEBHOOK_URL?: string;
+};
 type AppContext = Context<{ Bindings: AppEnv }>;
 
 interface ProductRow {
@@ -415,7 +431,8 @@ function serializeProduct(row: ProductRow) {
   };
 }
 
-// Public catalog serialization: excludes packPrice/pack_size (B2B prices never exposed publicly)
+// Public catalog serialization: exposes public packPrice per B2B storefront setting,
+// while strictly excluding private floor prices, internal notes, and bot fields.
 function serializePublicProduct(row: ProductRow) {
   const effectiveCategory = PERFUME_COSMETICS_REGEX.test(row.name || "")
     ? "Perfumy, Kosmetyki i Zapachy"
@@ -426,6 +443,7 @@ function serializePublicProduct(row: ProductRow) {
     category: effectiveCategory,
     name: row.name,
     packSize: Number(row.pack_size),
+    packPrice: Number(row.pack_price),
     variant: row.variant,
     badge: row.badge,
     stock: row.stock,
@@ -458,7 +476,7 @@ function parsePromoCodes(raw: string | undefined): Record<string, number> {
 function serializePublicSettings(row: SettingsRow | null) {
   return {
     storeName: row?.store_name || "Mix Hurt Wolka",
-    whatsapp: row?.whatsapp || "48500123456",
+    whatsapp: row?.whatsapp || "48880659992",
     messengerId: row?.messenger_id || "61597170003642",
     customLogoUrl: row?.custom_logo_url || "",
     announcementText:
@@ -487,7 +505,7 @@ function buildSessionCookie(request: Request, token: string, maxAgeSeconds: numb
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Lax",
+    "SameSite=Strict",
     `Max-Age=${maxAgeSeconds}`,
   ];
   if (isHttps) flags.push("Secure");
@@ -596,6 +614,7 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
 }
 
 const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v3";
+const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v1";
 const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
 const IMAGE_SEARCH_RATE_LIMIT = 12;
 const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
@@ -625,7 +644,12 @@ function purgeBootstrapCache(c: AppContext): void {
     typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
   if (!edgeCache) return;
   try {
-    c.executionCtx.waitUntil(edgeCache.delete(new Request(BOOTSTRAP_CACHE_URL)));
+    c.executionCtx.waitUntil(
+      Promise.allSettled([
+        edgeCache.delete(new Request(BOOTSTRAP_CACHE_URL)),
+        edgeCache.delete(new Request(PRODUCTS_CACHE_URL)),
+      ]),
+    );
   } catch {
     // Ignore cache API errors in local/test environments
   }
@@ -656,14 +680,16 @@ async function ensureIsPublishedColumn(db: D1Database): Promise<void> {
 
 async function loadCatalogWithCache(
   c: AppContext,
+  opts: { includeUnpublished?: boolean } = {},
 ): Promise<{
   products: ReturnType<typeof serializePublicProduct>[];
   rawRows: ProductRow[];
   settings: ReturnType<typeof serializePublicSettings>;
   cacheState: "MEMO" | "D1" | "DEGRADED" | "EDGE";
 }> {
+  const includeUnpublished = Boolean(opts.includeUnpublished);
   const now = Date.now();
-  if (catalogMemo && now - catalogMemo.fetchedAt < CATALOG_MEMO_TTL_MS) {
+  if (!includeUnpublished && catalogMemo && now - catalogMemo.fetchedAt < CATALOG_MEMO_TTL_MS) {
     return {
       products: catalogMemo.products,
       rawRows: catalogMemo.rawRows,
@@ -674,15 +700,15 @@ async function loadCatalogWithCache(
 
   // Edge cache (Cloudflare Cache API) cho phản hồi công khai, không yêu cầu xác thực.
   // Giảm lượt đọc D1, giúp tránh hết quota free tier (mã 7500).
-  const authenticated = await isAuthenticatedAdmin(c);
+  const authenticated = includeUnpublished ? true : await isAuthenticatedAdmin(c);
   const edgeCache =
     typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-  const edgeCacheKey = new Request("https://mixhurtwolka.shop/__cache/products-v1");
+  const edgeCacheKey = new Request(PRODUCTS_CACHE_URL);
   if (!authenticated && edgeCache) {
     try {
       const cached = await edgeCache.match(edgeCacheKey);
       if (cached) {
-        const body = await cached.json() as {
+        const body = (await cached.json()) as {
           products: ReturnType<typeof serializePublicProduct>[];
           rawRows: ProductRow[];
           settings: ReturnType<typeof serializePublicSettings>;
@@ -712,30 +738,40 @@ async function loadCatalogWithCache(
     // Ensure is_published column exists before querying (memoized 1 lần/isolate)
     await ensureIsPublishedColumn(c.env.DB);
 
+    const productSql = includeUnpublished
+      ? "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products ORDER BY sort_order ASC, created_at DESC"
+      : "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products WHERE is_published = 1 ORDER BY sort_order ASC, created_at DESC";
+
     const [productsRes, settingsRow] = await Promise.all([
-      c.env.DB.prepare(
-        "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products WHERE is_published = 1 ORDER BY sort_order ASC, created_at DESC",
-      ).all<ProductRow>(),
+      c.env.DB.prepare(productSql).all<ProductRow>(),
       getSettingsRow(c.env.DB),
     ]);
 
     const rawRows = productsRes.results ?? [];
     const products = rawRows.map(serializePublicProduct);
     const settings = serializePublicSettings(settingsRow);
-    catalogMemo = { products, rawRows, settings, fetchedAt: now };
+    if (!includeUnpublished) {
+      catalogMemo = { products, rawRows, settings, fetchedAt: now };
+    }
 
-    // Lưu vào Edge cache (public, TTL 5 phút) — KHÔNG cache khi D1 ném lỗi (catch bên dưới).
+    // Lưu vào Edge cache (public, TTL 30 phút s-maxage / 5 phút max-age) — KHÔNG cache khi D1 ném lỗi.
     if (!authenticated && edgeCache) {
       try {
-        const toCache = new Response(JSON.stringify({
-          products,
-          rawRows,
-          settings,
-          fetchedAt: now,
-        }), {
-          status: 200,
-          headers: { "Content-Type": "application/json; charset=utf-8" },
-        });
+        const toCache = new Response(
+          JSON.stringify({
+            products,
+            rawRows,
+            settings,
+            fetchedAt: now,
+          }),
+          {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Cache-Control": "public, max-age=300, s-maxage=1800",
+            },
+          },
+        );
         c.executionCtx.waitUntil(edgeCache.put(edgeCacheKey, toCache));
       } catch {
         // Ignore cache API errors in local/test environments
@@ -770,9 +806,17 @@ async function loadCatalogWithCache(
 
 const app = new Hono<{ Bindings: AppEnv }>();
 
-// Skill Manager: chặn /api/skills/* trước khi đến middleware API chung
-app.use("/api/skills/*", async (c, next) => {
-  const skillRes = await handleSkillRoute(c.req.raw, c.env, undefined as any);
+// Skill Manager: chặn /api/skills/* trước khi đến middleware API chung.
+// Chỉ /api/skills/health là công khai; mọi route còn lại (bao gồm image-proxy và quét đối thủ) bắt buộc Admin + CSRF!
+app.use("/api/skills/*", async (c) => {
+  if (c.req.path !== "/api/skills/health") {
+    if (!isAllowedAdminOrigin(c.req.raw)) {
+      return c.json({ ok: false, error: "Nieprawidłowe źródło żądania (ochrona CSRF)." }, 403);
+    }
+    const denied = await requireAdmin(c);
+    if (denied) return denied;
+  }
+  const skillRes = await handleSkillRoute(c.req.raw, c.env, c.executionCtx);
   if (skillRes) return skillRes;
   return c.json({ ok: false, error: "Skill route not handled" }, 404);
 });
@@ -784,7 +828,11 @@ app.use("/api/*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
-  if (!c.req.path.startsWith("/api/media/") && c.req.path !== "/api/bootstrap") {
+  if (
+    !c.req.path.startsWith("/api/media/") &&
+    c.req.path !== "/api/bootstrap" &&
+    c.req.path !== "/api/products"
+  ) {
     c.header("Cache-Control", "no-store");
   }
   console.log(
@@ -840,6 +888,40 @@ app.get("/api/health", async (c) => {
   });
 });
 
+// Dynamic XML sitemap for SEO (Edge-cached 1 hour)
+app.get("/sitemap.xml", async (c) => {
+  const catalog = await loadCatalogWithCache(c);
+  const baseUrl = "https://mixhurtwolka.shop";
+  const xmlEscape = (s: string) =>
+    s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  const urls: string[] = [
+    `<url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+  ];
+  for (const cat of VALID_CATEGORIES) {
+    urls.push(
+      `<url><loc>${xmlEscape(`${baseUrl}/?kategoria=${encodeURIComponent(cat)}`)}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>`,
+    );
+  }
+  for (const p of catalog.products.slice(0, 2000)) {
+    urls.push(
+      `<url><loc>${xmlEscape(`${baseUrl}/?produkt=${encodeURIComponent(p.id)}`)}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
+    );
+  }
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>`;
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=600, s-maxage=3600",
+    },
+  });
+});
+
 // Bootstrap endpoint for storefront initial load (Edge-cached 30 min + isolate memo 10 min to protect D1 quota)
 app.get("/api/bootstrap", async (c) => {
   const authenticated = await isAuthenticatedAdmin(c);
@@ -860,7 +942,7 @@ app.get("/api/bootstrap", async (c) => {
     }
   }
 
-  const catalog = await loadCatalogWithCache(c);
+  const catalog = await loadCatalogWithCache(c, { includeUnpublished: authenticated });
   const degraded = catalog.cacheState === "DEGRADED";
 
   const payload = JSON.stringify({
@@ -896,12 +978,39 @@ app.get("/api/bootstrap", async (c) => {
 });
 
 app.get("/api/products", async (c) => {
+  const category = (c.req.query("category") || "").trim();
+  const q = (c.req.query("q") || "").trim().toLowerCase();
+  const pageRaw = parseInt(c.req.query("page") || "1", 10);
+  const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
   const limitRaw = c.req.query("limit");
-  const limit = limitRaw ? Math.max(1, Math.min(1000, parseInt(limitRaw, 10) || 1000)) : undefined;
+  const limit = limitRaw ? Math.max(1, Math.min(1000, parseInt(limitRaw, 10) || 24)) : undefined;
+
   const catalog = await loadCatalogWithCache(c);
-  const products = limit !== undefined ? catalog.products.slice(0, limit) : catalog.products;
+  let filtered = catalog.products;
+  if (category && category !== "Wszystkie") {
+    filtered = filtered.filter((p) => p.category === category);
+  }
+  if (q) {
+    filtered = filtered.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.variant || "").toLowerCase().includes(q),
+    );
+  }
+  const total = filtered.length;
+  const products =
+    limit !== undefined ? filtered.slice((page - 1) * limit, page * limit) : filtered;
+  c.header(
+    "Cache-Control",
+    catalog.cacheState === "DEGRADED" ? "no-store" : "public, max-age=60, s-maxage=300",
+  );
   return c.json({
     products,
+    total,
+    page,
+    limit: limit ?? total,
   });
 });
 
@@ -1743,11 +1852,22 @@ app.delete("/api/admin/products/:id", async (c) => {
   if (denied) return denied;
 
   const id = c.req.param("id");
+  // Xóa các bản ghi khóa ngoại trước (product_interactions không có ON DELETE CASCADE trong migration 0004)
+  try {
+    await c.env.DB.prepare("DELETE FROM product_interactions WHERE product_id = ?").bind(id).run();
+  } catch {
+    // Bảng có thể chưa tồn tại trên DB cũ
+  }
+  try {
+    await c.env.DB.prepare("DELETE FROM product_images WHERE product_id = ?").bind(id).run();
+  } catch {
+    // Bảng có thể chưa tồn tại trên DB cũ
+  }
   const res = await c.env.DB.prepare("DELETE FROM products WHERE id = ?").bind(id).run();
   if ((res.meta.changes ?? 0) === 0) {
     return c.json({ error: "Nie znaleziono produktu." }, 404);
   }
-  catalogMemo = null;
+  purgeBootstrapCache(c);
   return c.json({ ok: true, id });
 });
 
@@ -1820,7 +1940,7 @@ app.post("/api/admin/products/:id/publish", async (c) => {
       .run();
 
     // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
-    catalogMemo = null;
+    purgeBootstrapCache(c);
     return c.json({
       ok: true,
       id: existing.id,
@@ -1835,9 +1955,13 @@ app.post("/api/admin/products/:id/publish", async (c) => {
   // Bước 2: Không tìm thấy trong D1 → INSERT mới (dùng dữ liệu gửi kèm từ frontend, v.d. extra-products.json)
   const sku = typeof body.sku === "string" ? body.sku.trim() : "";
   const name = typeof body.name === "string" ? body.name : "Sản phẩm mới";
-  const category = typeof body.category === "string" ? body.category : "Khác";
-  const packSize = typeof body.pack_size === "number" ? body.pack_size : 1;
-  const packPrice = typeof body.pack_price === "number" ? body.pack_price : 0;
+  const category = typeof body.category === "string" ? body.category : "Akcesoria";
+  const packSize = typeof body.pack_size === "number" && body.pack_size >= 1 ? Math.floor(body.pack_size) : 1;
+  const rawPackPrice = typeof body.pack_price === "number" ? body.pack_price : 0;
+  if (!Number.isFinite(rawPackPrice) || rawPackPrice <= 0) {
+    return c.json({ error: "Podaj poprawną cenę hurtową (> 0 zł) przed dodaniem nowego produktu." }, 400);
+  }
+  const packPrice = Math.round(rawPackPrice * 100) / 100;
   const variant = typeof body.variant === "string" ? body.variant : "";
   const badge = typeof body.badge === "string" ? body.badge : "";
   const stock = typeof body.stock === "string" ? body.stock : "Dostępny";
@@ -1864,7 +1988,7 @@ app.post("/api/admin/products/:id/publish", async (c) => {
   }
 
   // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
-  catalogMemo = null;
+  purgeBootstrapCache(c);
   return c.json({
     ok: true,
     id: newId,
@@ -1927,7 +2051,7 @@ app.post("/api/admin/products/bulk-publish", async (c) => {
   }
 
   // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
-  catalogMemo = null;
+  purgeBootstrapCache(c);
 
   return c.json({
     ok: true,
@@ -2048,7 +2172,7 @@ app.put("/api/admin/settings", async (c) => {
   const whatsapp =
     typeof body.whatsapp === "string" && body.whatsapp.replace(/\D/g, "")
       ? body.whatsapp.replace(/\D/g, "").slice(0, 20)
-      : current?.whatsapp || "48500123456";
+      : current?.whatsapp || "48880659992";
   const messengerId =
     typeof body.messengerId === "string" && body.messengerId.trim()
       ? body.messengerId.trim().slice(0, 80)
@@ -2663,8 +2787,8 @@ app.post("/api/admin/gemini", async (c) => {
       new Set([
         rawModel,
         "gemini-3-flash-preview",
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
       ]),
     );
 
@@ -3022,15 +3146,18 @@ app.get("/api/admin/facebook/config", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
-  // Đọc từ Worker Secrets (env.FB_PAGE_TOKEN), KHÔNG từ D1.
+  // Đọc từ Worker Secrets (env.FB_PAGE_TOKEN / env.FB_PAGE_ID), KHÔNG đọc token thô từ D1.
   const { pageId, pageToken } = resolveFbCredentials(c.env);
   const token = pageToken.trim();
+  const saved = await getFbConfigRow(c.env.DB);
   return c.json({
-    pageId,
-    pageName: "",
+    pageId: pageId || saved?.page_id || DEFAULT_FB_PAGE_ID,
+    pageName: saved?.page_name || "",
     hasToken: Boolean(token),
     maskedToken: maskFbToken(token),
-    updatedAt: 0,
+    tokenSource: token ? "secret" : "none",
+    secretManaged: true,
+    updatedAt: saved?.updated_at || 0,
   });
 });
 
@@ -3046,25 +3173,25 @@ app.put("/api/admin/facebook/config", async (c) => {
   }
 
   const existing = await getFbConfigRow(c.env.DB);
+  const envCreds = resolveFbCredentials(c.env);
+  const effectiveEnvToken = envCreds.pageToken.trim();
+  const currentPageId = envCreds.pageId || existing?.page_id || DEFAULT_FB_PAGE_ID;
   const rawPageId =
     typeof body.pageId === "string" && body.pageId.trim()
       ? body.pageId.trim().slice(0, 64)
-      : existing?.page_id || DEFAULT_FB_PAGE_ID;
+      : currentPageId;
   const rawToken = typeof body.token === "string" ? body.token.trim() : "";
 
   if (!/^\d{5,32}$/.test(rawPageId)) {
     return c.json({ error: "Facebook Page ID không hợp lệ (chỉ gồm chữ số)." }, 400);
   }
 
-  let finalToken = existing?.page_token || "";
   let finalPageId = rawPageId;
   let finalPageName = existing?.page_name || "";
   let exchanged = false;
 
-  const tokenToVerify = rawToken || (rawPageId !== existing?.page_id ? (existing?.page_token || "").trim() : "");
-  // Block changing Page ID without any token: the new Page ID would be saved unverified.
-  // Compare against the effective current Page ID so first-time saves of the default ID without a token still work.
-  if (!tokenToVerify && rawPageId !== (existing?.page_id || DEFAULT_FB_PAGE_ID)) {
+  const tokenToVerify = rawToken || (rawPageId !== currentPageId ? effectiveEnvToken : "");
+  if (!tokenToVerify && rawPageId !== currentPageId) {
     return c.json(
       { error: "Đổi Facebook Page ID yêu cầu nhập Page Access Token (bắt đầu bằng EAA...) của đúng Fanpage đó để xác thực." },
       400,
@@ -3081,32 +3208,40 @@ app.put("/api/admin/facebook/config", async (c) => {
     if (!check.ok) {
       return c.json({ error: check.error || "Không xác thực được Facebook Token." }, 400);
     }
-    finalToken = check.resolvedToken;
     finalPageId = check.pageId;
     finalPageName = check.pageName;
     exchanged = check.exchangedFromUserToken;
   }
 
+  // Không lưu raw Page Access Token vào D1 — luôn quản lý qua Worker Secret FB_PAGE_TOKEN.
   const now = Date.now();
   await ensureFbConfigTable(c.env.DB);
   await c.env.DB.prepare(
     `INSERT INTO admin_fb_config (id, page_id, page_name, page_token, updated_at)
-     VALUES (1, ?, ?, ?, ?)
+     VALUES (1, ?, ?, '', ?)
      ON CONFLICT(id) DO UPDATE SET
        page_id = excluded.page_id,
        page_name = excluded.page_name,
-       page_token = excluded.page_token,
+       page_token = '',
        updated_at = excluded.updated_at`,
   )
-    .bind(finalPageId, finalPageName, finalToken, now)
+    .bind(finalPageId, finalPageName, now)
     .run();
 
   return c.json({
     ok: true,
     pageId: finalPageId,
     pageName: finalPageName,
-    hasToken: Boolean(finalToken),
-    maskedToken: maskFbToken(finalToken),
+    hasToken: Boolean(effectiveEnvToken),
+    maskedToken: maskFbToken(effectiveEnvToken),
+    tokenSource: effectiveEnvToken ? "secret" : "none",
+    secretManaged: true,
+    ...(rawToken
+      ? {
+          warning:
+            "Token đã được xác thực nhưng KHÔNG lưu dạng văn bản thô vào D1. Để đăng bài tự động, hãy cập nhật Worker Secret bằng `wrangler secret put FB_PAGE_TOKEN`.",
+        }
+      : {}),
     exchangedFromUserToken: exchanged,
     updatedAt: now,
   });
@@ -3123,18 +3258,18 @@ app.post("/api/admin/facebook/test", async (c) => {
     body = {};
   }
 
-  const saved = await getFbConfigRow(c.env.DB);
+  const envCreds = resolveFbCredentials(c.env);
   const pageId =
     typeof body.pageId === "string" && body.pageId.trim()
       ? body.pageId.trim()
-      : saved?.page_id || DEFAULT_FB_PAGE_ID;
+      : envCreds.pageId || DEFAULT_FB_PAGE_ID;
   const token =
     typeof body.token === "string" && body.token.trim()
       ? body.token.trim()
-      : (saved?.page_token || "").trim();
+      : envCreds.pageToken.trim();
 
   if (!token) {
-    return c.json({ ok: false, error: "Chưa có Facebook Token trong Quản trị hệ thống." }, 400);
+    return c.json({ ok: false, error: "Chưa có Facebook Token trong Worker Secrets (FB_PAGE_TOKEN)." }, 400);
   }
   if (!token.startsWith("EAA")) {
     return c.json(
@@ -3693,12 +3828,13 @@ app.get("/api/admin/hot-hit/list", async (c) => {
   }
 });
 
-// POST /api/admin/hot-hit/approve-to-catalog — đồng bộ sản phẩm hot vào D1 products (B2B, không giá công khai)
+// POST /api/admin/hot-hit/approve-to-catalog — đồng bộ sản phẩm hot vào D1 products (chờ nhập giá, is_published = 0)
 app.post("/api/admin/hot-hit/approve-to-catalog", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
   const db = c.env.DB;
+  await ensureIsPublishedColumn(db);
   const now = Date.now();
   let body: { sku?: string; approveAll?: boolean };
   try {
@@ -3707,56 +3843,65 @@ app.post("/api/admin/hot-hit/approve-to-catalog", async (c) => {
     body = {};
   }
 
+  const insertHotHitProduct = async (p: Record<string, unknown>) => {
+    const sku = String(p.sku || "").trim();
+    if (!sku) return false;
+    const id = `prod_${sku}`;
+    const rawCat = String(p.category || "");
+    const safeCategory = VALID_CATEGORIES.has(rawCat) ? rawCat : "Akcesoria";
+    const safePackSize = Number(p.pack_size) > 0 ? Number(p.pack_size) : 1;
+    const namePl = String(p.name_pl || sku);
+    const source = String(p.source || "hot-hit");
+    const desc = `[CHỜ NHẬP GIÁ] Sản phẩm hot từ ${source} — ${namePl}`;
+    // Lưu pack_price = 0.01 và is_published = 0 để tuân thủ CHECK (pack_price > 0) cho tới khi admin đặt giá thật.
+    await db.prepare(
+      `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, is_published, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0.01, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
+    ).bind(
+      id,
+      sku,
+      safeCategory,
+      namePl,
+      safePackSize,
+      String(p.variant || ""),
+      String(p.badge || "NOWOŚĆ"),
+      String(p.stock || "Dostępny"),
+      String(p.image_url || ""),
+      desc,
+      now,
+      now
+    ).run();
+    await db.prepare(
+      `UPDATE hot_hit_cache SET status = 'Đã đăng' WHERE sku = ?`
+    ).bind(sku).run();
+    return true;
+  };
+
   try {
     if (body.approveAll) {
       const rows = await db.prepare(
         `SELECT * FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 50`
-      ).all();
+      ).all<Record<string, unknown>>();
       const products = rows.results || [];
       let inserted = 0;
       for (const p of products) {
-        const id = `prod_${p.sku}`;
-        await db.prepare(
-          `INSERT INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?)`
-        ).bind(
-          id,
-          p.sku,
-          p.category,
-          p.name_pl,
-          p.pack_size,
-          p.badge,
-          p.stock,
-          p.image_url,
-          `Sản phẩm hot từ ${p.source} — ${p.name_pl}`,
-          0,
-          now,
-          now
-        ).run();
-        await db.prepare(
-          `UPDATE hot_hit_cache SET status = 'Đã đăng' WHERE sku = ?`
-        ).bind(p.sku).run();
-        inserted++;
+        if (await insertHotHitProduct(p)) inserted++;
       }
-      return c.json({ ok: true, inserted, message: `Đã nạp ${inserted} sản phẩm vào kho.` });
+      if (inserted > 0) purgeBootstrapCache(c);
+      return c.json({ ok: true, inserted, message: `Đã nạp ${inserted} sản phẩm vào kho (nháp chờ nhập giá).` });
     }
 
     if (!body.sku) {
       return c.json({ error: "Thiếu sku." }, 400);
     }
 
-    const p = await db.prepare(`SELECT * FROM hot_hit_cache WHERE sku = ?`).bind(body.sku).first();
+    const p = await db.prepare(`SELECT * FROM hot_hit_cache WHERE sku = ?`).bind(body.sku).first<Record<string, unknown>>();
     if (!p) return c.json({ error: "Không tìm thấy sản phẩm trong cache Hot Hit." }, 404);
 
-    const id = `prod_${p.sku}`;
-    await db.prepare(
-      `INSERT INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, ?, ?)`
-    ).bind(id, p.sku, p.category, p.name_pl, p.pack_size, p.badge, p.stock, p.image_url, `Sản phẩm hot từ ${p.source}`, 0, now, now).run();
+    await insertHotHitProduct(p);
+    purgeBootstrapCache(c);
 
-    await db.prepare(`UPDATE hot_hit_cache SET status = 'Đã đăng' WHERE sku = ?`).bind(p.sku).run();
-
-    return c.json({ ok: true, sku: p.sku, message: "Đã nạp sản phẩm vào kho." });
+    return c.json({ ok: true, sku: p.sku, message: "Đã nạp sản phẩm vào kho (nháp chờ nhập giá)." });
   } catch (err) {
     return c.json({ error: `Lỗi nạp vào kho: ${err instanceof Error ? err.message : String(err)}` }, 500);
   }
@@ -4275,7 +4420,8 @@ function cycle5Key(date = new Date()): string {
 }
 
 // ---- Cron handler (06:00 CET scan, 07:30/19:30 CET publish) ----
-export async function scheduled(cron: string, env: AppEnv, ctx: ExecutionContext): Promise<void> {
+export async function scheduled(controller: ScheduledController, env: AppEnv, ctx: ExecutionContext): Promise<void> {
+  const cron = controller?.cron || "";
   const now = new Date();
   const warsawNow = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Warsaw" }));
   const h = warsawNow.getHours();
@@ -4283,14 +4429,14 @@ export async function scheduled(cron: string, env: AppEnv, ctx: ExecutionContext
 
   ctx.waitUntil((async () => {
     try {
-      // Chạy tất cả skill theo lịch Cron (cô independientes, lỗi không làm sập)
+      // Chạy tất cả skill theo lịch Cron (độc lập, lỗi không làm sập)
       await runScheduledSkills({ cron }, env, ctx);
 
       // 06:00 CET: quét trend & tạo proposal → sync_queue (D1)
       if (h === 6 && m === 0) {
         await scanAndSyncProducts(env, ctx);
       }
-      // 07:30 CET và 19:30 CET: tự động đăng bài từ hàng đợi D1
+      // 07:30 CET và 19:30 CET: tự động đăng bài từ hàng đợi D1 (proposals + fb_post_queue)
       if ((h === 7 && m === 30) || (h === 19 && m === 30)) {
         await publishScheduledPosts(env, ctx);
       }
@@ -4301,7 +4447,7 @@ export async function scheduled(cron: string, env: AppEnv, ctx: ExecutionContext
 }
 
 // ---- Quét wolka-centrum.eu & đẩy sản phẩm mới vào sync_queue (D1, single source of truth) ----
-async function scanAndSyncProducts(env: AppEnv, ctx: ExecutionContext): Promise<void> {
+async function scanAndSyncProducts(env: AppEnv, _ctx: ExecutionContext): Promise<void> {
   const db = env.DB;
   const now = Date.now();
 
@@ -4336,7 +4482,7 @@ async function scanAndSyncProducts(env: AppEnv, ctx: ExecutionContext): Promise<
         if (!existingSkus.has(sku)) {
           scraped.push({
             sku,
-            category: "NOWOŚĆ",
+            category: "Akcesoria",
             name_pl: nameMatch ? nameMatch[1].replace(/<[^>]*>/g, "").trim() : "Produkt nowy z Wolka Centrum",
             pack_size: 1,
             image_url: "",
@@ -4347,7 +4493,7 @@ async function scanAndSyncProducts(env: AppEnv, ctx: ExecutionContext): Promise<
       }
     }
   } catch {
-    // wolka-centrum.eu chưa truy cập được trong chế độ dry-run — tiếp tục với danh sách rỗng
+    // wolka-centrum.eu chưa truy cập được — tiếp tục với danh sách rỗng
   }
 
   let inserted = 0;
@@ -4367,8 +4513,191 @@ async function scanAndSyncProducts(env: AppEnv, ctx: ExecutionContext): Promise<
   );
 }
 
+interface FbPostQueueRow {
+  id: string;
+  sku: string;
+  name_pl: string;
+  category: string;
+  image_url: string;
+  caption_pl: string;
+  first_comment_pl: string;
+  status: string;
+  scheduled_at: number;
+  posted_at: number | null;
+  fb_post_id: string | null;
+}
+
+function buildFbFirstComment(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (/mixhurtwolka\.shop/i.test(trimmed)) {
+    return trimmed;
+  }
+  const footer = "🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992";
+  return trimmed ? `${footer}\n\n${trimmed}` : footer;
+}
+
+async function postFbFirstComment(
+  pageToken: string,
+  postId: string,
+  rawComment: string
+): Promise<boolean> {
+  const FB_GRAPH_VER = "v21.0";
+  const commentBody = buildFbFirstComment(rawComment);
+  try {
+    const commentRes = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(postId)}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: commentBody,
+        access_token: pageToken,
+      }),
+    });
+    if (!commentRes.ok) {
+      const data = await commentRes.text().catch(() => "");
+      console.warn(`[FB Comment] Failed for post ${postId} (${commentRes.status}): ${data.slice(0, 200)}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[FB Comment] Network error for post ${postId}:`, err instanceof Error ? err.message : String(err));
+    return false;
+  }
+}
+
+async function processFbPostQueue(
+  env: AppEnv,
+  pageId: string,
+  pageToken: string,
+  today: string,
+  now: number
+): Promise<void> {
+  const db = env.DB;
+
+  // 1) Hoàn tất các bài đang chờ thả bình luận đầu tiên (WAIT_COMMENT) từ lần chạy trước
+  let waitingRows: FbPostQueueRow[] = [];
+  try {
+    const waitingRes = await db
+      .prepare(
+        `SELECT id, sku, name_pl, category, image_url, caption_pl, first_comment_pl, status, scheduled_at, posted_at, fb_post_id
+         FROM fb_post_queue
+         WHERE status = 'WAIT_COMMENT' AND fb_post_id IS NOT NULL
+         ORDER BY posted_at ASC
+         LIMIT 10`
+      )
+      .all<FbPostQueueRow>();
+    waitingRows = waitingRes.results || [];
+  } catch {
+    // Bảng fb_post_queue chưa được tạo — bỏ qua an toàn
+    return;
+  }
+
+  for (const row of waitingRows) {
+    if (row.fb_post_id) {
+      await postFbFirstComment(pageToken, row.fb_post_id, row.first_comment_pl);
+    }
+    await db
+      .prepare("UPDATE fb_post_queue SET status = 'POSTED', updated_at = ? WHERE id = ?")
+      .bind(Date.now(), row.id)
+      .run();
+  }
+
+  // 2) Lấy tối đa 2 bài QUEUED đã đến giờ đăng
+  const dueRes = await db
+    .prepare(
+      `SELECT id, sku, name_pl, category, image_url, caption_pl, first_comment_pl, status, scheduled_at, posted_at, fb_post_id
+       FROM fb_post_queue
+       WHERE status = 'QUEUED' AND scheduled_at <= ?
+       ORDER BY scheduled_at ASC
+       LIMIT 2`
+    )
+    .bind(now)
+    .all<FbPostQueueRow>();
+
+  const dueRows = dueRes.results || [];
+  for (const row of dueRows) {
+    const fiveDaysAgo = now - 5 * 24 * 60 * 60 * 1000;
+    const cycleCount = await db
+      .prepare(`SELECT COUNT(*) as cnt FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?`)
+      .bind(fiveDaysAgo)
+      .first<{ cnt: number }>();
+    if (Number(cycleCount?.cnt || 0) >= 50) {
+      console.log(`[Cron Queue] Đã đạt giới hạn 50 bài/chu kỳ 5 ngày — giữ lại ${row.sku}`);
+      break;
+    }
+
+    const images = row.image_url ? [row.image_url] : [];
+    const result = await autoPostFbAlbum(
+      env,
+      pageId,
+      pageToken,
+      {
+        caption: row.caption_pl || row.name_pl,
+        firstComment: row.first_comment_pl || "",
+        images,
+        productName: row.name_pl,
+        productSku: row.sku,
+        productCategory: row.category,
+      },
+      { deferComment: true }
+    );
+
+    const ts = Date.now();
+    if (!result.ok) {
+      await db
+        .prepare("UPDATE fb_post_queue SET status = 'FAILED', updated_at = ? WHERE id = ?")
+        .bind(ts, row.id)
+        .run();
+      console.log(`[Cron Queue] Đăng thất bại ${row.sku}: ${result.error}`);
+      continue;
+    }
+
+    // Ghi WAIT_COMMENT ngay sau khi tạo bài để không bao giờ mất bình luận nếu isolate khởi động lại
+    const hasComment = Boolean((row.first_comment_pl || "").trim());
+    await db
+      .prepare(
+        `UPDATE fb_post_queue SET status = ?, fb_post_id = ?, posted_at = ?, updated_at = ? WHERE id = ?`
+      )
+      .bind(hasComment ? "WAIT_COMMENT" : "POSTED", result.postId, ts, ts, row.id)
+      .run();
+
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, fb_post_url, posted_at, image_file, caption_pl, first_comment_pl, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, 'PUBLISHED', ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        `ph_${row.id}`,
+        today,
+        row.sku,
+        row.name_pl,
+        row.category,
+        result.postId,
+        `https://facebook.com/${pageId}/posts/${result.postId}`,
+        ts,
+        JSON.stringify(images),
+        row.caption_pl || row.name_pl,
+        row.first_comment_pl || "",
+        ts,
+        ts
+      )
+      .run();
+
+    if (hasComment) {
+      // Thả bình luận trễ 30s ngay trong cron waitUntil; nếu timeout vẫn còn WAIT_COMMENT để lần sau xử lý
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
+      await postFbFirstComment(pageToken, result.postId, row.first_comment_pl);
+      await db
+        .prepare("UPDATE fb_post_queue SET status = 'POSTED', updated_at = ? WHERE id = ?")
+        .bind(Date.now(), row.id)
+        .run();
+    }
+
+    console.log(`[Cron Queue] Auto-posted ${row.sku} → FB post ${result.postId}`);
+  }
+}
+
 // ---- Đăng timed posts từ hàng đợi D1 (07:30 & 19:30 CET) ----
-async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promise<void> {
+async function publishScheduledPosts(env: AppEnv, _ctx: ExecutionContext): Promise<void> {
   const db = env.DB;
   const today = warsawDateKey();
   const now = Date.now();
@@ -4378,10 +4707,13 @@ async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promis
 
   if (!pageToken) {
     console.log(
-      `[Cron ${warsawDateKey()} ${hms(now)} CET] Chưa có FB Page Access Token trong D1 — giữ READY_MANUAL, không đăng tự động.`
+      `[Cron ${warsawDateKey()} ${hms(now)} CET] Chưa có FB Page Access Token trong Worker Secrets (FB_PAGE_TOKEN) — giữ READY_MANUAL, không đăng tự động.`
     );
     return;
   }
+
+  // Xử lý hàng đợi fb_post_queue (WAIT_COMMENT & QUEUED) trước
+  await processFbPostQueue(env, pageId, pageToken, today, now);
 
   const proposals = await db
     .prepare(
@@ -4407,7 +4739,7 @@ async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promis
     }
 
     // Khóa trùng SKU trong 14 ngày
-    const fourteenDaysAgo = new Date(now - 14 * 24 * 60 * 60 * 1000).getTime();
+    const fourteenDaysAgo = now - 14 * 24 * 60 * 60 * 1000;
     const skuPosted = await db
       .prepare(`SELECT 1 AS ok FROM post_history WHERE sku = ? AND created_at >= ? LIMIT 1`)
       .bind(proposal.sku, fourteenDaysAgo)
@@ -4422,7 +4754,7 @@ async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promis
     }
 
     // Kiểm tra bộ đếm chu kỳ 5 ngày (< 50 bài/5 ngày)
-    const fiveDaysAgo = new Date(now - 5 * 24 * 60 * 60 * 1000).getTime();
+    const fiveDaysAgo = now - 5 * 24 * 60 * 60 * 1000;
     const cycleCount = await db
       .prepare(
         `SELECT COUNT(*) as cnt FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?`
@@ -4438,7 +4770,13 @@ async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promis
       continue;
     }
 
-    const images = JSON.parse(proposal.images_json || "[]");
+    let images: string[] = [];
+    try {
+      const parsed = JSON.parse(proposal.images_json || "[]");
+      images = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      images = [];
+    }
     const result = await autoPostFbAlbum(env, pageId, pageToken, {
       caption: proposal.caption_pl,
       firstComment: proposal.first_comment_pl,
@@ -4455,7 +4793,7 @@ async function publishScheduledPosts(env: AppEnv, ctx: ExecutionContext): Promis
         .run();
 
       await db.prepare(
-        `INSERT INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, fb_post_url, posted_at, image_file, caption_pl, first_comment_pl, created_at, updated_at)
+        `INSERT OR IGNORE INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, fb_post_url, posted_at, image_file, caption_pl, first_comment_pl, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
@@ -4497,7 +4835,7 @@ function hms(ts: number): string {
 
 // ---- Auto-post FB album (2 bước chuẩn thuật toán) ----
 async function autoPostFbAlbum(
-  env: AppEnv,
+  _env: AppEnv,
   pageId: string,
   pageToken: string,
   payload: {
@@ -4507,29 +4845,37 @@ async function autoPostFbAlbum(
     productName: string;
     productSku: string;
     productCategory: string;
-  }
-): Promise<{ ok: true; postId: string } | { ok: false; error: string }> {
+  },
+  options?: { deferComment?: boolean }
+): Promise<{ ok: true; postId: string; commentDeferred?: boolean } | { ok: false; error: string }> {
   const FB_GRAPH_VER = "v21.0";
   const MAX_PHOTOS = 10;
 
   // Bước 1: upload nhiều ảnh dạng unpublished (/{page-id}/photos, published=false)
   const mediaFbids: string[] = [];
   for (let i = 0; i < Math.min(payload.images.length, MAX_PHOTOS); i++) {
-    const imgUrl = payload.images[i];
-    if (!imgUrl) continue;
+    const rawImgUrl = (payload.images[i] || "").trim();
+    if (!rawImgUrl) continue;
 
     let dataUrl = "";
-    try {
-      const imgRes = await fetch(imgUrl);
-      if (imgRes.ok) {
-        const arrayBuffer = await imgRes.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuffer);
-        const base64 = btoa(String.fromCharCode(...bytes));
-        const contentType = imgRes.headers.get("content-type") || "image/webp";
-        dataUrl = `data:${contentType};base64,${base64}`;
+    if (rawImgUrl.startsWith("data:")) {
+      dataUrl = rawImgUrl;
+    } else {
+      const resolvedUrl = rawImgUrl.startsWith("/")
+        ? `https://mixhurtwolka.shop${rawImgUrl}`
+        : rawImgUrl;
+      try {
+        const imgRes = await fetch(resolvedUrl);
+        if (imgRes.ok) {
+          const arrayBuffer = await imgRes.arrayBuffer();
+          const bytes = new Uint8Array(arrayBuffer);
+          const base64 = bytesToBase64(bytes);
+          const contentType = imgRes.headers.get("content-type") || "image/webp";
+          dataUrl = `data:${contentType};base64,${base64}`;
+        }
+      } catch {
+        continue;
       }
-    } catch {
-      continue;
     }
 
     if (!dataUrl) continue;
@@ -4564,32 +4910,19 @@ async function autoPostFbAlbum(
   }
   const postId = postData.id!;
 
+  if (options?.deferComment) {
+    return { ok: true, postId, commentDeferred: true };
+  }
+
   // Bước 2: chờ 30-60 giây (random) rồi gọi /{post_id}/comments để thả bình luận đầu tiên
-    const commentDelaySec = 30 + Math.floor(Math.random() * 31);
-    try {
-      await new Promise((resolve) => setTimeout(resolve, commentDelaySec * 1000));
+  const commentDelaySec = 30 + Math.floor(Math.random() * 31);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, commentDelaySec * 1000));
   } catch {
     // ignore
   }
 
-  const commentBody = `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992\n\n${payload.firstComment}`;
-  const commentRes = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(postId)}/comments`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      message: commentBody,
-      access_token: pageToken,
-    }),
-  });
-  const commentData = (await commentRes.json().catch(() => ({}))) as {
-    id?: string;
-    error?: { message?: string; code?: number };
-  };
-  if (!commentRes.ok) {
-    // Bài đã đăng nhưng bình luận thất bại — vẫn tính thành công với cảnh báo
-    return { ok: true, postId };
-  }
-
+  await postFbFirstComment(pageToken, postId, payload.firstComment);
   return { ok: true, postId };
 }
 
@@ -4616,20 +4949,33 @@ app.post("/api/admin/sync/approve", async (c) => {
     body = {};
   }
   const db = c.env.DB;
+  await ensureIsPublishedColumn(db);
   const now = Date.now();
+
+  const insertSyncRow = async (row: SyncQueueRow) => {
+    const safeCategory = VALID_CATEGORIES.has(row.category) ? row.category : "Akcesoria";
+    const safePackSize = Number(row.pack_size) > 0 ? Number(row.pack_size) : 1;
+    const desc = (row.description || "").includes("[CHỜ NHẬP GIÁ]")
+      ? row.description
+      : `[CHỜ NHẬP GIÁ] ${row.description || ""}`.trim();
+    // Lưu is_published = 0 và pack_price = 0.01 để vượt qua ràng buộc CHECK (pack_price > 0) cho tới khi admin đặt giá thật.
+    await db.prepare(
+      `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, is_published, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0.01, '', ?, ?, ?, ?, 0, 0, ?, ?)`
+    )
+      .bind(row.id, row.sku, safeCategory, row.name_pl, safePackSize, row.badge || "NOWOŚĆ", row.stock || "Dostępny", row.image_url || "", desc, now, now)
+      .run();
+    await db.prepare("UPDATE sync_queue SET status = 'approved', updated_at = ? WHERE id = ?").bind(now, row.id).run();
+  };
 
   if (body.approveAll === true) {
     const pending = await db.prepare("SELECT * FROM sync_queue WHERE status = 'pending'").all<SyncQueueRow>();
-    for (const row of pending.results || []) {
-      await db.prepare(
-        `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, 0, ?, ?)`
-      )
-        .bind(row.id, row.sku, row.category, row.name_pl, row.pack_size, row.badge, row.stock, row.image_url, row.description, now, now)
-        .run();
-      await db.prepare("UPDATE sync_queue SET status = 'approved', updated_at = ? WHERE id = ?").bind(now, row.id).run();
+    const rows = pending.results || [];
+    for (const row of rows) {
+      await insertSyncRow(row);
     }
-    return c.json({ ok: true, approved: (pending.results || []).length });
+    if (rows.length > 0) purgeBootstrapCache(c);
+    return c.json({ ok: true, approved: rows.length });
   }
 
   const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === "string") : [];
@@ -4640,15 +4986,10 @@ app.post("/api/admin/sync/approve", async (c) => {
       .bind(id)
       .first<SyncQueueRow>();
     if (!row) continue;
-    await db.prepare(
-      `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, 0, ?, ?)`
-    )
-      .bind(row.id, row.sku, row.category, row.name_pl, row.pack_size, row.badge, row.stock, row.image_url, row.description, now, now)
-      .run();
-    await db.prepare("UPDATE sync_queue SET status = 'approved', updated_at = ? WHERE id = ?").bind(now, row.id).run();
+    await insertSyncRow(row);
     approved++;
   }
+  if (approved > 0) purgeBootstrapCache(c);
   return c.json({ ok: true, approved });
 });
 
@@ -4755,7 +5096,7 @@ app.get("/api/admin/counters", async (c) => {
     .bind(today)
     .first<{ cnt: number }>();
 
-  const fiveDaysAgo = new Date(now - 5 * 24 * 60 * 60 * 1000).toISOString();
+  const fiveDaysAgo = now - 5 * 24 * 60 * 60 * 1000;
   const cycle5Count = await db
     .prepare(`SELECT COUNT(*) as cnt FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?`)
     .bind(fiveDaysAgo)
@@ -4789,7 +5130,7 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   const { pageId, pageToken } = resolveFbCredentials(c.env);
 
   if (!pageToken) {
-    return c.json({ ok: false, error: "Chưa có Facebook Page Access Token trong D1 — giữ READY_MANUAL." }, 400);
+    return c.json({ ok: false, error: "Chưa có Facebook Page Access Token trong Worker Secrets (FB_PAGE_TOKEN) — giữ READY_MANUAL." }, 400);
   }
 
   const proposalId = typeof body.proposalId === "string" ? body.proposalId.trim() : "";
@@ -5017,6 +5358,29 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     return text.replace(/[<>&"']/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" }[ch] || ch));
   }
 
+  async function verifyFbWebhookSignature(
+    rawBody: string,
+    sigHeader: string,
+    appSecret: string,
+  ): Promise<boolean> {
+    if (!sigHeader.startsWith("sha256=") || !appSecret) return false;
+    const expectedHex = sigHeader.slice(7).trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(expectedHex)) return false;
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(appSecret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const mac = await crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
+    const computedHex = Array.from(new Uint8Array(mac))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    return constantTimeEquals(computedHex, expectedHex);
+  }
+
   async function messengerProcessEvent(
     db: any,
     env: AppEnv,
@@ -5025,17 +5389,27 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     execCtx: any
   ): Promise<void> {
     const sender = event.sender?.id;
+    const recipient = event.recipient?.id;
     const message = event.message;
     const postback = event.postback;
 
-    if (!sender) return;
-
-    // Jeśli strona odpowiada ręcznie (echo) — wstrzymaj bota na 2 godziny
-    if (message?.is_echo || event.read || event.delivery) {
-      await messengerSetHumanTakeover(db, sender, 2);
+    // Bỏ qua sự kiện khách đã nhận/đọc tin nhắn (trước đây làm tắt bot 2 tiếng!)
+    if (event.read || event.delivery) {
       await messengerCleanupSeenMids(db);
       return;
     }
+
+    // Chỉ tạm dừng bot 2h khi nhân viên trả lời tay từ Page (is_echo và KHÔNG có app_id)
+    // Khi is_echo=true, ID khách hàng nằm ở event.recipient.id (sender.id là ID của Fanpage!).
+    if (message?.is_echo) {
+      if (!message.app_id && recipient) {
+        await messengerSetHumanTakeover(db, recipient, 2);
+      }
+      await messengerCleanupSeenMids(db);
+      return;
+    }
+
+    if (!sender) return;
 
     // Bot wstrzymany przez człowieka — nie odpowiadaj
     if (await messengerIsHumanTakeoverActive(db, sender)) {
@@ -5068,7 +5442,6 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     const isHighIntent = intentKw.some((kw) => userText.toLowerCase().includes(kw));
     if (isHighIntent) {
       const preview = userText.slice(0, 200);
-      const senderInfo = message?.text ? `Tekst: "${preview}"` : hasImage ? "Zdjęcie produktu" : "Postback";
       const alertText = `<b>🔔 Mix Hurt Wolka — Nowa wiadomość Messenger</b>\n<b>Klient:</b> ${sender}\n<b>Język:</b> ${language}\n<b>Treść:</b> ${messengerEscapeHtml(preview)}\n<b>Odpowiedź bota:</b> ${messengerEscapeHtml(reply.slice(0, 300))}`;
       execCtx.waitUntil(messengerSendTelegramAlert(env, alertText));
     }
@@ -5082,32 +5455,51 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     const token = c.req.query("hub.verify_token");
     const challenge = c.req.query("hub.challenge");
     const verifyToken = (c.env as any).FB_VERIFY_TOKEN || "";
-    if (mode === "subscribe" && token === verifyToken && challenge) {
+    if (mode === "subscribe" && verifyToken && token && (await constantTimeEquals(token, verifyToken)) && challenge) {
       return c.text(challenge, 200);
     }
     return c.text("Forbidden", 403);
   });
 
-  // POST — odbieranie wiadomości (odpowiada 200 natychmiast, przetwarzanie w waitUntil)
+  // POST — weryfikacja X-Hub-Signature-256 i parsowanie rawBody PRZED waitUntil
   app.post("/api/messenger/webhook", async (c) => {
+    const appSecret = String((c.env as any).FB_APP_SECRET || "").trim();
+    if (!appSecret) {
+      return c.json({ error: "Brak skonfigurowanego FB_APP_SECRET" }, 503);
+    }
+    const rawBody = await c.req.text();
+    const sigHeader = c.req.header("X-Hub-Signature-256") || "";
+    const sigValid = await verifyFbWebhookSignature(rawBody, sigHeader, appSecret);
+    if (!sigValid) {
+      return c.json({ error: "Invalid webhook signature" }, 403);
+    }
+
+    let body: { entry?: Array<{ messaging?: unknown[] }> };
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return c.json({ error: "Invalid JSON" }, 400);
+    }
+
     const db = c.env.DB;
     const pageToken = await messengerGetFbPageToken(c.env);
     const execCtx = c.executionCtx;
+    const entries = Array.isArray(body.entry) ? body.entry : [];
 
-    execCtx.waitUntil((async () => {
-      try {
-        const body = await c.req.json();
-        const entries = body.entry || [];
-        for (const e of entries) {
-          const messaging = e.messaging || [];
-          for (const ev of messaging) {
-            await messengerProcessEvent(db, c.env, ev, pageToken, execCtx);
+    execCtx.waitUntil(
+      (async () => {
+        try {
+          for (const e of entries) {
+            const messaging = Array.isArray(e.messaging) ? e.messaging : [];
+            for (const ev of messaging) {
+              await messengerProcessEvent(db, c.env, ev, pageToken, execCtx);
+            }
           }
+        } catch (err) {
+          console.error("[Messenger webhook] error:", err instanceof Error ? err.message : String(err));
         }
-      } catch (err) {
-        console.error("[Messenger webhook] error:", err instanceof Error ? err.message : String(err));
-      }
-    })());
+      })(),
+    );
 
     return c.json({ status: "received" }, 200);
   });
@@ -5117,17 +5509,24 @@ app.post("/api/admin/fb/auto-post", async (c) => {
 // KHONG thay doi GET /api/products, GET /api/skills/health hoac route khac.
 // ============================================================================
 
-function internalAuth(c: AppContext): Response | null {
+async function internalAuth(c: AppContext): Promise<Response | null> {
   const auth = c.req.header("authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return c.json({ error: "Thieu Bearer token" }, 401);
-  const sheetsSecret = (c.env as any).SHEETS_SYNC_SECRET || "";
-  const botSecret = (c.env as any).BOT_API_SECRET || "";
-  const ok =
-    (sheetsSecret && constantTimeEquals(token, sheetsSecret)) ||
-    (botSecret && constantTimeEquals(token, botSecret));
-  if (!ok) return c.json({ error: "Token khong chinh xac" }, 401);
-  return null;
+  const secrets = [
+    String((c.env as any).SHEETS_SYNC_SECRET || "").trim(),
+    String((c.env as any).BOT_API_TOKEN || "").trim(),
+    String((c.env as any).BOT_API_SECRET || "").trim(),
+  ].filter(Boolean);
+  if (secrets.length === 0) {
+    return c.json({ error: "Chua cau hinh secret noi bo tren Worker" }, 503);
+  }
+  for (const s of secrets) {
+    if (await constantTimeEquals(token, s)) {
+      return null;
+    }
+  }
+  return c.json({ error: "Token khong chinh xac" }, 401);
 }
 
 function hasBase64Image(url: string): boolean {
@@ -5169,7 +5568,7 @@ function botDecision(
 
 // GET /api/internal/sheets/products — danh sach san pham cho Google Sheet
 app.get("/api/internal/sheets/products", async (c) => {
-  const denied = internalAuth(c);
+  const denied = await internalAuth(c);
   if (denied) return denied;
 
   const db = c.env.DB;
@@ -5242,7 +5641,7 @@ app.get("/api/internal/sheets/products", async (c) => {
 
 // POST /api/internal/sheets/products/batch — cap nhat hang tu Google Sheet
 app.post("/api/internal/sheets/products/batch", async (c) => {
-  const denied = internalAuth(c);
+  const denied = await internalAuth(c);
   if (denied) return denied;
 
   const db = c.env.DB;
@@ -5421,7 +5820,7 @@ app.post("/api/internal/sheets/products/batch", async (c) => {
   }
 
   if (hasWrite) {
-    catalogMemo = null;
+    purgeBootstrapCache(c);
   }
 
   return c.json({ ok: true, results, processed: results.length });
@@ -5429,7 +5828,7 @@ app.post("/api/internal/sheets/products/batch", async (c) => {
 
 // GET /api/internal/bot/price — tra gia voi bot AI
 app.get("/api/internal/bot/price", async (c) => {
-  const denied = internalAuth(c);
+  const denied = await internalAuth(c);
   if (denied) return denied;
 
   const sku = normalizeSku(c.req.query("sku") || "");
@@ -5503,7 +5902,7 @@ app.get("/api/internal/bot/price", async (c) => {
 
 // POST /api/internal/bot/check-cart — kiem tra gio hang cho bot
 app.post("/api/internal/bot/check-cart", async (c) => {
-  const denied = internalAuth(c);
+  const denied = await internalAuth(c);
   if (denied) return denied;
 
   const db = c.env.DB;
@@ -5569,7 +5968,7 @@ app.post("/api/internal/bot/check-cart", async (c) => {
 
 // POST /api/internal/bot/order-log — chuyen don tu Bot AI sang Google Sheet
 app.post("/api/internal/bot/order-log", async (c) => {
-  const denied = internalAuth(c);
+  const denied = await internalAuth(c);
   if (denied) return denied;
 
   const webhookUrl = (c.env as any).SHEETS_LOG_WEBHOOK_URL || "";
@@ -5598,8 +5997,99 @@ app.post("/api/internal/bot/order-log", async (c) => {
 });
 
 // ============================================================================
-// Fallback for non-API routes -> delegate to Static Assets (SPA handling)
-app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
+// Dynamic OpenGraph / SEO metadata injection on root HTML requests (?produkt= / ?kategoria=)
+function injectSeoMetadata(
+  res: Response,
+  meta: { title: string; description: string; url: string; image?: string },
+): Response {
+  if (typeof HTMLRewriter === "undefined") return res;
+  const rewriter = new HTMLRewriter()
+    .on("title", {
+      element(el) {
+        el.setInnerContent(meta.title);
+      },
+    })
+    .on('meta[name="description"]', {
+      element(el) {
+        el.setAttribute("content", meta.description);
+      },
+    })
+    .on('meta[property="og:title"]', {
+      element(el) {
+        el.setAttribute("content", meta.title);
+      },
+    })
+    .on('meta[property="og:description"]', {
+      element(el) {
+        el.setAttribute("content", meta.description);
+      },
+    })
+    .on('meta[property="og:url"]', {
+      element(el) {
+        el.setAttribute("content", meta.url);
+      },
+    })
+    .on('link[rel="canonical"]', {
+      element(el) {
+        el.setAttribute("href", meta.url);
+      },
+    });
+  if (meta.image) {
+    rewriter.on('meta[property="og:image"]', {
+      element(el) {
+        el.setAttribute("content", meta.image);
+      },
+    });
+  }
+  return rewriter.transform(res);
+}
 
-export default app;
+// Fallback for non-API routes -> delegate to Static Assets (SPA handling + dynamic SEO)
+app.all("*", async (c) => {
+  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+  const contentType = assetRes.headers.get("content-type") || "";
+  if (!contentType.includes("text/html") || c.req.path !== "/") {
+    return assetRes;
+  }
+  const prodId = (c.req.query("produkt") || "").trim();
+  const cat = (c.req.query("kategoria") || "").trim();
+  if (!prodId && !cat) {
+    return assetRes;
+  }
+  try {
+    const catalog = await loadCatalogWithCache(c);
+    if (prodId) {
+      const p = catalog.products.find((x) => x.id === prodId || x.sku === prodId);
+      if (p) {
+        const img = p.imageUrl
+          ? p.imageUrl.startsWith("http")
+            ? p.imageUrl
+            : `https://mixhurtwolka.shop${p.imageUrl.startsWith("/") ? "" : "/"}${p.imageUrl}`
+          : undefined;
+        const priceNote = p.packPrice > 0 ? ` — ${p.packPrice.toFixed(2)} zł netto/pak.` : "";
+        return injectSeoMetadata(assetRes, {
+          title: `${p.name} — Hurtownia Mix Hurt Wolka`,
+          description: `${p.category} • Pakiet ${p.packSize} szt.${priceNote}. Wysyłka 24h PL i UE z Wólki Kosowskiej.`,
+          url: `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`,
+          image: img,
+        });
+      }
+    }
+    if (cat && VALID_CATEGORIES.has(cat)) {
+      return injectSeoMetadata(assetRes, {
+        title: `${cat} (hurt) — Mix Hurt Wolka`,
+        description: `Oferta hurtowa w kategorii ${cat} — pełne pakiety i kartony z Wólki Kosowskiej, wysyłka 24h PL i UE.`,
+        url: `https://mixhurtwolka.shop/?kategoria=${encodeURIComponent(cat)}`,
+      });
+    }
+  } catch {
+    // Serve original HTML safely if catalog lookup fails
+  }
+  return assetRes;
+});
+
+export default {
+  fetch: app.fetch,
+  scheduled,
+} satisfies ExportedHandler<AppEnv>;
 export { scheduled as onScheduled };
