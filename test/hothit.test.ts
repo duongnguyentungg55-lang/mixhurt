@@ -7,10 +7,15 @@ describe("Hot Hit admin API", () => {
   it("updates scores and marks/unmarks a product as posted", async () => {
     const login = await SELF.fetch(url("/api/admin/login"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "https://example.com" },
       body: JSON.stringify({ username: "admin", password: "test-admin-password-123" }),
     });
-    const headers = { "Content-Type": "application/json", Cookie: login.headers.get("Set-Cookie")!.split(";")[0] };
+    expect(login.status).toBe(200);
+    const headers = {
+      "Content-Type": "application/json",
+      Origin: "https://example.com",
+      Cookie: login.headers.get("Set-Cookie")!.split(";")[0],
+    };
     const post = (p: string, body: unknown) =>
       SELF.fetch(url(p), { method: "POST", headers, body: JSON.stringify(body) });
     const posted = async () => {
