@@ -5,3 +5,6 @@ __pycache__/
 .wrangler/
 dist/
 node_modules/
+scripts/backups/
+.r2-migrate-state.json
+migrate-media-to-r2-updates.sql

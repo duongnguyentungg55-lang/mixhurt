@@ -377,7 +377,7 @@ async function scrapeSource(source) {
     else if (/bestsell/i.test(itemHtml)) badge = "BESTSELLER";
     else if (/hit/i.test(itemHtml)) badge = "HIT SEZONU";
 
-    const group = categorizeGroup(name, `${category} ${description}`);
+    const group = categorizeGroup(name, `${source.group || ""} ${description}`);
     const sku = `${source.name.replace(/[^a-z0-9]/gi, "-").toUpperCase()}-${Date.now()}-${count}`;
 
     products.push({
@@ -575,7 +575,7 @@ registerSkill('competitor-news-monitor', async (payload, env, ctx) => {
             score: r.score,
             status: r.status,
           })),
-          cached_at: r.fetched_at,
+          cached_at: cached.results[0]?.fetched_at || now,
           processedAt: now,
         };
       }
@@ -691,7 +691,7 @@ export async function handleSkillRoute(request, env, ctx) {
 
   // Image proxy: tránh chặn hotlink / CORS khi hiển thị ảnh từ nguồn sỉ ngoài
   if (url.pathname === '/api/skills/image-proxy') {
-    return handleImageProxy(request);
+    return handleImageProxy(request, env);
   }
 
   const skillName = url.pathname.replace('/api/skills/', '').replace(/\/+$/, '');
@@ -757,7 +757,39 @@ export async function runScheduledSkills(event, env, ctx) {
 // Image proxy: fetch ảnh từ URL ngoài và trả về với CORS header an toàn
 // ============================================================================
 
-async function handleImageProxy(request) {
+const ALLOWED_IMAGE_PROXY_HOSTS = new Set([
+  "mixhurtwolka.shop",
+  "www.mixhurtwolka.shop",
+  "images.unsplash.com",
+  ...COMPETITOR_SOURCES.map((s) => {
+    try {
+      return new URL(s.url).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  }).filter(Boolean),
+]);
+
+function isAllowedProxyHost(hostname, env) {
+  const host = String(hostname || "").toLowerCase();
+  if (!host || host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".local")) {
+    return false;
+  }
+  if (ALLOWED_IMAGE_PROXY_HOSTS.has(host)) return true;
+  for (const allowed of ALLOWED_IMAGE_PROXY_HOSTS) {
+    if (host.endsWith(`.${allowed}`)) return true;
+  }
+  const extra = String(env?.ALLOWED_PROXY_HOSTS || "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  return extra.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+}
+
+async function handleImageProxy(request, env) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return Response.json({ ok: false, error: "Chỉ hỗ trợ GET" }, { status: 405 });
+  }
   const url = new URL(request.url);
   const targetUrl = url.searchParams.get("url");
   if (!targetUrl) {
@@ -774,14 +806,23 @@ async function handleImageProxy(request) {
     return Response.json({ ok: false, error: "URL không hợp lệ" }, { status: 400 });
   }
 
+  if (!isAllowedProxyHost(parsed.hostname, env)) {
+    return Response.json({ ok: false, error: "Tên miền nguồn ảnh không nằm trong danh sách cho phép" }, { status: 403 });
+  }
+
   try {
-    const res = await fetchWithTimeout(targetUrl, {
+    const res = await fetchWithTimeout(parsed.toString(), {
+      redirect: "manual",
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
         "Referer": "https://mixhurtwolka.shop/",
         "Accept": "image/*,*/*",
       },
-    }, 20000);
+    }, 15000);
+
+    if (res.status >= 300 && res.status < 400) {
+      return Response.json({ ok: false, error: "Không cho phép redirect từ nguồn ảnh" }, { status: 502 });
+    }
 
     if (!res.ok) {
       return Response.json({ ok: false, error: `Nguồn ảnh trả về ${res.status}` }, { status: 502 });
@@ -802,11 +843,8 @@ async function handleImageProxy(request) {
       status: 200,
       headers: {
         "content-type": contentType,
-        "cache-control": "public, max-age=86400, immutable",
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET",
-        "access-control-allow-headers": "Range",
-        "accept-ranges": "bytes",
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
       },
     });
   } catch (err) {

@@ -122,9 +122,13 @@ async function main() {
   const orphanMedia = [];   // anh media_assets khong duoc tham chieu o man gi cung
   const mediaUrlsInD1 = new Set();
   for (const m of mediaRows) {
-    // data_base64 luu trong cot, khong co URL; dung id/created_at lam khoa. Ta coi anh "mo co"
-    // neu id/byte_size khong trung voi bat ky tham chieu nao.
-    const isReferenced = usedElsewhere.has(m.id) || refImageUrls.has(m.id) || refImageUrls.has(`/${m.id}`);
+    const mediaPath = `/api/media/${m.id}`;
+    const isReferenced =
+      usedElsewhere.has(m.id) ||
+      usedElsewhere.has(mediaPath) ||
+      refImageUrls.has(m.id) ||
+      refImageUrls.has(`/${m.id}`) ||
+      refImageUrls.has(mediaPath);
     if (!isReferenced) orphanMedia.push(m);
     else mediaUrlsInD1.add(m.id);
   }
@@ -136,8 +140,8 @@ async function main() {
     content_type: m.content_type || "",
     byte_size: m.byte_size || 0,
     created_at: m.created_at || "",
-    su_dung_boi_viber: usedElsewhere.has(m.id) ? "co" : "khong",
-    su_dung_boi_fb_queue: usedElsewhere.has(m.id) ? "co" : "khong",
+    su_dung_boi_viber: usedElsewhere.has(m.id) || usedElsewhere.has(`/api/media/${m.id}`) ? "co" : "khong",
+    su_dung_boi_fb_queue: usedElsewhere.has(m.id) || usedElsewhere.has(`/api/media/${m.id}`) ? "co" : "khong",
   }));
   writeCsv(path.join(REPORTS_DIR, "orphan-media.csv"), ["stt","media_id","content_type","byte_size","created_at","su_dung_boi_viber","su_dung_boi_fb_queue"], orphanRows);
   console.log(`[migrate-media-to-r2] Da ghi reports/orphan-media.csv (${orphanRows.length} hang). KHONG tu xoa.`);
@@ -171,9 +175,11 @@ async function main() {
     const tmpFile = path.join(REPO_ROOT, `.r2-tmp-${m.id}${ext}`);
     fs.writeFileSync(tmpFile, buffer);
 
+    let uploadOk = false;
     if (APPLY) {
       const res = await r2Upload(objectKey, tmpFile, m.content_type || "image/webp");
       if (res.ok) {
+        uploadOk = true;
         uploaded++;
         const r2Url = res.url;
         sqlLines.push(`UPDATE products SET image_url = '${r2Url.replace(/'/g, "''")}', updated_at = strftime('%s','now')*1000 WHERE image_url = '${(m.id).replace(/'/g,"''")}' OR image_url LIKE '%/${m.id}%';`);
@@ -184,7 +190,7 @@ async function main() {
       sqlLines.push(`-- TODO: upload ${objectKey} len R2 (Cache-Control: public, max-age=31536000, immutable), sau do cap nhat products image_url thanh URL R2.`); 
     }
     try { fs.unlinkSync(tmpFile); } catch {}
-    if (APPLY) {
+    if (APPLY && uploadOk) {
       state.done.push(m.id); state.lastOffset++;
       if (state.done.length % BATCH_SIZE === 0) writeJsonFile(STATE_FILE, state);
     }

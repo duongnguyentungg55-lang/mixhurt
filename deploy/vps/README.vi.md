@@ -44,16 +44,15 @@ sudo systemctl status cloudflared --no-pager
 curl -fsS http://127.0.0.1:8787/
 ```
 
-## 3. Trỏ tên miền (bắt buộc làm trên Dashboard)
+## 3. Khuyến nghị kiến trúc (KHÔNG trỏ domain chính vào `wrangler dev` trên VPS)
 
-⚠️ **CẢNH BÁO DNS:** `mixhurtwolka.shop` và `www.mixhurtwolka.shop` hiện là **Custom Domains** của Worker trực tiếp (site trả về HTTP 200 hôm nay). Việc trỏ chúng sang Cloudflare Tunnel yêu cầu:
+> **⚠️ KHUYẾN CÁO CHUYÊN GIA:** **Giữ `mixhurtwolka.shop` và `www.mixhurtwolka.shop` chạy trực tiếp trên Cloudflare Workers Edge + D1 + R2** (uptime 99.99%, `caches.default` toàn cầu, binding `AI`/`IMAGES` gốc). `wrangler dev` chỉ là trình giả lập đơn luồng cho môi trường dev (dùng SQLite cục bộ tách rời D1 production, dễ tạo điểm lỗi đơn Single Point of Failure).
+>
+> **Chỉ dùng VPS làm node tác vụ nền** (chạy Hermes Agent, scraper, Viber bridge, nén ảnh đẩy lên R2, backup D1 định kỳ) hoặc gắn subdomain thử nghiệm nội bộ như `vps.mixhurtwolka.shop`.
 
-1. Vào **Workers & Pages → mixhurtwolka → Settings → Domains**, **xóa** hai Custom Domain này.
-2. Vào **Zero Trust → Networks → Tunnels → VPS mixhurt-pl → Public Hostname**, thêm:
-   - `mixhurtwolka.shop` → `http://localhost:8787`
-   - `www.mixhurtwolka.shop` → `http://localhost:8787`
-
-👉 **Khuyên dùng thử trước** bằng một subdomain như `vps.mixhurtwolka.shop` trước khi chuyển tên miền chính.
+Nếu vẫn muốn kiểm thử qua Cloudflare Tunnel bằng subdomain phụ (`vps.mixhurtwolka.shop`):
+1. Vào **Zero Trust → Networks → Tunnels → VPS mixhurt-pl → Public Hostname**.
+2. Thêm `vps.mixhurtwolka.shop` → `http://localhost:8787`.
 
 API token hiện tại **không có quyền Tunnel/DNS**, nên bước trên phải thực hiện thủ công trên Cloudflare Dashboard.
 

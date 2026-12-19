@@ -234,4 +234,52 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
     });
     expect(unauthPub.status).toBe(401);
   });
+
+  it("blocks invalid Bearer tokens on /api/internal/* and unauthenticated /api/skills/* requests", async () => {
+    const internalRes = await SELF.fetch("https://mixhurtwolka.shop/api/internal/sheets/products", {
+      headers: { Authorization: "Bearer forged-invalid-token" },
+    });
+    expect(internalRes.status).toBe(401);
+
+    const proxyRes = await SELF.fetch("https://mixhurtwolka.shop/api/skills/image-proxy?url=https://example.com/a.jpg");
+    expect(proxyRes.status).toBe(401);
+
+    const skillRes = await SELF.fetch("https://mixhurtwolka.shop/api/skills/competitor-news-monitor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://mixhurtwolka.shop" },
+      body: JSON.stringify({}),
+    });
+    expect(skillRes.status).toBe(401);
+
+    const healthRes = await SELF.fetch("https://mixhurtwolka.shop/api/skills/health");
+    expect(healthRes.status).toBe(200);
+  });
+
+  it("fails closed when state-changing admin request lacks Origin, Referer, Fetch-Site, and X-Requested-With", () => {
+    expect(
+      isAllowedAdminOrigin(
+        new Request("https://mixhurtwolka.shop/api/admin/settings", {
+          method: "PUT",
+        }),
+      ),
+    ).toBe(false);
+
+    expect(
+      isAllowedAdminOrigin(
+        new Request("https://mixhurtwolka.shop/api/admin/settings", {
+          method: "PUT",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects unsigned POST requests to /api/messenger/webhook", async () => {
+    const res = await SELF.fetch("https://mixhurtwolka.shop/api/messenger/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entry: [] }),
+    });
+    expect([401, 403, 503]).toContain(res.status);
+  });
 });

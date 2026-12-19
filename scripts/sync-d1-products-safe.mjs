@@ -10,7 +10,7 @@
 
 import fs from "fs";
 import path from "path";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 
 const DB_NAME = process.argv[2] || "mixhurtwolka-db";
 const JSON_PATH = path.resolve("public/pimg/extra-products.json");
@@ -27,10 +27,16 @@ function sqlEscape(s) {
 }
 
 function wrangler(cmd) {
-  return execSync(`npx wrangler d1 execute ${DB_NAME} --remote --command="${cmd}"`, {
-    stdio: ["pipe", "pipe", "pipe"],
-    timeout: 300000,
-  }).stdout.toString();
+  return execFileSync(
+    "npx",
+    ["wrangler", "d1", "execute", DB_NAME, "--remote", "--json", "--command", cmd],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 50 * 1024 * 1024,
+      timeout: 300000,
+    },
+  );
 }
 
 function getD1Skus() {
@@ -39,7 +45,7 @@ function getD1Skus() {
     "SELECT sku, is_published FROM products;",
   );
   const parsed = JSON.parse(out);
-  const rows = parsed.results || [];
+  const rows = (Array.isArray(parsed) ? parsed[0]?.results : parsed?.results) || [];
   const skus = new Set();
   const unpublished = new Set();
   for (const r of rows) {
@@ -66,7 +72,9 @@ function buildInsert(p, isPublished) {
   const category = sqlEscape(String(p.category || ""));
   const name = sqlEscape(String(p.name || ""));
   const packSize = Number(p.packSize || 1);
-  const packPrice = Number(p.packPrice || 0);
+  const rawPrice = Number(p.packPrice || 0);
+  const packPrice = rawPrice > 0 ? rawPrice : 0.01;
+  const effectivePublished = rawPrice > 0 && isPublished ? 1 : 0;
   const variant = sqlEscape(String(p.variant || ""));
   const badge = sqlEscape(String(p.badge || ""));
   const stock = sqlEscape(String(p.stock || "Dostępny"));
@@ -75,7 +83,7 @@ function buildInsert(p, isPublished) {
   const sortOrder = Number(p.sortOrder || 0);
   const createdAt = Number(p.createdAt || Date.now());
   const updatedAt = Number(p.updatedAt || Date.now());
-  return `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published) VALUES ('${id}', '${sku}', '${category}', '${name}', ${packSize}, ${packPrice}, '${variant}', '${badge}', '${stock}', '${imageUrl}', '${desc}', ${sortOrder}, ${createdAt}, ${updatedAt}, ${isPublished ? 1 : 0});`;
+  return `INSERT OR IGNORE INTO products (id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published) VALUES ('${id}', '${sku}', '${category}', '${name}', ${packSize}, ${packPrice}, '${variant}', '${badge}', '${stock}', '${imageUrl}', '${desc}', ${sortOrder}, ${createdAt}, ${updatedAt}, ${effectivePublished});`;
 }
 
 async function main() {

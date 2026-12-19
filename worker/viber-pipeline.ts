@@ -113,12 +113,8 @@ export async function ensureViberSettings(
     .first<ViberSettingsRow>();
 
   const now = Date.now();
-  // Token đọc từ Worker Secrets (env.*), KHÔNG lưu/văn bản thô trong D1.
-  const bridgeTokenFromEnv = (env as any)?.BRIDGE_TOKEN ? String((env as any).BRIDGE_TOKEN).trim() : "";
-  const viberBotTokenFromEnv = (env as any)?.VIBER_BOT_TOKEN ? String((env as any).VIBER_BOT_TOKEN).trim() : "";
-
-  const resolvedBridgeToken = bridgeTokenFromEnv || (existing?.bridge_token || `mhw_vbr_${generateSecureToken(20)}`);
-  const resolvedViberBotToken = viberBotTokenFromEnv || (existing?.viber_bot_token || "");
+  // Token đọc trực tiếp từ Worker Secrets (env.*), TUYỆT ĐỐI KHÔNG ghi secret thô vào D1.
+  const bridgeTokenFallback = existing?.bridge_token || `mhw_vbr_${generateSecureToken(20)}`;
 
   if (!existing) {
     await db
@@ -127,18 +123,10 @@ export async function ensureViberSettings(
           id, enabled, groups_only, allowed_groups, auto_publish, markup_percent,
           price_rounding, default_category, default_pack_size, auto_logo, logo_position,
           logo_opacity, logo_scale, viber_bot_token, bridge_token, updated_at
-        ) VALUES (1, 1, 1, '', 1, 0, 1, 'Odzież', 6, 1, 'bottom-right', 0.9, 0.24, ?, ?, ?)`,
+        ) VALUES (1, 1, 1, '', 1, 0, 1, 'Odzież', 6, 1, 'bottom-right', 0.9, 0.24, '', ?, ?)`,
       )
-      .bind(resolvedViberBotToken, resolvedBridgeToken, now)
+      .bind(bridgeTokenFallback, now)
       .run();
-  } else {
-    // Chỉ ghi lại nếu env cung cấp token mới (không ghi token thô vào D1 khi env có sẵn).
-    if (bridgeTokenFromEnv || viberBotTokenFromEnv) {
-      await db
-        .prepare(`UPDATE viber_settings SET viber_bot_token = ?, bridge_token = ?, updated_at = ? WHERE id = 1`)
-        .bind(resolvedViberBotToken, resolvedBridgeToken, now)
-        .run();
-    }
   }
 
   const row = await db
@@ -211,7 +199,7 @@ export function serializeViberItem(row: ViberIngestRow): SerializedViberItem {
     extracted,
     supplierPrice: row.supplier_price === null ? null : Number(row.supplier_price),
     finalPrice: row.final_price === null ? null : Number(row.final_price),
-    markupPercent: Number(row.markup_percent ?? 20),
+    markupPercent: Number(row.markup_percent ?? 0),
     status: row.status,
     statusReason: row.status_reason,
     productId: row.product_id,
@@ -336,8 +324,8 @@ export async function processIncomingViberMessage(
   product: Awaited<ReturnType<typeof insertProductFromViber>> | null;
   watermarked: boolean;
 }> {
-  const settingsRow = await ensureViberSettings(env.DB);
-  const config = serializeViberConfig(settingsRow);
+  const settingsRow = await ensureViberSettings(env.DB, env);
+  const config = serializeViberConfig(settingsRow, env);
   const now = Date.now();
 
   const rawChatType = (input.chatType || "group").trim().toLowerCase();
@@ -528,11 +516,31 @@ export async function processIncomingViberMessage(
     return { item: serializeViberItem(row!), product: null, watermarked };
   }
 
-  // 4) Calculate markup price and decide auto-publish vs draft
+  // 4) Calculate markup price and guard non-PLN currencies (never publish EUR/USD/VND as PLN!)
   const markupPct = input.markupPercent ?? config.markupPercent;
-  const supplierPrice = extracted.supplierPackPrice;
+  const rawSupplierPrice = extracted.supplierPackPrice;
+  const currency = extracted.currency || "PLN";
+  let supplierPrice = rawSupplierPrice;
+  let fxNote = "";
+  let currencyRequiresReview = false;
+
+  if (rawSupplierPrice !== null && currency !== "PLN") {
+    const eurRate = Number((env as any)?.EUR_PLN_RATE || 0);
+    const usdRate = Number((env as any)?.USD_PLN_RATE || 0);
+    if (currency === "EUR" && eurRate > 0) {
+      supplierPrice = Math.round(rawSupplierPrice * eurRate * 100) / 100;
+      fxNote = ` (przeliczono z ${rawSupplierPrice} EUR × ${eurRate})`;
+    } else if (currency === "USD" && usdRate > 0) {
+      supplierPrice = Math.round(rawSupplierPrice * usdRate * 100) / 100;
+      fxNote = ` (przeliczono z ${rawSupplierPrice} USD × ${usdRate})`;
+    } else {
+      currencyRequiresReview = true;
+      fxNote = ` (waluta ${currency} — brak kursu PLN, wymaga akceptacji ceny)`;
+    }
+  }
+
   const finalPrice =
-    supplierPrice !== null
+    supplierPrice !== null && !currencyRequiresReview
       ? applyMarkupAndRounding(supplierPrice, markupPct, config.priceRounding)
       : null;
 
@@ -540,14 +548,16 @@ export async function processIncomingViberMessage(
     config.enabled &&
     config.autoPublish &&
     !input.forceDraft &&
+    !currencyRequiresReview &&
     finalPrice !== null &&
     finalPrice > 0 &&
     extracted.name.trim().length > 0;
 
   let createdProduct: Awaited<ReturnType<typeof insertProductFromViber>> | null = null;
   let status = "draft";
-  let statusReason =
-    finalPrice === null
+  let statusReason = currencyRequiresReview
+    ? `Szkic: wykryto cenę w walucie ${currency} (${rawSupplierPrice})${fxNote}`
+    : finalPrice === null
       ? "Szkic: nie wykryto ceny na zdjęciu ani w opisie — wpisz cenę i opublikuj"
       : "Zapisano jako szkic do akceptacji";
 
@@ -566,8 +576,8 @@ export async function processIncomingViberMessage(
     });
     status = "published";
     statusReason = watermarked
-      ? `Opublikowano automatycznie (marża +${markupPct}%, logo dodane)`
-      : `Opublikowano automatycznie (marża +${markupPct}%)`;
+      ? `Opublikowano automatycznie (marża +${markupPct}%${fxNote}, logo dodane)`
+      : `Opublikowano automatycznie (marża +${markupPct}%${fxNote})`;
   }
 
   await env.DB.prepare(

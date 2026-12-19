@@ -7,16 +7,22 @@
 
 import fs from "fs";
 import path from "path";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 
 const DB_NAME = process.argv[2] || "mixhurtwolka-db";
 const JSON_PATH = path.resolve("public/pimg/extra-products.json");
 
 function wrangler(cmd) {
-  return execSync(`npx wrangler d1 execute ${DB_NAME} --remote --command="${cmd}"`, {
-    stdio: ["pipe", "pipe", "pipe"],
-    timeout: 180000,
-  }).stdout.toString();
+  return execFileSync(
+    "npx",
+    ["wrangler", "d1", "execute", DB_NAME, "--remote", "--json", "--command", cmd],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 50 * 1024 * 1024,
+      timeout: 180000,
+    },
+  );
 }
 
 function normSku(s) {
@@ -60,7 +66,7 @@ async function main() {
       "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products ORDER BY sku;",
     );
     const parsed = JSON.parse(out);
-    d1Rows = parsed.results || [];
+    d1Rows = (Array.isArray(parsed) ? parsed[0]?.results : parsed?.results) || [];
     console.log(`   Tong so san pham trong D1 remote: ${d1Rows.length}`);
   } catch (err) {
     d1Error = err.message;
