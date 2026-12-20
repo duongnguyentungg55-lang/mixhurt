@@ -1,2 +1,0 @@
-id,source,chat_type,chat_name,sender_name,raw_text,supplier_price,final_price,markup_percent,status,status_reason,note
-,,,,,,,,,,,,"CHUA CO DU LIEU: can truy van D1 viber_ingest_items. Chay scripts/gen-viber-drafts.mjs khi co quyen D1 de lay 90 muc draft loi 'nie wykryto ceny'."
