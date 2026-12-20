@@ -435,50 +435,69 @@
     <!-- 4. CATALOG SECTION -->
     <main id="katalog" class="max-w-7xl mx-auto px-2.5 sm:px-5 py-4 sm:py-6 scroll-mt-24">
 
-        <div class="glass rounded-2xl p-3 sm:p-4 mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2.5">
-                <div>
-                    <h2 class="font-display text-xl sm:text-2xl font-bold tracking-tight">Katalog Hurtowy</h2>
-                    <p id="catalogCountText" class="text-xs sub-text mt-0.5 font-mono tabular-nums">Ładowanie oferty z bazy...</p>
+        <div class="glass rounded-2xl p-3 sm:p-4 mb-5 w-full col-span-full flex flex-col lg:flex-row lg:flex-nowrap items-stretch lg:items-center justify-between gap-2.5">
+            <div class="flex flex-nowrap items-center gap-2.5 min-w-0">
+                <h2 class="font-display text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap shrink-0">Katalog Hurtowy</h2>
+                <p id="catalogCountText" class="hidden" aria-hidden="true"></p>
+
+                <div id="catalogAllMenuWrap" class="relative shrink-0">
+                    <button
+                        type="button"
+                        id="btnAllProductsMenu"
+                        data-action="toggle-all-products-menu"
+                        aria-expanded="false"
+                        aria-haspopup="menu"
+                        class="h-10 px-3.5 rounded-xl bg-muted hover:opacity-90 border border-soft text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                        <span>📦</span>
+                        <span id="btnAllProductsLabel">Wszystkie produkty</span>
+                        <span aria-hidden="true" class="text-[10px] sub-text">▾</span>
+                    </button>
+
+                    <div
+                        id="catalogAllMenu"
+                        role="menu"
+                        class="hidden absolute left-0 top-full mt-2 w-72 sm:w-80 glass rounded-2xl shadow-2xl border border-soft p-2.5 z-50 max-h-[70vh] overflow-y-auto animate-fade-in"
+                    >
+                        <div class="px-2.5 pt-1 pb-1.5 text-[10px] font-mono font-bold uppercase tracking-wider sub-text">Kategorie produktów</div>
+                        <div id="catalogAllMenuCats" class="space-y-0.5"></div>
+                        <div class="my-2 border-t border-soft"></div>
+                        <div class="px-2.5 pt-1 pb-1.5 text-[10px] font-mono font-bold uppercase tracking-wider sub-text">Produktów na stronę</div>
+                        <div id="catalogAllMenuSizes" class="space-y-0.5"></div>
+                    </div>
                 </div>
-                <button type="button"
-                    id="btnCopyViewLink"
-                    data-action="copy-view-link"
-                    title="Kopiuj bezpośredni link do wybranej kategorii / grupy"
-                    class="px-3 py-2 rounded-xl bg-muted hover:opacity-85 border border-soft text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5"
-                >
-                    <span>🔗 Kopiuj link</span>
-                </button>
+
                 <button
                     type="button"
                     id="btnClearCatFilters"
                     data-action="reset-filters"
-                    class="hidden px-3 py-2 rounded-xl btn-cta text-white text-xs font-extrabold transition cursor-pointer"
+                    class="hidden h-10 px-3 rounded-xl btn-cta text-white text-xs font-extrabold transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                     ✕ Resetuj filtry
                 </button>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-                <div class="inline-flex bg-muted border border-soft rounded-xl p-1">
-                    <button type="button" id="btnViewGrid" data-view-mode="grid" class="view-btn-active px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+            <div class="flex flex-nowrap items-center gap-2 shrink-0 overflow-x-auto no-scrollbar lg:overflow-visible">
+                <div class="h-10 inline-flex items-center bg-muted border border-soft rounded-xl p-1 shrink-0">
+                    <button type="button" id="btnViewGrid" data-view-mode="grid" class="view-btn-active h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
                         Kafelki
                     </button>
-                    <button type="button" id="btnViewTable" data-view-mode="table" class="view-btn-idle px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"/></svg>
+                    <button type="button" id="btnViewTable" data-view-mode="table" class="view-btn-idle h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"/></svg>
                         Lista hurtowa
                     </button>
                 </div>
 
-                <select id="pageSizeSelect" aria-label="Produktów na stronę" class="bg-muted border border-soft rounded-xl px-3 py-2 text-xs font-bold outline-none cursor-pointer">
+                <select id="pageSizeSelect" aria-label="Produktów na stronę" class="h-10 bg-muted border border-soft rounded-xl px-3 text-xs font-bold outline-none cursor-pointer shrink-0">
                     <option value="24" selected>24 / stronę</option>
                     <option value="48">48 / stronę</option>
                     <option value="96">96 / stronę</option>
                     <option value="200">200 / stronę</option>
+                    <option value="all" id="pageSizeAllOption">Wszystkie produkty</option>
                 </select>
 
-                <select id="sortSelect" class="bg-muted border border-soft rounded-xl px-3 py-2 text-xs font-bold outline-none cursor-pointer">
+                <select id="sortSelect" class="h-10 bg-muted border border-soft rounded-xl px-3 text-xs font-bold outline-none cursor-pointer shrink-0">
                     <option value="featured">Sortuj: Polecane</option>
                     <option value="price-asc">Cena rosnąco</option>
                     <option value="price-desc">Cena malejąco</option>
