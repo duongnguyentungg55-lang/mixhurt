@@ -1,6 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { callSkill } from "../src/skills/skillManager.js";
+import { callSkill, extractFirstImage } from "../src/skills/skillManager.js";
+import { MAX_STORED_MEDIA_BYTES } from "../worker/image-watermark";
 
 describe("Full 15k Catalog, Paginated Sitemap Index, Dynamic JSON-LD & Marketing Safety", () => {
   it("serves a valid XML Sitemap Index and paginated child sitemaps covering D1 + static products with <lastmod>", async () => {
@@ -113,5 +114,26 @@ describe("Full 15k Catalog, Paginated Sitemap Index, Dynamic JSON-LD & Marketing
       expect(data.firstComment).toContain("#WólkaKosowskaHurt");
       expect(data.caption).not.toMatch(/https?:\/\//i);
     }
+  });
+
+  it("enforces D1-safe Full HD media cap and extracts highest-resolution Full HD URLs in scraper", () => {
+    expect(MAX_STORED_MEDIA_BYTES).toBe(720 * 1024);
+    const maxBase64Bytes = Math.ceil((MAX_STORED_MEDIA_BYTES * 4) / 3);
+    expect(maxBase64Bytes).toBeLessThan(1_048_576);
+
+    const wpCardHtml = `<img src="https://example.com/uploads/item-300x300.jpg" srcset="https://example.com/uploads/item-300x300.jpg 300w, https://example.com/uploads/item-1920x1920.webp 1920w" />`;
+    expect(extractFirstImage(wpCardHtml, "https://example.com/")).toBe(
+      "https://example.com/uploads/item-1920x1920.webp",
+    );
+
+    const thumbOnlyHtml = `<img src="/wp-content/uploads/2026/toy-300x225.jpg" />`;
+    expect(extractFirstImage(thumbOnlyHtml, "https://hurtowniazabawek.pl/nowosci/")).toBe(
+      "https://hurtowniazabawek.pl/wp-content/uploads/2026/toy.jpg",
+    );
+
+    const zoomAttrHtml = `<img data-large_image="https://shop.pl/full/jacket.webp" src="https://shop.pl/thumb/jacket-150x150.jpg" />`;
+    expect(extractFirstImage(zoomAttrHtml, "https://shop.pl/")).toBe(
+      "https://shop.pl/full/jacket.webp",
+    );
   });
 });
