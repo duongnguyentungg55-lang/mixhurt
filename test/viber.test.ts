@@ -47,6 +47,7 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
         autoPublish: boolean;
         autoLogo: boolean;
         markupPercent: number;
+        priceRounding: number;
         bridgeToken: string;
       };
     };
@@ -54,6 +55,7 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
     expect(cfgData.config.autoPublish).toBe(true);
     expect(cfgData.config.autoLogo).toBe(true);
     expect(cfgData.config.markupPercent).toBe(0);
+    expect(cfgData.config.priceRounding).toBe(0);
     expect(cfgData.config.bridgeToken).toMatch(/^mhw_vbr_/);
 
     const bridgeToken = cfgData.config.bridgeToken;
@@ -147,6 +149,32 @@ describe("Viber Group Ingestion, Markup, Watermark & Webhook Pipeline", () => {
     expect(groupBody.publishedProducts.length).toBe(1);
     expect(groupBody.publishedProducts[0].sku).toBe("MHW-VBR-701");
     expect(groupBody.publishedProducts[0].packPrice).toBe(400);
+
+    // Exact decimal grosz price preservation (4.60 zł must stay 4.60 zł, NOT round to 5 zł)
+    const decimalRes = await SELF.fetch("https://example.com/api/viber/ingest", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${bridgeToken}`,
+      },
+      body: JSON.stringify({
+        chatType: "group",
+        chatId: "grp-wolka-1",
+        chatName: "Nguồn Sỉ Wólka",
+        externalMsgId: "grp-prod-decimal-102",
+        rawText: "Skarpety damskie paczka 1 szt 4.60 zł SKU: MHW-VBR-460",
+        watermarkedDataUrl: SAMPLE_PNG_DATA_URL,
+      }),
+    });
+    expect(decimalRes.status).toBe(201);
+    const decimalBody = (await decimalRes.json()) as {
+      results: Array<{ status: string; supplierPrice: number; finalPrice: number }>;
+      publishedProducts: Array<{ sku: string; packPrice: number }>;
+    };
+    expect(decimalBody.results[0].status).toBe("published");
+    expect(decimalBody.results[0].supplierPrice).toBe(4.6);
+    expect(decimalBody.results[0].finalPrice).toBe(4.6);
+    expect(decimalBody.publishedProducts[0].packPrice).toBe(4.6);
 
     // Deduplication check on repeat externalMsgId
     const dupRes = await SELF.fetch("https://example.com/api/viber/ingest", {

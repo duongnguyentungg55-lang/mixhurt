@@ -123,7 +123,7 @@ export async function ensureViberSettings(
           id, enabled, groups_only, allowed_groups, auto_publish, markup_percent,
           price_rounding, default_category, default_pack_size, auto_logo, logo_position,
           logo_opacity, logo_scale, viber_bot_token, bridge_token, updated_at
-        ) VALUES (1, 1, 1, '', 1, 0, 1, 'Odzież', 6, 1, 'bottom-right', 0.9, 0.24, '', ?, ?)`,
+        ) VALUES (1, 1, 1, '', 1, 0, 0, 'Odzież', 6, 1, 'bottom-right', 0.9, 0.24, '', ?, ?)`,
       )
       .bind(bridgeTokenFallback, now)
       .run();
@@ -163,7 +163,7 @@ export function serializeViberConfig(
     allowedGroups: row.allowed_groups || "",
     autoPublish: Number(row.auto_publish) === 1,
     markupPercent: Number(row.markup_percent ?? 0),
-    priceRounding: Number(row.price_rounding ?? 1),
+    priceRounding: Number(row.price_rounding ?? 0),
     defaultCategory,
     defaultPackSize: Math.max(1, Number(row.default_pack_size ?? 6)),
     autoLogo: Number(row.auto_logo) === 1,

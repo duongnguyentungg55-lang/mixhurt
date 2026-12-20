@@ -22,6 +22,8 @@
     <meta name="twitter:description" content="Bezpośredni import odzieży, AGD, zabawek, prezentów i palet z Wólki Kosowskiej. Zamów online na pakiety i kartony z rabatem do -10%.">
     <meta name="twitter:image" content="https://mixhurtwolka.shop/og-image.png">
     <link rel="canonical" href="https://mixhurtwolka.shop/">
+    <link rel="alternate" hreflang="pl-PL" href="https://mixhurtwolka.shop/">
+    <link rel="alternate" hreflang="x-default" href="https://mixhurtwolka.shop/">
     <link id="dynamicFavicon" rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
@@ -33,6 +35,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <script type="application/ld+json">
       {"@context":"https://schema.org","@type":"WholesaleStore","name":"Mix Hurt Wolka","url":"https://mixhurtwolka.shop","logo":"https://mixhurtwolka.shop/apple-touch-icon.png","image":"https://mixhurtwolka.shop/og-image.png","telephone":"+48880659992","areaServed":["PL","EU"],"priceRange":"$$","address":{"@type":"PostalAddress","addressLocality":"Wólka Kosowska","addressCountry":"PL"},"contactPoint":{"@type":"ContactPoint","telephone":"+48880659992","contactType":"sales","availableLanguage":["pl","vi","en"]}}
+    </script>
+    <script type="application/ld+json">
+      {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Jakie jest minimalne zamówienie w hurtowni Mix Hurt Wolka?","acceptedAnswer":{"@type":"Answer","text":"Minimalne zamówienie to już 1 pełna paczka lub karton hurtowy wybranego produktu — bez konieczności rejestracji konta."}},{"@type":"Question","name":"Jak szybko realizowana jest wysyłka z Wólki Kosowskiej?","acceptedAnswer":{"@type":"Answer","text":"Zamówienia hurtowe wysyłamy w ciągu 24 godzin kurierem DPD, InPost oraz za pobraniem (COD) na terenie całej Polski i Unii Europejskiej."}},{"@type":"Question","name":"Czy wystawiacie fakturę VAT oraz rabaty hurtowe?","acceptedAnswer":{"@type":"Answer","text":"Tak, na stronie podajemy ceny netto (bez VAT) oraz brutto (+23% VAT). Przy zamówieniach od 3 kartonów obowiązuje rabat ilościowy -5%, od 10 kartonów -10%, a dodatkowo działają kody rabatowe HURT5 i SWIETA."}}]}
     </script>
 </head>
 <body class="antialiased selection:bg-navy-900 selection:text-white pb-20 md:pb-0">
@@ -235,6 +240,7 @@
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2 pt-2 text-[11px] font-semibold text-slate-200">
+                        <span id="heroCatalogCount" class="px-3 py-1 rounded-full bg-amberbrand-500/20 border border-amberbrand-500/40 text-amberbrand-100 font-bold">✓ 15 000+ produktów w ofercie</span>
                         <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15">✓ Wysyłka 24h PL &amp; UE</span>
                         <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15">✓ Kartony i Palety</span>
                         <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15">✓ Rabat do -10%</span>
@@ -367,6 +373,13 @@
                     </button>
                 </div>
 
+                <select id="pageSizeSelect" aria-label="Produktów na stronę" class="bg-white border border-line rounded-2xl px-3.5 py-2 text-xs sm:text-sm font-semibold text-navy-900 focus:outline-none focus:border-navy-900 shadow-xs cursor-pointer">
+                    <option value="24" selected>24 / stronę</option>
+                    <option value="48">48 / stronę</option>
+                    <option value="96">96 / stronę</option>
+                    <option value="200">200 / stronę</option>
+                </select>
+
                 <select id="sortSelect" class="bg-white border border-line rounded-2xl px-4 py-2 text-xs sm:text-sm font-semibold text-navy-900 focus:outline-none focus:border-navy-900 shadow-xs cursor-pointer">
                     <option value="featured">Sortuj: Polecane</option>
                     <option value="price-asc">Cena rosnąco</option>
@@ -416,7 +429,7 @@
             </table>
         </div>
 
-        <div id="paginationWrap" class="mt-8 flex justify-center gap-2"></div>
+        <div id="paginationWrap" class="mt-8 flex flex-wrap items-center justify-center gap-2"></div>
 
         <div id="loadMoreWrap" class="hidden mt-8 text-center">
             <button type="button" id="btnLoadMore" data-action="load-more" class="px-7 py-3 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-sm font-bold shadow-sm transition cursor-pointer">
@@ -1204,14 +1217,14 @@
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                 <div>
                                     <label for="viberCfgMarkup" class="block text-[11px] font-semibold text-slate-600 mb-1">Marża (%)</label>
-                                    <input type="number" step="0.5" min="0" max="500" id="viberCfgMarkup" value="20" class="w-full px-3 py-2 rounded-xl border border-line text-xs font-bold">
+                                    <input type="number" step="0.5" min="0" max="500" id="viberCfgMarkup" value="0" class="w-full px-3 py-2 rounded-xl border border-line text-xs font-bold">
                                 </div>
                                 <div>
                                     <label for="viberCfgRounding" class="block text-[11px] font-semibold text-slate-600 mb-1">Zaokrąglenie</label>
                                     <select id="viberCfgRounding" class="w-full px-2.5 py-2 rounded-xl border border-line text-xs bg-white">
+                                        <option value="0" selected>Grosze (0.01 — dokładnie)</option>
                                         <option value="1">Co 1 zł</option>
                                         <option value="5">Co 5 zł</option>
-                                        <option value="0">Grosze (0.01)</option>
                                     </select>
                                 </div>
                                 <div>
