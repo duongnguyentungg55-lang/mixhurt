@@ -473,10 +473,9 @@
   border-color: rgba(24, 16, 45, 0.14);
 }
 
-/* Netto / Brutto subtle visual emphasis in product cards */
-html[data-tax="brutto"] #productGrid .text-amberbrand-600,
-html[data-tax="brutto"] #bestsellerGrid .text-amberbrand-600 {
-  font-size: 0.95rem;
+/* Clean tabular numerals on Option B pack breakdown lines */
+.pack-calc-line {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Scrollbar matching active theme */
