@@ -15,6 +15,7 @@ export default defineConfig({
           bindings: {
             TEST_MIGRATIONS: migrations,
             ADMIN_PASSWORD: "test-admin-password-123",
+            BOT_API_TOKEN: "test-bot-token-secret",
           },
         },
       };

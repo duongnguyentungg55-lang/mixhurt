@@ -110,13 +110,14 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
   it("enforces admin auth on PATCH /api/admin/products/:id/price and DELETE /api/admin/products/:id", async () => {
     const unauthPrice = await SELF.fetch("https://mixhurtwolka.shop/api/admin/products/p1/price", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: "https://mixhurtwolka.shop" },
       body: JSON.stringify({ packPrice: 12.5 }),
     });
     expect(unauthPrice.status).toBe(401);
 
     const unauthDelete = await SELF.fetch("https://mixhurtwolka.shop/api/admin/products/p1", {
       method: "DELETE",
+      headers: { Origin: "https://mixhurtwolka.shop" },
     });
     expect(unauthDelete.status).toBe(401);
 
