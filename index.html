@@ -213,7 +213,7 @@
                         id="searchMobile"
                         placeholder="Szukaj produktu, SKU lub zdjęciem..."
                         data-i18n-ph="search_mobile_ph"
-                        class="w-full h-10 pl-10 pr-24 bg-muted border border-soft rounded-xl text-sm outline-none"
+                        class="w-full h-10 pl-10 pr-20 bg-muted border border-soft rounded-xl text-sm outline-none"
                     >
                     <svg class="w-4 h-4 sub-text absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
@@ -222,7 +222,7 @@
                         type="button"
                         data-action="open-image-search"
                         title="Szukaj produktem ze zdjęcia (AI)"
-                        class="btn-cta absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-white text-[11px] font-extrabold cursor-pointer"
+                        class="btn-cta absolute right-1 top-1/2 -translate-y-1/2 h-8 inline-flex items-center gap-1 px-2.5 rounded-lg text-white text-[11px] font-extrabold whitespace-nowrap cursor-pointer"
                     >
                         <span>📷 AI</span>
                     </button>
@@ -232,21 +232,21 @@
         </div>
 
         <!-- Compact Mobile/Tablet Theme, Language & Tax Strip -->
-        <div class="xl:hidden max-w-7xl mx-auto mt-1.5 flex flex-wrap items-center justify-between gap-1.5 px-0.5">
-            <div class="inline-flex items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-bold">
-                <button type="button" data-set-theme="sunset" class="theme-pill is-active px-2 py-1 rounded-lg cursor-pointer">🌅 Sunset</button>
-                <button type="button" data-set-theme="neon" class="theme-pill px-2 py-1 rounded-lg cursor-pointer">⚡ Neon</button>
-                <button type="button" data-set-theme="cobalt" class="theme-pill px-2 py-1 rounded-lg cursor-pointer">💎 Cobalt</button>
+        <div class="xl:hidden max-w-7xl mx-auto mt-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 px-0.5">
+            <div class="grid grid-cols-3 sm:inline-flex items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-bold w-full sm:w-auto" role="group" aria-label="Motyw kolorystyczny">
+                <button type="button" data-set-theme="sunset" class="theme-pill is-active h-7 px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">🌅 Sunset</button>
+                <button type="button" data-set-theme="neon" class="theme-pill h-7 px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">⚡ Neon</button>
+                <button type="button" data-set-theme="cobalt" class="theme-pill h-7 px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">💎 Cobalt</button>
             </div>
-            <div class="flex items-center gap-1.5">
-                <div class="sm:hidden inline-flex items-center p-0.5 rounded-xl glass text-[10px] font-extrabold" role="group" aria-label="Language">
-                    <button type="button" data-lang-toggle="pl" class="tax-btn is-active px-2 py-1 rounded-lg cursor-pointer">PL</button>
-                    <button type="button" data-lang-toggle="vi" class="tax-btn px-2 py-1 rounded-lg cursor-pointer">VI</button>
-                    <button type="button" data-lang-toggle="zh" class="tax-btn px-2 py-1 rounded-lg cursor-pointer">中文</button>
+            <div class="grid grid-cols-[1.2fr_1fr] sm:flex items-center gap-1.5 w-full sm:w-auto">
+                <div class="sm:hidden grid grid-cols-3 items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-extrabold" role="group" aria-label="Language">
+                    <button type="button" data-lang-toggle="pl" class="tax-btn is-active h-7 px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">PL</button>
+                    <button type="button" data-lang-toggle="vi" class="tax-btn h-7 px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">VI</button>
+                    <button type="button" data-lang-toggle="zh" class="tax-btn h-7 px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">中文</button>
                 </div>
-                <div class="lg:hidden inline-flex items-center p-0.5 rounded-xl glass text-[10px] font-bold">
-                    <button type="button" data-tax-toggle="netto" class="tax-btn is-active px-2 py-1 rounded-lg cursor-pointer" data-i18n="tax_netto">Netto</button>
-                    <button type="button" data-tax-toggle="brutto" class="tax-btn px-2 py-1 rounded-lg cursor-pointer" data-i18n="tax_brutto">Brutto</button>
+                <div class="lg:hidden grid grid-cols-2 sm:inline-flex items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-bold" role="group" aria-label="Tryb cen">
+                    <button type="button" data-tax-toggle="netto" class="tax-btn is-active h-7 px-2.5 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer" data-i18n="tax_netto">Netto</button>
+                    <button type="button" data-tax-toggle="brutto" class="tax-btn h-7 px-2.5 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer" data-i18n="tax_brutto">Brutto</button>
                 </div>
             </div>
         </div>
@@ -306,10 +306,10 @@
             </div>
 
             <!-- Right Stacked Bento Column -->
-            <div class="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3.5 sm:gap-4">
+            <div class="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-col gap-3.5 sm:gap-4 h-full">
                 <!-- Card A: Animated Gradient-Ring Spotlight Card -->
-                <div class="gradient-ring shadow-xl">
-                    <div data-scroll-category="Odzież" role="button" tabindex="0" class="relative rounded-[22px] overflow-hidden min-h-[192px] p-5 flex flex-col justify-end group cursor-pointer bg-[#18102D]">
+                <div class="gradient-ring shadow-xl h-full lg:h-auto lg:flex-1 flex">
+                    <div data-scroll-category="Odzież" role="button" tabindex="0" class="relative w-full h-full rounded-[22px] overflow-hidden min-h-[192px] p-5 flex flex-col justify-end group cursor-pointer bg-[#18102D]">
                         <img
                             src="https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1920&q=92"
                             alt="Odzież Hurtowa Paczki S-XXL"
@@ -329,7 +329,7 @@
                 </div>
 
                 <!-- Card B: Live Visual AI Scanner Card -->
-                <button type="button" data-action="open-image-search" class="glass rounded-3xl p-4 text-left flex items-center gap-3.5 hover:scale-[1.015] transition shadow-lg cursor-pointer group">
+                <button type="button" data-action="open-image-search" class="glass rounded-3xl p-4 text-left flex items-center gap-3.5 hover:scale-[1.015] transition shadow-lg cursor-pointer group h-full lg:h-auto lg:shrink-0">
                     <div class="relative w-24 h-24 rounded-2xl overflow-hidden shrink-0 border border-soft bg-[#18102D]">
                         <img
                             src="https://images.unsplash.com/photo-1512909006721-3d6018887383?auto=format&fit=crop&w=1920&q=92"
@@ -386,25 +386,74 @@
             </button>
         </div>
 
-        <!-- Dynamic D1 Category & Group Selects -->
-        <div class="glass rounded-2xl p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div class="relative">
-                <label for="categorySelect" class="sr-only">Kategoria</label>
-                <select id="categorySelect" class="w-full appearance-none bg-muted border border-soft rounded-xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold outline-none transition cursor-pointer truncate">
-                    <option value="Wszystkie">Wszystkie kategorie</option>
-                </select>
-                <svg class="w-4 h-4 sub-text absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
-                </svg>
+        <!-- Unified Filter & Catalog Controls Bar -->
+        <div class="glass rounded-2xl p-2.5 sm:p-3 space-y-2.5">
+            <!-- Row 1: Dynamic D1 Category & Group Selects -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="relative">
+                    <label for="categorySelect" class="sr-only">Kategoria</label>
+                    <select id="categorySelect" class="w-full h-10 appearance-none bg-muted border border-soft rounded-xl pl-4 pr-10 text-xs sm:text-sm font-bold outline-none transition cursor-pointer truncate">
+                        <option value="Wszystkie">Wszystkie kategorie</option>
+                    </select>
+                    <svg class="w-4 h-4 sub-text absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                    </svg>
+                </div>
+                <div class="relative">
+                    <label for="productGroupSelect" class="sr-only">Grupa / Rodzaj produktu</label>
+                    <select id="productGroupSelect" class="w-full h-10 appearance-none bg-muted border border-soft rounded-xl pl-4 pr-10 text-xs sm:text-sm font-bold outline-none transition cursor-pointer truncate">
+                        <option value="Wszystkie">Wszystkie rodzaje produktów</option>
+                    </select>
+                    <svg class="w-4 h-4 sub-text absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                    </svg>
+                </div>
             </div>
-            <div class="relative">
-                <label for="productGroupSelect" class="sr-only">Grupa / Rodzaj produktu</label>
-                <select id="productGroupSelect" class="w-full appearance-none bg-muted border border-soft rounded-xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold outline-none transition cursor-pointer truncate">
-                    <option value="Wszystkie">Wszystkie rodzaje produktów</option>
-                </select>
-                <svg class="w-4 h-4 sub-text absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
-                </svg>
+
+            <!-- Row 2: Catalog Title, Reset, View Mode, Page Size & Sort -->
+            <div class="pt-2.5 border-t border-soft flex flex-col lg:flex-row lg:flex-nowrap items-stretch lg:items-center justify-between gap-2.5">
+                <div class="flex flex-nowrap items-center gap-2.5 min-w-0">
+                    <h2 class="font-display text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0" data-i18n="catalog_title">Katalog Hurtowy</h2>
+                    <p id="catalogCountText" class="hidden" aria-hidden="true"></p>
+
+                    <button
+                        type="button"
+                        id="btnClearCatFilters"
+                        data-action="reset-filters"
+                        class="hidden h-9 px-3 rounded-xl btn-cta text-white text-xs font-extrabold transition cursor-pointer whitespace-nowrap shrink-0"
+                        data-i18n="reset_filters"
+                    >
+                        ✕ Resetuj filtry
+                    </button>
+                </div>
+
+                <div class="flex flex-nowrap items-center gap-2 shrink-0 overflow-x-auto no-scrollbar lg:overflow-visible">
+                    <div class="h-10 inline-flex items-center bg-muted border border-soft rounded-xl p-1 shrink-0">
+                        <button type="button" id="btnViewGrid" data-view-mode="grid" class="view-btn-active h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+                            <span data-i18n="view_grid">Kafelki</span>
+                        </button>
+                        <button type="button" id="btnViewTable" data-view-mode="table" class="view-btn-idle h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"/></svg>
+                            <span data-i18n="view_table">Lista hurtowa</span>
+                        </button>
+                    </div>
+
+                    <select id="pageSizeSelect" aria-label="Produktów na stronę" class="h-10 bg-muted border border-soft rounded-xl px-3 text-xs font-bold outline-none cursor-pointer shrink-0">
+                        <option value="24" selected>24 / stronę</option>
+                        <option value="48">48 / stronę</option>
+                        <option value="96">96 / stronę</option>
+                        <option value="200">200 / stronę</option>
+                        <option value="all" id="pageSizeAllOption">Wszystkie produkty</option>
+                    </select>
+
+                    <select id="sortSelect" class="h-10 bg-muted border border-soft rounded-xl px-3 text-xs font-bold outline-none cursor-pointer shrink-0">
+                        <option value="featured" data-i18n="sort_featured">Sortuj: Polecane</option>
+                        <option value="price-asc" data-i18n="sort_price_asc">Cena rosnąco</option>
+                        <option value="price-desc" data-i18n="sort_price_desc">Cena malejąco</option>
+                        <option value="newest" data-i18n="sort_newest">Najnowsze</option>
+                    </select>
+                </div>
             </div>
         </div>
     </section>
@@ -432,78 +481,6 @@
 
     <!-- 4. CATALOG SECTION -->
     <main id="katalog" class="max-w-7xl mx-auto px-2.5 sm:px-5 py-4 sm:py-6 scroll-mt-24">
-
-        <div class="glass rounded-2xl p-3 sm:p-4 mb-5 w-full col-span-full flex flex-col lg:flex-row lg:flex-nowrap items-stretch lg:items-center justify-between gap-2.5">
-            <div class="flex flex-nowrap items-center gap-2.5 min-w-0">
-                <h2 class="font-display text-lg sm:text-xl font-bold tracking-tight whitespace-nowrap shrink-0" data-i18n="catalog_title">Katalog Hurtowy</h2>
-                <p id="catalogCountText" class="hidden" aria-hidden="true"></p>
-
-                <div id="catalogAllMenuWrap" class="relative shrink-0">
-                    <button
-                        type="button"
-                        id="btnAllProductsMenu"
-                        data-action="toggle-all-products-menu"
-                        aria-expanded="false"
-                        aria-haspopup="menu"
-                        class="h-10 px-3.5 rounded-xl bg-muted hover:opacity-90 border border-soft text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                        <span>📦</span>
-                        <span id="btnAllProductsLabel" data-i18n="all_products_btn">Wszystkie produkty</span>
-                        <span aria-hidden="true" class="text-[10px] sub-text">▾</span>
-                    </button>
-
-                    <div
-                        id="catalogAllMenu"
-                        role="menu"
-                        class="hidden absolute left-0 top-full mt-2 w-72 sm:w-80 glass rounded-2xl shadow-2xl border border-soft p-2.5 z-50 max-h-[70vh] overflow-y-auto animate-fade-in"
-                    >
-                        <div class="px-2.5 pt-1 pb-1.5 text-[10px] font-mono font-bold uppercase tracking-wider sub-text" data-i18n="all_menu_cats">Kategorie produktów</div>
-                        <div id="catalogAllMenuCats" class="space-y-0.5"></div>
-                        <div class="my-2 border-t border-soft"></div>
-                        <div class="px-2.5 pt-1 pb-1.5 text-[10px] font-mono font-bold uppercase tracking-wider sub-text" data-i18n="all_menu_sizes">Produktów na stronę</div>
-                        <div id="catalogAllMenuSizes" class="space-y-0.5"></div>
-                    </div>
-                </div>
-
-                <button
-                    type="button"
-                    id="btnClearCatFilters"
-                    data-action="reset-filters"
-                    class="hidden h-10 px-3 rounded-xl btn-cta text-white text-xs font-extrabold transition cursor-pointer whitespace-nowrap shrink-0"
-                    data-i18n="reset_filters"
-                >
-                    ✕ Resetuj filtry
-                </button>
-            </div>
-
-            <div class="flex flex-nowrap items-center gap-2 shrink-0 overflow-x-auto no-scrollbar lg:overflow-visible">
-                <div class="h-10 inline-flex items-center bg-muted border border-soft rounded-xl p-1 shrink-0">
-                    <button type="button" id="btnViewGrid" data-view-mode="grid" class="view-btn-active h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
-                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
-                        <span data-i18n="view_grid">Kafelki</span>
-                    </button>
-                    <button type="button" id="btnViewTable" data-view-mode="table" class="view-btn-idle h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap">
-                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z"/></svg>
-                        <span data-i18n="view_table">Lista hurtowa</span>
-                    </button>
-                </div>
-
-                <select id="pageSizeSelect" aria-label="Produktów na stronę" class="h-10 bg-muted border border-soft rounded-xl px-3 text-xs font-bold outline-none cursor-pointer shrink-0">
-                    <option value="24" selected>24 / stronę</option>
-                    <option value="48">48 / stronę</option>
-                    <option value="96">96 / stronę</option>
-                    <option value="200">200 / stronę</option>
-                    <option value="all" id="pageSizeAllOption">Wszystkie produkty</option>
-                </select>
-
-                <select id="sortSelect" class="h-10 bg-muted border border-soft rounded-xl px-3 text-xs font-bold outline-none cursor-pointer shrink-0">
-                    <option value="featured" data-i18n="sort_featured">Sortuj: Polecane</option>
-                    <option value="price-asc" data-i18n="sort_price_asc">Cena rosnąco</option>
-                    <option value="price-desc" data-i18n="sort_price_desc">Cena malejąco</option>
-                    <option value="newest" data-i18n="sort_newest">Najnowsze</option>
-                </select>
-            </div>
-        </div>
 
         <div id="imageSearchBanner" class="hidden mb-6 p-4 sm:p-5 rounded-3xl bg-white border border-amberbrand-500/40 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div class="flex items-center gap-3.5 min-w-0">

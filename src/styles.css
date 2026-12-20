@@ -156,6 +156,10 @@
   transition: transform 0.2s ease, filter 0.2s ease, box-shadow 0.2s ease;
 }
 
+.btn-cta.absolute {
+  position: absolute;
+}
+
 .btn-cta::after {
   content: "";
   position: absolute;
@@ -367,11 +371,15 @@
   }
 }
 
-[data-theme="neon"] [data-tax-thumb] {
+[data-theme="neon"] [data-tax-thumb],
+[data-theme="neon"] [data-lang-thumb] {
   background: var(--cta-grad) !important;
 }
 [data-theme="neon"] .tax-btn.is-active {
   color: #FFFFFF;
+}
+[data-theme="neon"] .btn-sec {
+  color: #0B0720;
 }
 [data-theme="neon"] #btnCmdOpen {
   background: var(--surface-solid);
