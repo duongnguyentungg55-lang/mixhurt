@@ -201,4 +201,26 @@ describe("Mix Hurt Wolka Worker API", () => {
     });
     expect(lockedRes.status).toBe(429);
   });
+
+  it("reports unpublished D1 products in hiddenIds and hiddenSkus on public /api/bootstrap", async () => {
+    const cookie = await loginAsAdmin("NewStrongPassword#2026");
+
+    const hideRes = await SELF.fetch("https://example.com/api/admin/products/p2/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
+      body: JSON.stringify({ is_published: false }),
+    });
+    expect(hideRes.status).toBe(200);
+
+    const bootRes = await SELF.fetch("https://example.com/api/bootstrap");
+    expect(bootRes.status).toBe(200);
+    const boot = (await bootRes.json()) as {
+      products: Array<{ id: string }>;
+      hiddenIds: string[];
+      hiddenSkus: string[];
+    };
+    expect(boot.products.some((p) => p.id === "p2")).toBe(false);
+    expect(boot.hiddenIds).toContain("p2");
+    expect(boot.hiddenSkus.length).toBeGreaterThanOrEqual(1);
+  });
 });
