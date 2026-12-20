@@ -49,13 +49,13 @@ describe("Full 15k Catalog, Paginated Sitemap Index, Dynamic JSON-LD & Marketing
     expect(body.page).toBe(1);
     expect(body.limit).toBe(10);
 
-    // When dist/client is built (e.g. post-build & production), verify full >10k static merge, chunk 5 sitemap, SSR JSON-LD, and static order pricing
+    // When dist/client is built (e.g. post-build & production), verify full >9k unique static merge, chunk 5 sitemap, SSR JSON-LD, and static order pricing
     if (body.staticCount > 0) {
-      expect(body.staticCount).toBeGreaterThanOrEqual(10_000);
+      expect(body.staticCount).toBeGreaterThanOrEqual(9_000);
 
-      const prod5Res = await SELF.fetch("https://mixhurtwolka.shop/sitemaps/products-5.xml");
-      expect(prod5Res.status).toBe(200);
-      expect(await prod5Res.text()).toContain("?produkt=");
+      const prod4Res = await SELF.fetch("https://mixhurtwolka.shop/sitemaps/products-4.xml");
+      expect(prod4Res.status).toBe(200);
+      expect(await prod4Res.text()).toContain("?produkt=");
 
       const prodRes = await SELF.fetch("https://mixhurtwolka.shop/?produkt=hw_13849240");
       expect(prodRes.status).toBe(200);

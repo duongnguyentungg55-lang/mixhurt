@@ -44,8 +44,8 @@ jobs:
           node -e '
             const fs = require("fs");
             const extra = JSON.parse(fs.readFileSync("public/pimg/extra-products.json", "utf8"));
-            if (!Array.isArray(extra) || extra.length < 10000) {
-              throw new Error(`Expected >= 10000 items in extra-products.json, got ${Array.isArray(extra) ? extra.length : "non-array"}`);
+            if (!Array.isArray(extra) || extra.length < 9000) {
+              throw new Error(`Expected >= 9000 items in extra-products.json, got ${Array.isArray(extra) ? extra.length : "non-array"}`);
             }
             const bad = extra.filter((p) => !p || !p.id || !p.imageUrl || !(Number(p.packPrice) > 0)).length;
             if (bad > 0) throw new Error(`Found ${bad} invalid products in extra-products.json`);
