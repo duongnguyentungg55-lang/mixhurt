@@ -854,11 +854,18 @@ app.use("/api/skills/*", async (c) => {
 app.use("/api/*", async (c, next) => {
   const start = Date.now();
   await next();
+  const isMedia = c.req.path.startsWith("/api/media/");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  c.header("X-Robots-Tag", "noindex, nofollow");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  c.header("Cross-Origin-Resource-Policy", isMedia ? "cross-origin" : "same-origin");
+  if (!c.res.headers.has("Content-Security-Policy")) {
+    c.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+  }
   if (
-    !c.req.path.startsWith("/api/media/") &&
+    !isMedia &&
     c.req.path !== "/api/bootstrap" &&
     c.req.path !== "/api/products"
   ) {
@@ -946,7 +953,8 @@ app.get("/sitemap.xml", async (c) => {
     status: 200,
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
-      "Cache-Control": "public, max-age=600, s-maxage=3600",
+      "Cache-Control": "public, max-age=600, s-maxage=3600, stale-while-revalidate=3600",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 });
@@ -962,7 +970,8 @@ app.get("/api/bootstrap", async (c) => {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
         const headers = new Headers(cached.headers);
-        headers.set("Cache-Control", "public, max-age=120, s-maxage=1800");
+        headers.set("Cache-Control", "public, max-age=120, s-maxage=1800, stale-while-revalidate=300");
+        headers.set("Vary", "Cookie");
         headers.set("X-Cache", "HIT");
         return new Response(cached.body, { status: cached.status, headers });
       }
@@ -989,7 +998,7 @@ app.get("/api/bootstrap", async (c) => {
         status: 200,
         headers: {
           "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "public, max-age=120, s-maxage=1800",
+          "Cache-Control": "public, max-age=120, s-maxage=1800, stale-while-revalidate=300",
         },
       });
       c.executionCtx.waitUntil(edgeCache.put(cacheKey, toCache));
@@ -1002,7 +1011,11 @@ app.get("/api/bootstrap", async (c) => {
     status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": authenticated || degraded ? "no-store" : "public, max-age=120, s-maxage=1800",
+      "Cache-Control":
+        authenticated || degraded
+          ? "no-store"
+          : "public, max-age=120, s-maxage=1800, stale-while-revalidate=300",
+      Vary: "Cookie",
       "X-Cache": catalog.cacheState,
     },
   });
@@ -1035,7 +1048,9 @@ app.get("/api/products", async (c) => {
     limit !== undefined ? filtered.slice((page - 1) * limit, page * limit) : filtered;
   c.header(
     "Cache-Control",
-    catalog.cacheState === "DEGRADED" ? "no-store" : "public, max-age=60, s-maxage=300",
+    catalog.cacheState === "DEGRADED"
+      ? "no-store"
+      : "public, max-age=60, s-maxage=300, stale-while-revalidate=120",
   );
   return c.json({
     products,
@@ -3577,7 +3592,7 @@ app.post("/api/admin/facebook/publish", async (c) => {
 
 // Serve Enterprise B2B AI Command Center at /command-center (with tailored CSP + noindex; admin session gate inside UI + API)
 const COMMAND_CENTER_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://graph.facebook.com https://en.wikipedia.org https://commons.wikimedia.org https://cloudflareinsights.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://graph.facebook.com https://en.wikipedia.org https://commons.wikimedia.org https://cloudflareinsights.com; worker-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests";
 
 async function serveCommandCenter(c: AppContext) {
   const assetRes = await c.env.ASSETS.fetch(new Request("https://local.assets/command-center.html"));
@@ -3590,6 +3605,7 @@ async function serveCommandCenter(c: AppContext) {
   headers.set("X-Robots-Tag", "noindex, nofollow");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
+  headers.set("X-Permitted-Cross-Domain-Policies", "none");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("Content-Security-Policy", COMMAND_CENTER_CSP);
   return new Response(assetRes.body, { status: 200, headers });
@@ -6028,12 +6044,16 @@ app.post("/api/internal/bot/order-log", async (c) => {
 });
 
 // ============================================================================
-// Dynamic OpenGraph / SEO metadata injection on root HTML requests (?produkt= / ?kategoria=)
+// Dynamic OpenGraph / Twitter / SEO metadata injection on root HTML requests (?produkt= / ?kategoria=)
 function injectSeoMetadata(
   res: Response,
   meta: { title: string; description: string; url: string; image?: string },
 ): Response {
   if (typeof HTMLRewriter === "undefined") return res;
+  const headers = new Headers(res.headers);
+  headers.delete("etag");
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  const cleanRes = new Response(res.body, { status: res.status, headers });
   const rewriter = new HTMLRewriter()
     .on("title", {
       element(el) {
@@ -6060,6 +6080,16 @@ function injectSeoMetadata(
         el.setAttribute("content", meta.url);
       },
     })
+    .on('meta[name="twitter:title"]', {
+      element(el) {
+        el.setAttribute("content", meta.title);
+      },
+    })
+    .on('meta[name="twitter:description"]', {
+      element(el) {
+        el.setAttribute("content", meta.description);
+      },
+    })
     .on('link[rel="canonical"]', {
       element(el) {
         el.setAttribute("href", meta.url);
@@ -6067,13 +6097,19 @@ function injectSeoMetadata(
     });
   if (meta.image) {
     const imageUrl = meta.image;
-    rewriter.on('meta[property="og:image"]', {
-      element(el) {
-        el.setAttribute("content", imageUrl);
-      },
-    });
+    rewriter
+      .on('meta[property="og:image"]', {
+        element(el) {
+          el.setAttribute("content", imageUrl);
+        },
+      })
+      .on('meta[name="twitter:image"]', {
+        element(el) {
+          el.setAttribute("content", imageUrl);
+        },
+      });
   }
-  return rewriter.transform(res);
+  return rewriter.transform(cleanRes);
 }
 
 // Fallback for non-API routes -> delegate to Static Assets (SPA handling + dynamic SEO)

@@ -1,3 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /command-center
+Disallow: /command-center/
+Disallow: /command-center.html
+
+Sitemap: https://mixhurtwolka.shop/sitemap.xml

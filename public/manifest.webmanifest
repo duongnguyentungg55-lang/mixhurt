@@ -1,15 +1,28 @@
 {
+  "id": "/",
   "name": "Mix Hurt Wolka — Hurtownia Wielobranżowa",
   "short_name": "Mix Hurt Wolka",
+  "description": "Hurtownia wielobranżowa B2B w Wólce Kosowskiej — odzież w paczkach S–XXL, AGD, zabawki, prezenty i palety z wysyłką 24h PL i UE.",
+  "lang": "pl",
+  "dir": "ltr",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#F6F7F5",
   "theme_color": "#0A1D37",
+  "categories": ["shopping", "business"],
   "icons": [
     {
       "src": "/favicon.svg",
       "sizes": "any",
-      "type": "image/svg+xml"
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }

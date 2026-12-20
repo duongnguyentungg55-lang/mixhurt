@@ -283,4 +283,26 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
     });
     expect([401, 403, 503]).toContain(res.status);
   });
+
+  it("sets hardened security, robots, CORP, and cache-control headers on API and sitemap endpoints", async () => {
+    const healthRes = await SELF.fetch("https://mixhurtwolka.shop/api/health");
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(healthRes.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(healthRes.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(healthRes.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    expect(healthRes.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(healthRes.headers.get("Cache-Control")).toBe("no-store");
+
+    const bootRes = await SELF.fetch("https://mixhurtwolka.shop/api/bootstrap");
+    expect(bootRes.status).toBe(200);
+    expect(bootRes.headers.get("Vary")).toContain("Cookie");
+    expect(bootRes.headers.get("Cache-Control")).toContain("stale-while-revalidate=");
+
+    const sitemapRes = await SELF.fetch("https://mixhurtwolka.shop/sitemap.xml");
+    expect(sitemapRes.status).toBe(200);
+    expect(sitemapRes.headers.get("Content-Type")).toContain("application/xml");
+    expect(sitemapRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(sitemapRes.headers.get("Cache-Control")).toContain("stale-while-revalidate=");
+  });
 });
