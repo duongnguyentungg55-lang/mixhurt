@@ -1,2 +1,0 @@
-name,count,skus,note
-,,,,,"CHUA CO DU LIEU: can truy van D1 products (GROUP BY name HAVING count > 1). Chay scripts/gen-duplicate-products.mjs khi co quyen D1 de lay 792 nhom ten trung lap."

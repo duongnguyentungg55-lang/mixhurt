@@ -2,7 +2,7 @@
 
 This file sets baseline rules loaded at the start of every coding agent session in this repository (`mixhurtwolka.shop` — Cloudflare Workers + Static Assets + D1).
 
-For operational workflows, zero-markup pricing, SEO, and anti-shadowban Facebook rules, also follow [`.agents/plugins/mixhurt-ai-ops/rules/AGENTS.md`](.agents/plugins/mixhurt-ai-ops/rules/AGENTS.md).
+For operational workflows, AI ops plugin, scrapers, VPS configs, zero-markup pricing, SEO, and anti-shadowban Facebook rules, see the separated private repo [`duongnguyentungg55-lang/mixhurt-ops`](https://github.com/duongnguyentungg55-lang/mixhurt-ops).
 
 ---
 

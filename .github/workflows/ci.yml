@@ -36,10 +36,6 @@ jobs:
         run: |
           set -euo pipefail
           node --check src/skills/skillManager.js
-          node --check scripts/backup-d1-remote.mjs
-          node --check scripts/sync-d1-products-safe.mjs
-          node --check scripts/audit-d1-products.mjs
-          node --check scripts/migrate-media-to-r2.js
           node scripts/check-inline-js.mjs
           node -e '
             const fs = require("fs");
