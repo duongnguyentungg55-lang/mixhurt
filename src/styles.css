@@ -98,11 +98,11 @@
   animation: toastIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* 2027 Glassmorphism card for products */
+/* Full HD product images: native high-quality browser resampling without GPU subpixel blur */
 .hd-product-img {
-  image-rendering: -webkit-optimize-contrast;
+  image-rendering: auto;
+  -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  transform: translateZ(0);
 }
 
 .product-card {
@@ -113,38 +113,29 @@
   border: 1px solid var(--color-glass-border);
   border-radius: 1.5rem;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
-  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.28s ease, box-shadow 0.28s ease;
   overflow: hidden;
   isolation: isolate;
 }
 
 .product-card:hover {
-  transform: translateY(-6px) scale(1.01);
-  border-color: rgba(232, 154, 44, 0.5);
-  box-shadow: 0 20px 48px var(--color-glow-amber);
+  transform: translateY(-4px);
+  border-color: rgba(232, 154, 44, 0.55);
+  box-shadow: 0 18px 42px var(--color-glow-amber);
 }
 
-.product-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0.4) 100%);
-  opacity: 0;
-  transition: opacity 0.35s ease;
-  pointer-events: none;
-  border-radius: inherit;
-}
-
-.product-card:hover::before {
-  opacity: 1;
+#hdLightboxStage {
+  touch-action: none;
 }
 
 #hdLightboxImg {
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
-  max-width: 95vw;
-  max-height: 90vh;
-  object-contain: contain;
+  max-width: 96vw;
+  max-height: 86vh;
+  object-fit: contain;
+  image-rendering: auto;
+  touch-action: none;
 }
 
 #hdLightboxImg.is-dragging {
@@ -305,15 +296,15 @@ input:focus, select:focus, textarea:focus {
   background: linear-gradient(180deg, var(--color-amberbrand-600), var(--color-navy-700));
 }
 
-/* Cards in catalog grid: ensure aspect-square images stay crisp */
+/* Cards in catalog grid: ensure aspect-square images stay Full HD crisp without double-transform blur */
 .catalog-card-img {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .product-card:hover .catalog-card-img {
-  transform: scale(1.05);
+  transform: scale(1.03);
 }
 
 /* Price emphasis */

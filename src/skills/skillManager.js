@@ -79,19 +79,81 @@ function extractPackSize(text = "") {
   return m ? parseInt(m[1], 10) : 5;
 }
 
-// Trích xuất ảnh đầu tiên từ HTML (og:image / img src)
-function extractFirstImage(html, baseUrl) {
-  if (!html) return "";
-  const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-  if (og) return og[1];
-  const img = html.match(/<img[^>]+src=["']([^"']+)["']/i);
-  if (img) {
-    let src = img[1];
-    try {
-      return new URL(src, baseUrl).href;
-    } catch {
-      return src;
+// Nâng cấp URL ảnh WordPress/WooCommerce nhỏ (-150x150, -300x300...) sang bản gốc Full HD
+function upgradeScrapedImageUrl(rawUrl, baseUrl) {
+  if (!rawUrl) return "";
+  let resolved = String(rawUrl).trim();
+  if (!resolved || resolved.startsWith("data:")) return "";
+  try {
+    resolved = new URL(resolved, baseUrl).href;
+  } catch {
+    // keep raw if relative resolution fails
+  }
+  return resolved.replace(
+    /-(\d{2,3})x(\d{2,3})(\.(?:jpe?g|png|webp))(?=$|[?#])/i,
+    (full, wStr, hStr, ext) => {
+      const w = parseInt(wStr, 10);
+      const h = parseInt(hStr, 10);
+      return w < 600 && h < 600 ? ext : full;
+    },
+  );
+}
+
+// Chọn ứng viên có độ rộng (w) lớn nhất từ thuộc tính srcset / data-srcset
+function pickLargestFromSrcset(srcsetValue, baseUrl) {
+  if (!srcsetValue) return "";
+  let bestUrl = "";
+  let bestScore = -1;
+  for (const entry of String(srcsetValue).split(",")) {
+    const parts = entry.trim().split(/\s+/);
+    if (!parts[0]) continue;
+    let score = 0;
+    if (parts[1]) {
+      const wMatch = /^(\d+)w$/i.exec(parts[1]);
+      const xMatch = /^([\d.]+)x$/i.exec(parts[1]);
+      if (wMatch) score = parseInt(wMatch[1], 10);
+      else if (xMatch) score = Math.round(parseFloat(xMatch[1]) * 1000);
     }
+    if (score >= bestScore) {
+      bestScore = score;
+      bestUrl = parts[0];
+    }
+  }
+  return bestUrl ? upgradeScrapedImageUrl(bestUrl, baseUrl) : "";
+}
+
+// Trích xuất ảnh độ phân giải cao nhất từ HTML (data-large_image / srcset max / og:image / data-src / img src)
+export function extractFirstImage(html, baseUrl) {
+  if (!html) return "";
+  const fullAttr = html.match(
+    /(?:data-large_image|data-full-src|data-zoom-image|data-original)=["']([^"']+)["']/i,
+  );
+  if (fullAttr && fullAttr[1]) {
+    const url = upgradeScrapedImageUrl(fullAttr[1], baseUrl);
+    if (url) return url;
+  }
+
+  const srcsetMatch = html.match(/(?:data-srcset|srcset)=["']([^"']+)["']/i);
+  if (srcsetMatch && srcsetMatch[1]) {
+    const url = pickLargestFromSrcset(srcsetMatch[1], baseUrl);
+    if (url) return url;
+  }
+
+  const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+  if (og && og[1]) {
+    const url = upgradeScrapedImageUrl(og[1], baseUrl);
+    if (url) return url;
+  }
+
+  const lazySrc = html.match(/<img[^>]+(?:data-src|data-lazy-src)=["']([^"']+)["']/i);
+  if (lazySrc && lazySrc[1]) {
+    const url = upgradeScrapedImageUrl(lazySrc[1], baseUrl);
+    if (url) return url;
+  }
+
+  const img = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+  if (img && img[1]) {
+    return upgradeScrapedImageUrl(img[1], baseUrl);
   }
   return "";
 }

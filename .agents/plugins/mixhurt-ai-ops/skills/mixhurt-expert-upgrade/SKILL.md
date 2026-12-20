@@ -27,6 +27,13 @@ node .agents/plugins/mixhurt-ai-ops/skills/mixhurt-expert-upgrade/scripts/expert
   --markdown reports/expert-upgrade-audit.md
 ```
 
+Audit all local product images (`public/pimg/`) for true Full HD (`>=1080px`) / HD (`>=800px`) resolution and export SD/Thumbnail SKUs for re-scraping:
+
+```bash
+node .agents/plugins/mixhurt-ai-ops/skills/mixhurt-expert-upgrade/scripts/audit-product-images-hd.mjs \
+  --csv reports/low-res-images.csv
+```
+
 ## Step 2: Prioritized Upgrade Execution Protocol
 
 Execute upgrades strictly in priority order, one isolated PR/commit per wave, with full verification gates:

@@ -30,5 +30,7 @@ export function callSkill(
 
 export function handleImageProxy(request: Request, env?: any): Promise<Response>;
 
+export function extractFirstImage(html: string, baseUrl: string): string;
+
 export const b2bWholesaleOpsHandler: SkillHandler | undefined;
 export const competitorNewsMonitorHandler: SkillHandler | undefined;
