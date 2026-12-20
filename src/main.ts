@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./theme";
 import viberBridgeTemplate from "../tools/viber-desktop-bridge/viber_bridge.py?raw";
 
 type LogoPosition =
@@ -4784,14 +4785,14 @@ function setViewMode(mode: "grid" | "table") {
   if (g) {
     g.className =
       mode === "grid"
-        ? "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-navy-900 text-white transition cursor-pointer"
-        : "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 text-slate-600 hover:text-navy-900 transition cursor-pointer";
+        ? "view-btn-active px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+        : "view-btn-idle px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer";
   }
   if (t) {
     t.className =
       mode === "table"
-        ? "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 bg-navy-900 text-white transition cursor-pointer"
-        : "px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 text-slate-600 hover:text-navy-900 transition cursor-pointer";
+        ? "view-btn-active px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+        : "view-btn-idle px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer";
   }
   renderCatalog();
 }
