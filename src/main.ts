@@ -193,7 +193,6 @@ const state: {
   sort: string;
   viewMode: "grid" | "table";
   cardQty: Record<string, number>;
-  isAdmin: boolean;
   orders: OrderRecord[];
   pendingImageUrl: string;
   qvQty: number;
@@ -237,7 +236,6 @@ const state: {
   sort: "featured",
   viewMode: "grid",
   cardQty: {},
-  isAdmin: false,
   orders: [],
   pendingImageUrl: "",
   qvQty: 1,
@@ -277,11 +275,6 @@ const state: {
   },
 };
 
-// Admin "Danh sách sản phẩm" UI state (bulk select, filter, pagination)
-const ADMIN_MANAGE_PAGE_SIZE = 50;
-let adminManageSelected = new Set<string>();
-let adminManageFilter: "all" | "published" | "unpublished" = "all";
-let adminManagePage = 1;
 
 function escapeHtml(raw: unknown): string {
   return String(raw ?? "")
@@ -512,21 +505,13 @@ function updateContactLinks() {
     ann.textContent = state.settings.announcementText;
   }
 }
-
-function updateAdminUI() {
-  const pill = document.getElementById("adminStatusPill");
-  if (pill) {
-    pill.classList.toggle("hidden", !state.isAdmin);
-    pill.classList.toggle("inline-flex", state.isAdmin);
-  }
   if (state.products.length > 0) {
     renderCatalog();
     renderBestseller();
     if (state.imageSearch.active) {
       renderImageSearchBanner();
     }
-  }
-}
+  }  // closes top-level if
 
 const UNIFIED_GROUP_RULES: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /maskotk.*kocyk/i, label: "Maskotki z kocykiem" },
@@ -2461,7 +2446,6 @@ async function handleAdminLogin(e: SubmitEvent) {
       body: JSON.stringify({ username: u, password: p }),
     });
     state.isAdmin = true;
-    updateAdminUI();
     closeAdminLogin();
     await openAdminPanel();
     showToast("Zalogowano do Panelu Admina");
@@ -2483,7 +2467,6 @@ async function logoutAdmin() {
   }
   state.isAdmin = false;
   state.orders = [];
-  updateAdminUI();
   closeAdminPanel();
   showToast("Wylogowano z Panelu Admina");
 }
@@ -5214,7 +5197,6 @@ async function init() {
 
   if (bootstrapRes) {
     state.settings = { ...state.settings, ...(bootstrapRes.settings || {}) };
-    state.isAdmin = Boolean(bootstrapRes.authenticated);
   } else if (state.products.length === 0) {
     showToast("Nie udało się połączyć z bazą produktów.", "error");
   }
@@ -5252,7 +5234,6 @@ async function init() {
   renderCatalog();
   updateCartBadges();
   updateContactLinks();
-  updateAdminUI();
 
   if (urlProduct) {
     openQuickView(urlProduct);

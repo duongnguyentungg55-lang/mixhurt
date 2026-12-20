@@ -137,7 +137,7 @@ const VALID_ORDER_STATUS = new Set([
 ]);
 
 const SESSION_COOKIE_NAME = "mhw_admin_session";
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 10;
 const MAX_MEDIA_BYTES = MAX_STORED_MEDIA_BYTES;
@@ -487,7 +487,7 @@ function buildSessionCookie(request: Request, token: string, maxAgeSeconds: numb
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Lax",
+    "SameSite=Strict",
     `Max-Age=${maxAgeSeconds}`,
   ];
   if (isHttps) flags.push("Secure");
@@ -1276,7 +1276,8 @@ app.get("/api/admin/me", async (c) => {
   return c.json({ authenticated });
 });
 
-app.post("/api/admin/login", async (c) => {
+async function handleAdminLogin(c: AppContext): Promise<Response> {
+
   let body: { username?: unknown; password?: unknown };
   try {
     body = (await c.req.json()) as { username?: unknown; password?: unknown };
@@ -1427,9 +1428,15 @@ app.post("/api/admin/login", async (c) => {
 
   c.header("Set-Cookie", buildSessionCookie(c.req.raw, rawToken, SESSION_TTL_MS / 1000));
   return c.json({ authenticated: true, ...(storedInD1 ? {} : { sessionMode: "stateless" }) });
-});
 
-app.post("/api/admin/logout", async (c) => {
+}
+
+app.post("/api/admin/login", handleAdminLogin);
+app.post("/api/auth/login", handleAdminLogin);
+
+
+async function handleAdminLogout(c: AppContext): Promise<Response> {
+
   const rawToken = parseCookie(c.req.header("Cookie") ?? null, SESSION_COOKIE_NAME);
   if (rawToken) {
     const tokenHash = await sha256Hex(rawToken);
@@ -1443,7 +1450,12 @@ app.post("/api/admin/logout", async (c) => {
   }
   c.header("Set-Cookie", buildSessionCookie(c.req.raw, "", 0));
   return c.json({ authenticated: false });
-});
+
+}
+
+app.post("/api/admin/logout", handleAdminLogout);
+app.post("/api/auth/logout", handleAdminLogout);
+
 
 // Admin orders management
 app.get("/api/admin/orders", async (c) => {
@@ -3432,6 +3444,31 @@ async function serveCommandCenter(c: AppContext) {
 app.get("/command-center", serveCommandCenter);
 app.get("/command-center/", serveCommandCenter);
 app.get("/command-center.html", serveCommandCenter);
+// ============================================================================
+// ADMIN PANEL (/admin) i LOGIN (/login) — giao diện quản trị tách khỏi trang chủ (/)
+// GET /admin yêu cầu cookie phiên hợp lệ, ngược lại chuyển hướng 302 về /login.
+// ============================================================================
+const LOGIN_PAGE_HTML = `<!DOCTYPE html>
+<html lang="pl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Logowanie — Panel Admina</title>
+<style>*{box-sizing:border-box}body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}.card{background:#1e293b;padding:2rem;border-radius:12px;box-shadow:0 10px 25px -5px rgba(0,0,0,0.3);width:100%;max-width:360px}h1{font-size:1rem;margin-bottom:1.5rem;color:#38bdf8}label{display:block;font-size:0.875rem;margin-bottom:0.25rem;color:#94a3b8}input{width:100%;padding:0.6rem;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;margin-bottom:1rem;box-sizing:border-box}input:focus{outline:none;border-color:#38bdf8}button{width:100%;padding:0.7rem;border:none;border-radius:8px;background:#38bdf8;color:#000;font-weight:600;cursor:pointer}button:hover{background:#7dd3fc}button:disabled{opacity:.6;cursor:not-allowed}.err{color:#f87171;font-size:0.875rem;margin-bottom:1rem;display:none}a{color:#38bdf8;text-decoration:none;font-size:0.875rem}a:hover{text-decoration:underline}</style></head><body><div class="card"><h1>Panel Admina — Logowanie</h1><div id="err" class="err"></div><form id="form"><label>Użytkownik</label><input id="user" required placeholder="admin"><label>Hasło</label><input id="pass" type="password" required><button id="btn" type="submit">Zaloguj</button></form><p style="margin-top:1rem;font-size:0.875rem;color:#94a3b8">Wróć do sklepu: <a href="/">mixhurtwolka.shop</a></p></div><script>const form=document.getElementById("form"),err=document.getElementById("err"),btn=document.getElementById("btn");form.addEventListener("submit",function(e){e.preventDefault();err.style.display="none";btn.disabled=true;fetch("/api/auth/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:document.getElementById("user").value,password:document.getElementById("pass").value})}).then(function(res){if(res.ok){location.href="/admin";}else{return res.json().then(function(d){err.textContent=(d&&d.error)||"Błąd logowania.";err.style.display="block";btn.disabled=false;});}}).catch(function(err){err.textContent="Błąd sieci.";err.style.display="block";btn.disabled=false;});});</script></body></html>`;
+const ADMIN_PAGE_HTML = `<!DOCTYPE html>
+<html lang="pl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Panel Admina — Mix Hurt Wolka</title>
+<style>*{box-sizing:border-box}body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}.topbar{background:#1e293b;padding:0.75rem 1.5rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap;border-bottom:1px solid #334155}.topbar h2{font-size:1rem;margin:0;color:#38bdf8}.topbar a{color:#38bdf8;text-decoration:none;font-size:0.875rem}.topbar button{background:#ef4444;color:#fff;border:none;padding:0.4rem 0.9rem;border-radius:6px;cursor:pointer;font-size:0.875rem;margin-left:auto}.topbar button:hover{background:#dc2626}.container{padding:1.5rem;max-width:1100px;margin:0 auto}.tabs{display:flex;gap:0.5rem;margin-bottom:1rem;flex-wrap:wrap}.tabs button{background:#334155;color:#94a3b8;border:none;padding:0.5rem 1rem;border-radius:6px;cursor:pointer;font-size:0.875rem}.tabs button.active{background:#38bdf8;color:#000;font-weight:600}.tab{display:none}.tab.active{display:block}table{width:100%;border-collapse:collapse;background:#1e293b;border-radius:8px;overflow:hidden;margin-bottom:1rem}th,td{padding:0.6rem 0.8rem;text-align:left;border-bottom:1px solid #334155;font-size:0.875rem}th{background:#0f172a;color:#94a3b8;text-transform:uppercase;font-size:0.75rem}tr:hover td{background:#334155}.btn{background:#38bdf8;color:#000;border:none;padding:0.35rem 0.75rem;border-radius:6px;cursor:pointer;font-size:0.82rem;font-weight:600;margin-right:0.4rem}.btn:hover{background:#7dd3fc}.btn-danger{background:#ef4444;color:#fff}.btn-danger:hover{background:#dc2626}form.card{background:#1e293b;padding:1rem;border-radius:8px;border:1px solid #334155;margin-bottom:1rem;display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:0.6rem;align-items:end}input{padding:0.45rem;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:0.875rem}label{font-size:0.75rem;color:#94a3b8;display:block;margin-bottom:0.2rem}.msg{margin-top:0.75rem;font-size:0.875rem}.msg.ok{color:#4ade80}.msg.err{color:#f87171}.muted{color:#64748b;font-size:0.8rem}.token{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8rem;background:#0f172a;padding:0.15rem 0.4rem;border-radius:4px;border:1px solid #334155}.empty{color:#94a3b8;font-size:0.875rem;padding:1rem}</style></head><body><div class="topbar"><h2>Panel Admina — Mix Hurt Wolka</h2><a href="/">Strona sklepu</a><button onclick="app.logout()">Wyloguj</button></div><div class="container"><div class="tabs"><button class="active" onclick="app.show(\'produkty\')">Produkty</button><button onclick="app.show(\'zamowienia\')">Zamówienia</button><button onclick="app.show(\'fb\')">Facebook</button><button onclick="app.show(\'viber\')">Viber</button></div><div id="tab-produkty" class="tab active"></div><div id="tab-zamowienia" class="tab"></div><div id="tab-fb" class="tab"></div><div id="tab-viber" class="tab"></div><div id="msg" class="msg"></div></div><script>(function(){function esc(s){if(s==null)return"";return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}function api(path,method,body){var opts={method:method,credentials:"same-origin",headers:{"Accept":"application/json"}};if(body&&method!=="GET"){opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body);}return fetch(path,opts).then(function(res){if(res.status===401){location.href="/login";throw new Error("401");}return res.json();});}var $=function(id){return document.getElementById(id);};function setMsg(text,type){var el=$("msg");el.textContent=text;el.className="msg "+type;}function showTab(name){document.querySelectorAll(".tab").forEach(function(t){t.classList.remove("active");});$("tab-"+name).classList.add("active");}var app={logout:function(){api("/api/auth/logout","POST").then(function(){location.href="/login";});},init:function(){return api("/api/admin/me","GET").then(function(me){if(!me||!me.authenticated){location.href="/login";return;}return app.loadProdukty();});},loadProdukty:function(){return api("/api/bootstrap","GET").then(function(data){var products=data&&data.products?data.products:[];var rows=products.map(function(p){return"<tr><td>"+esc(p.id)+"</td><td>"+esc(p.sku)+"</td><td>"+esc(p.name)+"</td><td>"+esc(p.category)+"</td><td>"+esc(p.stock)+"</td><td>"+Number(p.pack_price||0).toFixed(2)+" zł</td><td><button class=\"btn btn-danger\" onclick=\"app.delProduct('"+esc(p.id)+"')\">Usuń</button></td></tr>";}).join("");$("tab-produkty").innerHTML='<div class="form.card"><label>SKU</label><input id="add-sku" placeholder="SKU"><label>Nazwa</label><input id="add-name" placeholder="Nazwa produktu"><label>Cena hurt (zł)</label><input id="add-price" type="number" step="0.01" placeholder="0.00"><button class="btn" onclick="app.addProduct()">Dodaj</button></div><table><thead><tr><th>ID</th><th>SKU</th><th>Nazwa</th><th>Kategoria</th><th>Stan</th><th>Cena</th><th>Akcja</th></tr></thead><tbody>'+(rows||"<tr><td colspan=7 class=\"empty\">Brak produktów.</td></tr>")+'</tbody></table>';});},addProduct:function(){var sku=$("add-sku").value.trim();var name=$("add-name").value.trim();var price=Number($("add-price").value||0);if(!sku||!name){setMsg("Uzupełnij SKU i nazwę.","err");return;}api("/api/admin/products","POST",{sku:sku,name:name,category:"Odzież",packSize:1,packPrice:price,variant:"Paczka 1 szt.",badge:"",stock:"Dostępny",imageUrl:"",desc:"").then(function(){setMsg("Dodano produkt.","ok");return app.loadProdukty();});},delProduct:function(id){if(!confirm("Usunąć produkt "+id+"?"))return;api("/api/admin/products/"+id,"DELETE").then(function(){setMsg("Usunięto.","ok");return app.loadProdukty();});},loadZamowienia:function(){return api("/api/admin/orders","GET").then(function(data){var orders=Array.isArray(data)?data:(data&&data.orders?data.orders:[]);var rows=orders.map(function(o){return"<tr><td>"+esc(o.order_code||o.id)+"</td><td>"+esc(o.customer_name)+"</td><td>"+esc(o.customer_phone)+"</td><td>"+esc(o.status)+"</td><td>"+Number(o.total_pln||0).toFixed(2)+" zł</td><td>"+esc(o.delivery_method)+"</td></tr>";}).join("");$("tab-zamowienia").innerHTML='<table><thead><tr><th>Zamówienie</th><th>Klient</th><th>Telefon</th><th>Status</th><th>Razem</th><th>Dostawa</th></tr></thead><tbody>'+(rows||"<tr><td colspan=6 class=\"empty\">Brak zamówień.</td></tr>")+'</tbody></table>';});},loadFb:function(){return api("/api/admin/facebook/config","GET").then(function(data){$("tab-fb").innerHTML='<p>Page ID: <span class="token">"+esc(data&&data.pageId?data.pageId:"-")+"</span></p><p>Token: <span class="token">"+esc(data&&data.maskedToken?data.maskedToken:"brak")+"</span></p><p class="muted">Token jest widoczny tylko w formie skróconej. Pełny token przechowywany jest w Worker Secrets.</p>';});},loadViber:function(){return api("/api/admin/viber/config","GET").then(function(data){var cfg=data&&data.config?data.config:{};$("tab-viber").innerHTML='<p>Bot token: <span class="token">"+esc(cfg.botTokenMask||"brak")+"</span></p><p class="muted">Pełny token Viber ukryty. Konfiguracja w Worker Secrets / D1.</p>';});}};window.app=app;app.init();})();</script></body></html>`;
+async function serveLogin(c: AppContext): Promise<Response> {
+  return new Response(LOGIN_PAGE_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+}
+async function serveAdmin(c: AppContext): Promise<Response> {
+  const ok = await isAuthenticatedAdmin(c);
+  if (!ok) {
+    return c.redirect("/login", 302);
+  }
+  return new Response(ADMIN_PAGE_HTML, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+}
+app.get("/login", serveLogin);
+app.get("/login/", serveLogin);
+app.get("/admin", serveAdmin);
+app.get("/admin/", serveAdmin);
+
 
 
 
