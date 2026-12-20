@@ -131,7 +131,7 @@ const FB_HOOK_TEMPLATES = [
   (name) => `Nowa dostawa trafia do naszego hurtowego magazynu w Wólce Kosowskiej — ${name} już dostępne w pełnych kartonach dla sklepów i sprzedawców.`,
   (name) => `Klienci hurtowi pytają o ten produkt coraz częściej — ${name} to pozycja, która szybko schodzi z półek w naszym hurtowniowym asortymencie.`,
   (name) => `Sprawdzone źródło hurtowej dostawy dla Twojego sklepu — ${name} w opakowaniach zbiorczych, gotowe do wysyłki na terenie Polski i UE.`,
-  (name) => `Rozpakowujemy nowy lód hurtowy — oryginalne opakowania zbiorcze ${name}, idealne dla sklepów dettagicznych i dystrybutorów.`,
+  (name) => `Rozpakowujemy nowy lot hurtowy — oryginalne opakowania zbiorcze ${name}, idealne dla sklepów detalicznych i dystrybutorów.`,
   (name) => `Aktualizacja asortymentu hurtowego na ten sezon — ${name} dostępny w pakietach hurtowych z dostawą 24h z Wólki Kosowskiej.`,
 ];
 
@@ -141,7 +141,7 @@ const FB_BANNED_KEYWORDS = [
 ];
 
 const FB_HASHTAGS =
-  "#WólkaKosowska #MixHurtWolka #HurtowniaZabawek #HurtowniaAGD #Hurtownia #ZabawkiHurt #AGDHurt #SprzedażHurtowa #Dystrybucja #EcommercePL #Wólka #Hurt #SklepDlaSprzedawców #AsortymentHurtowy #Dostawa24h #PolskaHurtownia #B2BPolska #HurtowyImport #ZaopatrzenieSklepów #SprzedażInternetowa #ProduktyDlaSklepów #DlaSprzedawców #HandelHurtowy #MagazynHurtowy #OfertaHurtowa #ProduktyDlaBiznesu #Dystrybutor #Zaopatrzenie #DlaSklepów #HandelDetaliczny #DystrybucjaProduktów #DlaPrzedsiębiorców #AsortymentDlaSklepów #HurtowyAsortyment #SprzedażWoli";
+  "#WólkaKosowska #MixHurtWolka #HurtowniaZabawek #HurtowniaAGD #Hurtownia #ZabawkiHurt #AGDHurt #SprzedażHurtowa #Dystrybucja #EcommercePL #Wólka #Hurt #SklepDlaSprzedawców #AsortymentHurtowy #Dostawa24h #PolskaHurtownia #B2BPolska #HurtowyImport #ZaopatrzenieSklepów #SprzedażInternetowa #ProduktyDlaSklepów #DlaSprzedawców #HandelHurtowy #MagazynHurtowy #OfertaHurtowa #ProduktyDlaBiznesu #Dystrybutor #Zaopatrzenie #DlaSklepów #HandelDetaliczny #DystrybucjaProduktów #DlaPrzedsiębiorców #AsortymentDlaSklepów #HurtowyAsortyment #WólkaKosowskaHurt";
 
 // Câu hỏi mở + CTA mềm
 function fbCta() {

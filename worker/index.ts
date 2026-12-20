@@ -833,6 +833,120 @@ async function loadCatalogWithCache(
   }
 }
 
+type PublicCatalogProduct = ReturnType<typeof serializePublicProduct>;
+const STATIC_EXTRA_TTL_MS = 30 * 60 * 1000;
+const SITEMAP_CHUNK_SIZE = 2500;
+let staticExtraMemo: PublicCatalogProduct[] | null = null;
+let staticExtraFetchedAt = 0;
+
+async function loadStaticExtraProducts(c: AppContext): Promise<PublicCatalogProduct[]> {
+  const now = Date.now();
+  if (staticExtraMemo && now - staticExtraFetchedAt < STATIC_EXTRA_TTL_MS) {
+    return staticExtraMemo;
+  }
+  if (!c.env.ASSETS) return [];
+  try {
+    const assetRes = await c.env.ASSETS.fetch(
+      new Request("https://mixhurtwolka.shop/pimg/extra-products.json"),
+    );
+    const contentType = (assetRes.headers.get("content-type") || "").toLowerCase();
+    if (!assetRes.ok || !contentType.includes("json")) {
+      return staticExtraMemo ?? [];
+    }
+    const raw = (await assetRes.json()) as unknown;
+    if (!Array.isArray(raw)) {
+      return staticExtraMemo ?? [];
+    }
+    const normalized: PublicCatalogProduct[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const r = item as Record<string, unknown>;
+      const id = typeof r.id === "string" ? r.id.trim() : "";
+      const sku = typeof r.sku === "string" ? r.sku.trim() : "";
+      const name = typeof r.name === "string" ? r.name.trim() : "";
+      const packPrice = Number(r.packPrice);
+      if (!id || !name || !Number.isFinite(packPrice) || packPrice <= 0) continue;
+      const packSizeRaw = Number(r.packSize);
+      const packSize = Number.isFinite(packSizeRaw) && packSizeRaw > 0 ? Math.round(packSizeRaw) : 1;
+      const createdAtRaw = Number(r.createdAt);
+      const updatedAtRaw = Number(r.updatedAt);
+      const createdAt = Number.isFinite(createdAtRaw) && createdAtRaw > 0 ? createdAtRaw : now;
+      const updatedAt = Number.isFinite(updatedAtRaw) && updatedAtRaw > 0 ? updatedAtRaw : createdAt;
+      normalized.push({
+        id,
+        sku,
+        category: typeof r.category === "string" && r.category.trim() ? r.category.trim() : "Akcesoria",
+        name,
+        packSize,
+        packPrice: Math.round(packPrice * 100) / 100,
+        variant: typeof r.variant === "string" ? r.variant : "",
+        badge: typeof r.badge === "string" ? r.badge : "",
+        stock: typeof r.stock === "string" && r.stock.trim() ? r.stock.trim() : "Dostępny",
+        imageUrl: typeof r.imageUrl === "string" ? r.imageUrl : "",
+        desc: typeof r.desc === "string" ? r.desc : "",
+        sortOrder: Number.isFinite(Number(r.sortOrder)) ? Number(r.sortOrder) : 0,
+        createdAt,
+        updatedAt,
+        isPublished: 1,
+      });
+    }
+    staticExtraMemo = normalized;
+    staticExtraFetchedAt = now;
+    return normalized;
+  } catch {
+    return staticExtraMemo ?? [];
+  }
+}
+
+async function loadFullPublicCatalog(c: AppContext): Promise<{
+  products: PublicCatalogProduct[];
+  d1Count: number;
+  staticCount: number;
+  hiddenIds: string[];
+  hiddenSkus: string[];
+  settings: ReturnType<typeof serializePublicSettings>;
+  cacheState: "MEMO" | "D1" | "DEGRADED" | "EDGE";
+}> {
+  const [catalog, staticExtras] = await Promise.all([
+    loadCatalogWithCache(c),
+    loadStaticExtraProducts(c),
+  ]);
+  if (staticExtras.length === 0) {
+    return {
+      products: catalog.products,
+      d1Count: catalog.products.length,
+      staticCount: 0,
+      hiddenIds: catalog.hiddenIds,
+      hiddenSkus: catalog.hiddenSkus,
+      settings: catalog.settings,
+      cacheState: catalog.cacheState,
+    };
+  }
+  const seenIds = new Set<string>([...catalog.products.map((p) => p.id), ...catalog.hiddenIds]);
+  const seenSkus = new Set<string>([
+    ...catalog.products.map((p) => String(p.sku || "").trim().toUpperCase()).filter(Boolean),
+    ...catalog.hiddenSkus.map((s) => String(s || "").trim().toUpperCase()).filter(Boolean),
+  ]);
+  const mergedExtras: PublicCatalogProduct[] = [];
+  for (const p of staticExtras) {
+    const normSku = p.sku.trim().toUpperCase();
+    if (seenIds.has(p.id)) continue;
+    if (normSku && seenSkus.has(normSku)) continue;
+    seenIds.add(p.id);
+    if (normSku) seenSkus.add(normSku);
+    mergedExtras.push(p);
+  }
+  return {
+    products: [...catalog.products, ...mergedExtras],
+    d1Count: catalog.products.length,
+    staticCount: mergedExtras.length,
+    hiddenIds: catalog.hiddenIds,
+    hiddenSkus: catalog.hiddenSkus,
+    settings: catalog.settings,
+    cacheState: catalog.cacheState,
+  };
+}
+
 const app = new Hono<{ Bindings: AppEnv }>();
 
 // Skill Manager: chặn /api/skills/* trước khi đến middleware API chung.
@@ -924,39 +1038,93 @@ app.get("/api/health", async (c) => {
   });
 });
 
-// Dynamic XML sitemap for SEO (Edge-cached 1 hour)
+function xmlEscape(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function formatSitemapLastmod(ts?: number): string {
+  const now = Date.now();
+  const safe =
+    typeof ts === "number" && Number.isFinite(ts) && ts > 1_577_836_800_000
+      ? Math.min(ts, now)
+      : now;
+  return new Date(safe).toISOString().slice(0, 10);
+}
+
+const SITEMAP_HEADERS = {
+  "Content-Type": "application/xml; charset=utf-8",
+  "Cache-Control": "public, max-age=600, s-maxage=3600, stale-while-revalidate=3600",
+  "X-Content-Type-Options": "nosniff",
+};
+
+// Dynamic XML Sitemap Index covering 100% of D1 + static extra-products (~15,000+ SKUs)
 app.get("/sitemap.xml", async (c) => {
-  const catalog = await loadCatalogWithCache(c);
+  const full = await loadFullPublicCatalog(c);
   const baseUrl = "https://mixhurtwolka.shop";
-  const xmlEscape = (s: string) =>
-    s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&apos;");
-  const urls: string[] = [
-    `<url><loc>${baseUrl}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+  const today = new Date().toISOString().slice(0, 10);
+  const totalChunks = Math.max(1, Math.ceil(full.products.length / SITEMAP_CHUNK_SIZE));
+  const entries: string[] = [
+    `  <sitemap><loc>${baseUrl}/sitemaps/core.xml</loc><lastmod>${today}</lastmod></sitemap>`,
   ];
-  for (const cat of VALID_CATEGORIES) {
-    urls.push(
-      `<url><loc>${xmlEscape(`${baseUrl}/?kategoria=${encodeURIComponent(cat)}`)}</loc><changefreq>daily</changefreq><priority>0.8</priority></url>`,
+  for (let page = 1; page <= totalChunks; page++) {
+    const start = (page - 1) * SITEMAP_CHUNK_SIZE;
+    const chunk = full.products.slice(start, start + SITEMAP_CHUNK_SIZE);
+    const maxTs = chunk.reduce((acc, p) => Math.max(acc, p.updatedAt || p.createdAt || 0), 0);
+    entries.push(
+      `  <sitemap><loc>${baseUrl}/sitemaps/products-${page}.xml</loc><lastmod>${formatSitemapLastmod(maxTs)}</lastmod></sitemap>`,
     );
   }
-  for (const p of catalog.products.slice(0, 2000)) {
-    urls.push(
-      `<url><loc>${xmlEscape(`${baseUrl}/?produkt=${encodeURIComponent(p.id)}`)}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
-    );
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</sitemapindex>`;
+  return new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
+});
+
+// Child sitemaps: /sitemaps/core.xml and /sitemaps/products-1.xml .. /sitemaps/products-N.xml
+app.get("/sitemaps/:part", async (c) => {
+  const part = c.req.param("part") || "";
+  const baseUrl = "https://mixhurtwolka.shop";
+  const today = new Date().toISOString().slice(0, 10);
+
+  if (part === "core.xml") {
+    const urls: string[] = [
+      `  <url><loc>${baseUrl}/</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+    ];
+    for (const cat of VALID_CATEGORIES) {
+      urls.push(
+        `  <url><loc>${xmlEscape(`${baseUrl}/?kategoria=${encodeURIComponent(cat)}`)}</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>`,
+      );
+    }
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>`;
+    return new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
   }
+
+  const m = /^products-(\d+)\.xml$/.exec(part);
+  if (!m) {
+    return c.text("Not Found", 404);
+  }
+  const page = Number.parseInt(m[1], 10);
+  if (!Number.isFinite(page) || page < 1) {
+    return c.text("Not Found", 404);
+  }
+
+  const full = await loadFullPublicCatalog(c);
+  const totalChunks = Math.max(1, Math.ceil(full.products.length / SITEMAP_CHUNK_SIZE));
+  if (page > totalChunks) {
+    return c.text("Not Found", 404);
+  }
+
+  const start = (page - 1) * SITEMAP_CHUNK_SIZE;
+  const slice = full.products.slice(start, start + SITEMAP_CHUNK_SIZE);
+  const urls = slice.map(
+    (p) =>
+      `  <url><loc>${xmlEscape(`${baseUrl}/?produkt=${encodeURIComponent(p.id)}`)}</loc><lastmod>${formatSitemapLastmod(p.updatedAt || p.createdAt)}</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
+  );
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>`;
-  return new Response(xml, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/xml; charset=utf-8",
-      "Cache-Control": "public, max-age=600, s-maxage=3600, stale-while-revalidate=3600",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  return new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
 });
 
 // Bootstrap endpoint for storefront initial load (Edge-cached 30 min + isolate memo 10 min to protect D1 quota)
@@ -1024,12 +1192,22 @@ app.get("/api/bootstrap", async (c) => {
 app.get("/api/products", async (c) => {
   const category = (c.req.query("category") || "").trim();
   const q = (c.req.query("q") || "").trim().toLowerCase();
+  const source = (c.req.query("source") || "").trim().toLowerCase();
   const pageRaw = parseInt(c.req.query("page") || "1", 10);
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
   const limitRaw = c.req.query("limit");
-  const limit = limitRaw ? Math.max(1, Math.min(1000, parseInt(limitRaw, 10) || 24)) : undefined;
+  const limit = limitRaw ? Math.max(1, Math.min(2000, parseInt(limitRaw, 10) || 24)) : undefined;
 
-  const catalog = await loadCatalogWithCache(c);
+  const catalog =
+    source === "d1"
+      ? await loadCatalogWithCache(c).then((r) => ({
+          products: r.products,
+          d1Count: r.products.length,
+          staticCount: 0,
+          cacheState: r.cacheState,
+        }))
+      : await loadFullPublicCatalog(c);
+
   let filtered = catalog.products;
   if (category && category !== "Wszystkie") {
     filtered = filtered.filter((p) => p.category === category);
@@ -1055,6 +1233,8 @@ app.get("/api/products", async (c) => {
   return c.json({
     products,
     total,
+    d1Count: catalog.d1Count,
+    staticCount: catalog.staticCount,
     page,
     limit: limit ?? total,
   });
@@ -1283,6 +1463,35 @@ app.post("/api/orders", async (c) => {
   const productById = new Map<string, ProductRow>();
   for (const row of productsRes.results ?? []) {
     productById.set(row.id, row);
+  }
+
+  // Fallback for static extra-products.json (~10,162 items) not yet persisted in D1:
+  // authoritative server-side price lookup from bundled Static Assets, never trusting client prices.
+  if (productById.size < productIds.length) {
+    const fullCatalog = await loadFullPublicCatalog(c);
+    const missingSet = new Set(productIds.filter((id) => !productById.has(id)));
+    for (const p of fullCatalog.products) {
+      if (!missingSet.has(p.id)) continue;
+      productById.set(p.id, {
+        id: p.id,
+        sku: p.sku,
+        category: p.category,
+        name: p.name,
+        pack_size: p.packSize,
+        pack_price: p.packPrice,
+        variant: p.variant,
+        badge: p.badge,
+        stock: p.stock,
+        image_url: p.imageUrl,
+        description: p.desc,
+        sort_order: p.sortOrder,
+        created_at: p.createdAt,
+        updated_at: p.updatedAt,
+        is_published: 1,
+      });
+      missingSet.delete(p.id);
+      if (missingSet.size === 0) break;
+    }
   }
 
   let totalCartons = 0;
@@ -6044,10 +6253,26 @@ app.post("/api/internal/bot/order-log", async (c) => {
 });
 
 // ============================================================================
-// Dynamic OpenGraph / Twitter / SEO metadata injection on root HTML requests (?produkt= / ?kategoria=)
+// Dynamic OpenGraph / Twitter / SEO + JSON-LD metadata injection on root HTML requests (?produkt= / ?kategoria=)
+function serializeSafeJsonLd(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 function injectSeoMetadata(
   res: Response,
-  meta: { title: string; description: string; url: string; image?: string },
+  meta: {
+    title: string;
+    description: string;
+    url: string;
+    image?: string;
+    ogType?: string;
+    jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
+  },
 ): Response {
   if (typeof HTMLRewriter === "undefined") return res;
   const headers = new Headers(res.headers);
@@ -6095,6 +6320,14 @@ function injectSeoMetadata(
         el.setAttribute("href", meta.url);
       },
     });
+  if (meta.ogType) {
+    const ogType = meta.ogType;
+    rewriter.on('meta[property="og:type"]', {
+      element(el) {
+        el.setAttribute("content", ogType);
+      },
+    });
+  }
   if (meta.image) {
     const imageUrl = meta.image;
     rewriter
@@ -6109,10 +6342,21 @@ function injectSeoMetadata(
         },
       });
   }
+  if (meta.jsonLd) {
+    const blocks = Array.isArray(meta.jsonLd) ? meta.jsonLd : [meta.jsonLd];
+    const scriptsHtml = blocks
+      .map((obj) => `\n    <script type="application/ld+json">${serializeSafeJsonLd(obj)}</script>`)
+      .join("");
+    rewriter.on("head", {
+      element(el) {
+        el.append(scriptsHtml, { html: true });
+      },
+    });
+  }
   return rewriter.transform(cleanRes);
 }
 
-// Fallback for non-API routes -> delegate to Static Assets (SPA handling + dynamic SEO)
+// Fallback for non-API routes -> delegate to Static Assets (SPA handling + dynamic SEO across ~15,000+ products)
 app.all("*", async (c) => {
   const assetRes = await c.env.ASSETS.fetch(c.req.raw);
   const contentType = assetRes.headers.get("content-type") || "";
@@ -6125,29 +6369,94 @@ app.all("*", async (c) => {
     return assetRes;
   }
   try {
-    const catalog = await loadCatalogWithCache(c);
+    const full = await loadFullPublicCatalog(c);
     if (prodId) {
-      const p = catalog.products.find((x) => x.id === prodId || x.sku === prodId);
+      const normProd = prodId.toUpperCase();
+      const p = full.products.find(
+        (x) => x.id === prodId || x.sku.toUpperCase() === normProd,
+      );
       if (p) {
+        const productUrl = `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`;
+        const catUrl = `https://mixhurtwolka.shop/?kategoria=${encodeURIComponent(p.category)}`;
         const img = p.imageUrl
           ? p.imageUrl.startsWith("http")
             ? p.imageUrl
             : `https://mixhurtwolka.shop${p.imageUrl.startsWith("/") ? "" : "/"}${p.imageUrl}`
-          : undefined;
+          : "https://mixhurtwolka.shop/og-image.png";
         const priceNote = p.packPrice > 0 ? ` — ${p.packPrice.toFixed(2)} zł netto/pak.` : "";
+        const description = `${p.category} • Pakiet ${p.packSize} szt.${priceNote}. Wysyłka 24h PL i UE z Wólki Kosowskiej.`;
+        const productJsonLd: Record<string, unknown> = {
+          "@context": "https://schema.org",
+          "@type": "Product",
+          sku: p.sku || p.id,
+          name: p.name,
+          category: p.category,
+          image: [img],
+          description: p.desc || description,
+          brand: { "@type": "Brand", name: "Mix Hurt Wolka" },
+          offers: {
+            "@type": "Offer",
+            url: productUrl,
+            priceCurrency: "PLN",
+            price: p.packPrice.toFixed(2),
+            availability:
+              p.stock === "Wyprzedany"
+                ? "https://schema.org/OutOfStock"
+                : "https://schema.org/InStock",
+            itemCondition: "https://schema.org/NewCondition",
+            seller: {
+              "@type": "Organization",
+              name: "Mix Hurt Wolka",
+              url: "https://mixhurtwolka.shop",
+            },
+          },
+        };
+        const breadcrumbJsonLd: Record<string, unknown> = {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "Strona główna", item: "https://mixhurtwolka.shop/" },
+            { "@type": "ListItem", position: 2, name: p.category, item: catUrl },
+            { "@type": "ListItem", position: 3, name: p.name, item: productUrl },
+          ],
+        };
         return injectSeoMetadata(assetRes, {
           title: `${p.name} — Hurtownia Mix Hurt Wolka`,
-          description: `${p.category} • Pakiet ${p.packSize} szt.${priceNote}. Wysyłka 24h PL i UE z Wólki Kosowskiej.`,
-          url: `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`,
+          description,
+          url: productUrl,
           image: img,
+          ogType: "product",
+          jsonLd: [productJsonLd, breadcrumbJsonLd],
         });
       }
     }
     if (cat && VALID_CATEGORIES.has(cat)) {
+      const catUrl = `https://mixhurtwolka.shop/?kategoria=${encodeURIComponent(cat)}`;
+      const catCount = full.products.filter((x) => x.category === cat).length;
+      const collectionJsonLd: Record<string, unknown> = {
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        name: `${cat} (hurt) — Mix Hurt Wolka`,
+        url: catUrl,
+        description: `Oferta hurtowa w kategorii ${cat} (${catCount} produktów) — pełne pakiety i kartony z Wólki Kosowskiej, wysyłka 24h PL i UE.`,
+        mainEntity: {
+          "@type": "ItemList",
+          numberOfItems: catCount,
+        },
+      };
+      const breadcrumbJsonLd: Record<string, unknown> = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Strona główna", item: "https://mixhurtwolka.shop/" },
+          { "@type": "ListItem", position: 2, name: cat, item: catUrl },
+        ],
+      };
       return injectSeoMetadata(assetRes, {
         title: `${cat} (hurt) — Mix Hurt Wolka`,
-        description: `Oferta hurtowa w kategorii ${cat} — pełne pakiety i kartony z Wólki Kosowskiej, wysyłka 24h PL i UE.`,
-        url: `https://mixhurtwolka.shop/?kategoria=${encodeURIComponent(cat)}`,
+        description: `Oferta hurtowa w kategorii ${cat} (${catCount} produktów) — pełne pakiety i kartony z Wólki Kosowskiej, wysyłka 24h PL i UE.`,
+        url: catUrl,
+        jsonLd: [collectionJsonLd, breadcrumbJsonLd],
       });
     }
   } catch {
