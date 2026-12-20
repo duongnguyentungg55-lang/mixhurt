@@ -2,8 +2,6 @@
 // Netto/Brutto display toggle, 06:00 drop countdown, marquee & Command Palette (⌘K).
 // Strict CSP-safe external ES module (no inline scripts).
 
-import { applyDomTranslations, getLang, getStoredLang, isValidLang, setLang, t, translateCategory } from "./i18n";
-
 export type ThemeId = "sunset" | "neon" | "cobalt";
 export type TaxMode = "netto" | "brutto";
 
@@ -43,18 +41,12 @@ function getStoredTheme(): ThemeId {
   }
 }
 
-export function getStoredTax(): TaxMode {
+function getStoredTax(): TaxMode {
   try {
     return localStorage.getItem(TAX_KEY) === "brutto" ? "brutto" : "netto";
   } catch {
     return "netto";
   }
-}
-
-let currentTaxMode: TaxMode = typeof window !== "undefined" ? getStoredTax() : "netto";
-
-export function getTaxMode(): TaxMode {
-  return currentTaxMode;
 }
 
 export function applyTheme(theme: ThemeId): void {
@@ -76,9 +68,8 @@ export function applyTheme(theme: ThemeId): void {
   });
 }
 
-export function applyTaxMode(mode: TaxMode, notify = true): void {
+export function applyTaxMode(mode: TaxMode): void {
   const safeMode: TaxMode = mode === "brutto" ? "brutto" : "netto";
-  currentTaxMode = safeMode;
   document.documentElement.setAttribute("data-tax", safeMode);
   try {
     localStorage.setItem(TAX_KEY, safeMode);
@@ -94,10 +85,6 @@ export function applyTaxMode(mode: TaxMode, notify = true): void {
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-pressed", String(active));
   });
-
-  if (notify && typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("mhw:taxchange", { detail: { mode: safeMode } }));
-  }
 }
 
 function startDropCountdown(): void {
@@ -190,67 +177,63 @@ function initCommandPalette(): void {
   type CmdItem = { group: string; icon: string; label: string; hint?: string; run: () => void };
 
   const buildItems = (q: string): CmdItem[] => {
-    const lang = getLang();
     const ql = q.trim().toLowerCase();
     const items: CmdItem[] = [];
 
     if (q.trim()) {
       items.push({
-        group: t("catalog_title", lang),
+        group: "Szukaj w katalogu (15 000+ SKU)",
         icon: "🔎",
-        label: `${t("cmd_search_prefix", lang)} "${q.trim()}"`,
+        label: `Szukaj: "${q.trim()}"`,
         hint: "Enter",
         run: () => runCatalogSearch(q),
       });
     }
 
     const actions: CmdItem[] = [
-      { group: t("cmd_group_lang", lang), icon: "🇵🇱", label: "Polski (PL)", hint: lang === "pl" ? "✓" : "", run: () => setLang("pl") },
-      { group: t("cmd_group_lang", lang), icon: "🇻🇳", label: "Tiếng Việt (VI)", hint: lang === "vi" ? "✓" : "", run: () => setLang("vi") },
-      { group: t("cmd_group_lang", lang), icon: "🇨🇳", label: "中文 (ZH)", hint: lang === "zh" ? "✓" : "", run: () => setLang("zh") },
-      { group: t("cmd_group_theme", lang), icon: "🌅", label: "Theme: Sunset Pop", run: () => applyTheme("sunset") },
-      { group: t("cmd_group_theme", lang), icon: "⚡", label: "Theme: Cyber Neon", run: () => applyTheme("neon") },
-      { group: t("cmd_group_theme", lang), icon: "💎", label: "Theme: Cobalt Fresh", run: () => applyTheme("cobalt") },
+      { group: "Motyw 2027", icon: "🌅", label: "Theme: Sunset Pop", hint: "Domyślny", run: () => applyTheme("sunset") },
+      { group: "Motyw 2027", icon: "⚡", label: "Theme: Cyber Neon", hint: "Ciemny", run: () => applyTheme("neon") },
+      { group: "Motyw 2027", icon: "💎", label: "Theme: Cobalt Fresh", hint: "Chłodny", run: () => applyTheme("cobalt") },
       {
-        group: t("cmd_group_actions", lang),
+        group: "Szybkie akcje",
         icon: "📷",
-        label: t("cmd_ai", lang),
+        label: "AI Wyszukiwanie zdjęciem (AI Foto)",
         run: () => clickAction("open-image-search"),
       },
       {
-        group: t("cmd_group_actions", lang),
+        group: "Szybkie akcje",
         icon: "🛒",
-        label: t("cmd_cart", lang),
+        label: "Otwórz koszyk hurtowy B2B",
         run: () => clickAction("open-cart"),
       },
       {
-        group: t("cmd_group_actions", lang),
+        group: "Szybkie akcje",
         icon: "🧾",
-        label: t("cmd_tax", lang),
+        label: "Przełącz widok cen: Netto / Brutto",
         run: () => applyTaxMode(getStoredTax() === "netto" ? "brutto" : "netto"),
       },
       {
-        group: t("cmd_group_actions", lang),
+        group: "Szybkie akcje",
         icon: "▦",
-        label: t("cmd_grid", lang),
+        label: "Widok: Kafelki (Grid)",
         run: () => document.getElementById("btnViewGrid")?.click(),
       },
       {
-        group: t("cmd_group_actions", lang),
+        group: "Szybkie akcje",
         icon: "☰",
-        label: t("cmd_table", lang),
+        label: "Widok: Lista hurtowa (Tabela B2B)",
         run: () => document.getElementById("btnViewTable")?.click(),
       },
       {
-        group: t("cmd_group_actions", lang),
+        group: "Szybkie akcje",
         icon: "🔒",
-        label: t("cmd_admin", lang),
+        label: "Panel Admina",
         run: () => clickAction("open-admin-entry"),
       },
       ...QUICK_CATEGORIES.map((c) => ({
-        group: t("cmd_group_cats", lang),
+        group: "Kategorie",
         icon: c.icon,
-        label: lang === "pl" ? c.label : translateCategory(c.value, lang),
+        label: c.label,
         hint: "→",
         run: () => jumpToCategory(c.value),
       })),
@@ -270,7 +253,7 @@ function initCommandPalette(): void {
     if (!currentItems.length) {
       const empty = document.createElement("div");
       empty.className = "py-6 text-center text-xs sub-text";
-      empty.textContent = t("cmd_empty");
+      empty.textContent = "Brak dopasowanych akcji — naciśnij Enter, aby wyszukać w katalogu.";
       list.appendChild(empty);
       return;
     }
@@ -366,8 +349,7 @@ function initCommandPalette(): void {
 
 function initThemeSystem(): void {
   applyTheme(getStoredTheme());
-  applyTaxMode(getStoredTax(), false);
-  applyDomTranslations(getStoredLang());
+  applyTaxMode(getStoredTax());
 
   document.querySelectorAll<HTMLElement>("[data-set-theme]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -380,13 +362,6 @@ function initThemeSystem(): void {
     btn.addEventListener("click", () => {
       const next = btn.getAttribute("data-tax-toggle") === "brutto" ? "brutto" : "netto";
       applyTaxMode(next);
-    });
-  });
-
-  document.querySelectorAll<HTMLElement>("[data-lang-toggle]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.getAttribute("data-lang-toggle");
-      if (isValidLang(next)) setLang(next);
     });
   });
 
