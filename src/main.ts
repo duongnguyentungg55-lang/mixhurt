@@ -180,7 +180,9 @@ interface ImageSearchMatch {
 }
 
 const DEFAULT_PAGE_SIZE = 24;
-const VALID_PAGE_SIZES = new Set([24, 48, 96, 200]);
+const ALL_PAGE_SIZE = 999_999;
+const ALL_BATCH_SIZE = 200;
+const VALID_PAGE_SIZES = new Set([24, 48, 96, 200, ALL_PAGE_SIZE]);
 
 const state: {
   products: Product[];
@@ -972,7 +974,8 @@ function buildShareUrl(opts?: {
     if (q) url.searchParams.set("szukaj", q);
     if (pg && pg > 1) url.searchParams.set("page", String(pg));
     else url.searchParams.delete("page");
-    if (ps && ps !== DEFAULT_PAGE_SIZE) url.searchParams.set("perPage", String(ps));
+    if (ps === ALL_PAGE_SIZE) url.searchParams.set("perPage", "all");
+    else if (ps && ps !== DEFAULT_PAGE_SIZE) url.searchParams.set("perPage", String(ps));
     else url.searchParams.delete("perPage");
   }
   return url.toString();
@@ -1017,6 +1020,58 @@ function renderCategoryPills() {
             state.category === cat.id ? "selected" : ""
           }>${escapeHtml(cat.label)} (${formatPlNumber(cat.count)})</option>`,
       )
+      .join("");
+  }
+
+  const allLabel = `Wszystkie produkty (${formatPlNumber(validProducts.length)})`;
+  const btnAllLabel = document.getElementById("btnAllProductsLabel");
+  if (btnAllLabel) {
+    const activeCat = activeCategories.find((c) => c.id === state.category);
+    btnAllLabel.textContent =
+      state.category !== "Wszystkie" && activeCat
+        ? `${activeCat.label} (${formatPlNumber(activeCat.count)})`
+        : allLabel;
+  }
+  const pageSizeAllOpt = document.getElementById("pageSizeAllOption") as HTMLOptionElement | null;
+  if (pageSizeAllOpt) {
+    pageSizeAllOpt.textContent = allLabel;
+  }
+  const allMenuCats = document.getElementById("catalogAllMenuCats");
+  if (allMenuCats) {
+    allMenuCats.innerHTML = activeCategories
+      .map((cat) => {
+        const isActive = state.category === cat.id;
+        const label = cat.id === "Wszystkie" ? "Wszystkie produkty" : cat.label;
+        return `<button type="button" role="menuitem" data-all-cat="${escapeHtml(cat.id)}" class="w-full text-left px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+          isActive ? "view-btn-active" : "cmd-row"
+        }">
+          <span class="truncate">${escapeHtml(label)}</span>
+          <span class="font-mono text-[10px] px-1.5 py-0.5 rounded-full ${
+            isActive ? "bg-white/25 text-white" : "bg-muted sub-text"
+          }">${formatPlNumber(cat.count)}</span>
+        </button>`;
+      })
+      .join("");
+  }
+  const allMenuSizes = document.getElementById("catalogAllMenuSizes");
+  if (allMenuSizes) {
+    const sizeChoices: Array<{ value: string; sizeNum: number; label: string }> = [
+      { value: "24", sizeNum: 24, label: "24 / stronę" },
+      { value: "48", sizeNum: 48, label: "48 / stronę" },
+      { value: "96", sizeNum: 96, label: "96 / stronę" },
+      { value: "200", sizeNum: 200, label: "200 / stronę" },
+      { value: "all", sizeNum: ALL_PAGE_SIZE, label: allLabel },
+    ];
+    allMenuSizes.innerHTML = sizeChoices
+      .map((item) => {
+        const isActive = state.pageSize === item.sizeNum;
+        return `<button type="button" role="menuitem" data-all-size="${item.value}" class="w-full text-left px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+          isActive ? "view-btn-active" : "cmd-row"
+        }">
+          <span>${escapeHtml(item.label)}</span>
+          <span class="text-[10px] font-mono">${isActive ? "✓" : ""}</span>
+        </button>`;
+      })
       .join("");
   }
 
@@ -1170,8 +1225,11 @@ function renderCatalog() {
     state.currentPage = totalPages;
   }
   if (state.currentPage < 1) state.currentPage = 1;
-  const start = (state.currentPage - 1) * pageSize;
-  const pageSpan = Math.max(pageSize, state.visibleCount || pageSize);
+  const start = pageSize === ALL_PAGE_SIZE ? 0 : (state.currentPage - 1) * pageSize;
+  const pageSpan =
+    pageSize === ALL_PAGE_SIZE
+      ? Math.max(ALL_BATCH_SIZE, state.visibleCount || ALL_BATCH_SIZE)
+      : Math.max(pageSize, state.visibleCount || pageSize);
   const list = fullList.slice(start, start + pageSpan);
   const grid = document.getElementById("productGrid");
   const tableWrap = document.getElementById("productTableWrap");
@@ -4785,14 +4843,14 @@ function setViewMode(mode: "grid" | "table") {
   if (g) {
     g.className =
       mode === "grid"
-        ? "view-btn-active px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-        : "view-btn-idle px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer";
+        ? "view-btn-active h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+        : "view-btn-idle h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap";
   }
   if (t) {
     t.className =
       mode === "table"
-        ? "view-btn-active px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-        : "view-btn-idle px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer";
+        ? "view-btn-active h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+        : "view-btn-idle h-8 px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap";
   }
   renderCatalog();
 }
@@ -5019,6 +5077,51 @@ function bindEvents() {
       return;
     }
 
+    const allCatBtn = target.closest<HTMLElement>("[data-all-cat]");
+    if (allCatBtn && allCatBtn.dataset.allCat) {
+      const cat = allCatBtn.dataset.allCat;
+      state.category = cat;
+      state.productGroup = "Wszystkie";
+      state.currentPage = 1;
+      state.visibleCount = state.pageSize === ALL_PAGE_SIZE ? ALL_BATCH_SIZE : state.pageSize;
+      document.getElementById("catalogAllMenu")?.classList.add("hidden");
+      document.getElementById("btnAllProductsMenu")?.setAttribute("aria-expanded", "false");
+      renderCategoryPills();
+      renderCatalog();
+      syncUrlWithState();
+      return;
+    }
+
+    const allSizeBtn = target.closest<HTMLElement>("[data-all-size]");
+    if (allSizeBtn && allSizeBtn.dataset.allSize) {
+      const raw = allSizeBtn.dataset.allSize;
+      const psEl = document.getElementById("pageSizeSelect") as HTMLSelectElement | null;
+      if (raw === "all") {
+        state.pageSize = ALL_PAGE_SIZE;
+        state.visibleCount = ALL_BATCH_SIZE;
+        if (psEl) psEl.value = "all";
+      } else {
+        const parsed = parseInt(raw, 10);
+        if (VALID_PAGE_SIZES.has(parsed)) {
+          state.pageSize = parsed;
+          state.visibleCount = parsed;
+          if (psEl) psEl.value = String(parsed);
+        }
+      }
+      state.currentPage = 1;
+      document.getElementById("catalogAllMenu")?.classList.add("hidden");
+      document.getElementById("btnAllProductsMenu")?.setAttribute("aria-expanded", "false");
+      renderCategoryPills();
+      syncUrlWithState();
+      renderCatalog();
+      return;
+    }
+
+    if (!target.closest("#catalogAllMenuWrap")) {
+      document.getElementById("catalogAllMenu")?.classList.add("hidden");
+      document.getElementById("btnAllProductsMenu")?.setAttribute("aria-expanded", "false");
+    }
+
     const actionEl = target.closest<HTMLElement>("[data-action]");
     if (!actionEl?.dataset.action) return;
 
@@ -5026,8 +5129,18 @@ function bindEvents() {
       case "toggle-nav-dropdown":
         toggleNavDropdown();
         break;
+      case "toggle-all-products-menu": {
+        const menu = document.getElementById("catalogAllMenu");
+        const toggleBtn = document.getElementById("btnAllProductsMenu");
+        if (menu) {
+          const willOpen = menu.classList.contains("hidden");
+          menu.classList.toggle("hidden", !willOpen);
+          toggleBtn?.setAttribute("aria-expanded", String(willOpen));
+        }
+        break;
+      }
       case "load-more":
-        state.visibleCount += state.pageSize;
+        state.visibleCount += state.pageSize === ALL_PAGE_SIZE ? ALL_BATCH_SIZE : state.pageSize;
         renderCatalog();
         break;
       case "reset-home":
@@ -5512,11 +5625,22 @@ function bindEvents() {
     }
   });
   document.getElementById("pageSizeSelect")?.addEventListener("change", (e) => {
-    const next = parseInt((e.target as HTMLSelectElement).value, 10);
+    const raw = (e.target as HTMLSelectElement).value;
+    if (raw === "all") {
+      state.pageSize = ALL_PAGE_SIZE;
+      state.currentPage = 1;
+      state.visibleCount = ALL_BATCH_SIZE;
+      renderCategoryPills();
+      syncUrlWithState();
+      renderCatalog();
+      return;
+    }
+    const next = parseInt(raw, 10);
     if (VALID_PAGE_SIZES.has(next)) {
       state.pageSize = next;
       state.currentPage = 1;
       state.visibleCount = next;
+      renderCategoryPills();
       syncUrlWithState();
       renderCatalog();
     }
@@ -5758,18 +5882,26 @@ function bindEvents() {
     const parsed = parseInt(pageParam, 10);
     state.currentPage = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
 
-    const perPageParam = parseInt(params.get("perPage")?.trim() || "", 10);
-    if (VALID_PAGE_SIZES.has(perPageParam)) {
-      state.pageSize = perPageParam;
-      const psEl = document.getElementById("pageSizeSelect") as HTMLSelectElement | null;
-      if (psEl) psEl.value = String(perPageParam);
+    const rawPerPage = params.get("perPage")?.trim() || "";
+    const psEl = document.getElementById("pageSizeSelect") as HTMLSelectElement | null;
+    if (rawPerPage === "all") {
+      state.pageSize = ALL_PAGE_SIZE;
+      state.visibleCount = ALL_BATCH_SIZE;
+      if (psEl) psEl.value = "all";
+    } else {
+      const perPageParam = parseInt(rawPerPage, 10);
+      if (VALID_PAGE_SIZES.has(perPageParam)) {
+        state.pageSize = perPageParam;
+        if (psEl) psEl.value = String(perPageParam);
+      }
+      state.visibleCount = state.pageSize;
     }
-    state.visibleCount = state.pageSize;
+    renderCategoryPills();
     renderCatalog();
   });
 
 async function fetchStaticExtraProducts(): Promise<Product[]> {
-  for (const url of ["/pimg/extra-products.json?v=hd7", "/pimg/extra-products.json"]) {
+  for (const url of ["/pimg/extra-products.json?v=dedup1", "/pimg/extra-products.json"]) {
     try {
       const r = await fetch(url);
       if (!r.ok) continue;
@@ -5831,12 +5963,20 @@ async function init() {
   const urlSearch = params.get("szukaj")?.trim() || "";
   const urlProduct = params.get("produkt")?.trim() || "";
   const urlPage = params.get("page")?.trim() || "";
-  const urlPerPage = parseInt(params.get("perPage")?.trim() || "", 10);
-  if (VALID_PAGE_SIZES.has(urlPerPage)) {
-    state.pageSize = urlPerPage;
-    state.visibleCount = urlPerPage;
+  const rawUrlPerPage = params.get("perPage")?.trim() || "";
+  if (rawUrlPerPage === "all") {
+    state.pageSize = ALL_PAGE_SIZE;
+    state.visibleCount = ALL_BATCH_SIZE;
     const psEl = document.getElementById("pageSizeSelect") as HTMLSelectElement | null;
-    if (psEl) psEl.value = String(urlPerPage);
+    if (psEl) psEl.value = "all";
+  } else {
+    const urlPerPage = parseInt(rawUrlPerPage, 10);
+    if (VALID_PAGE_SIZES.has(urlPerPage)) {
+      state.pageSize = urlPerPage;
+      state.visibleCount = urlPerPage;
+      const psEl = document.getElementById("pageSizeSelect") as HTMLSelectElement | null;
+      if (psEl) psEl.value = String(urlPerPage);
+    }
   }
   const parsedPage = parseInt(urlPage, 10);
   state.currentPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
