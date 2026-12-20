@@ -5244,9 +5244,11 @@ async function init() {
   renderBrandLogos();
   bindEvents();
 
-  const [bootstrapRes, pimgManifest] = await Promise.all([
+  const [bootstrapRes, pimgManifest, extraProducts] = await Promise.all([
     apiJson<{
       products: Product[];
+      hiddenIds?: string[];
+      hiddenSkus?: string[];
       settings: StoreSettings;
       authenticated: boolean;
       degraded?: boolean;
@@ -5257,22 +5259,33 @@ async function init() {
     fetch("/pimg/manifest.json?v=hd4")
       .then((r): Promise<Record<string, string>> => (r.ok ? r.json() : Promise.resolve({})))
       .catch((): Record<string, string> => ({})),
+    fetch("/pimg/extra-products.json?v=hd7")
+      .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
+      .catch((): Product[] => []),
   ]);
 
   pimgManifestMap = pimgManifest || {};
+  const isAdmin = Boolean(bootstrapRes?.authenticated);
   const dbProducts = (bootstrapRes?.products || []).map(applyStaticImageManifest);
-  const useFallback = !bootstrapRes || Boolean(bootstrapRes.degraded) || dbProducts.length === 0;
+  const seenIds = new Set(dbProducts.map((p) => p.id));
+  const seenSkus = new Set(
+    dbProducts.map((p) => String(p.sku || "").trim().toUpperCase()).filter(Boolean),
+  );
+  const hiddenIds = new Set(isAdmin ? [] : bootstrapRes?.hiddenIds || []);
+  const hiddenSkus = new Set(
+    isAdmin ? [] : (bootstrapRes?.hiddenSkus || []).map((s) => String(s || "").trim().toUpperCase()).filter(Boolean),
+  );
 
-  if (useFallback) {
-    const extraProducts = await fetch("/pimg/extra-products.json?v=hd7")
-      .then((r): Promise<Product[]> => (r.ok ? r.json() : Promise.resolve([])))
-      .catch((): Product[] => []);
-    const seenIds = new Set(dbProducts.map((p) => p.id));
-    const mergedExtras = (extraProducts || []).filter((p) => p && p.id && !seenIds.has(p.id));
-    state.products = [...dbProducts, ...mergedExtras];
-  } else {
-    state.products = dbProducts;
-  }
+  // D1 có ~5,108 sản phẩm còn extra-products.json giữ ~10,162 sản phẩm tĩnh (tổng ~15,268):
+  // ưu tiên bản D1 và loại bỏ bản tĩnh trùng ID/SKU hoặc đã bị admin ẩn (is_published = 0).
+  const mergedExtras = (extraProducts || []).filter((p) => {
+    if (!p || !p.id) return false;
+    const normSku = String(p.sku || "").trim().toUpperCase();
+    if (seenIds.has(p.id) || hiddenIds.has(p.id)) return false;
+    if (normSku && (seenSkus.has(normSku) || hiddenSkus.has(normSku))) return false;
+    return true;
+  });
+  state.products = [...dbProducts, ...mergedExtras];
 
   if (bootstrapRes) {
     state.settings = { ...state.settings, ...(bootstrapRes.settings || {}) };

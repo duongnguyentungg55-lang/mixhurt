@@ -613,8 +613,8 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
   return null;
 }
 
-const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v3";
-const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v1";
+const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v4";
+const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v2";
 const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
 const IMAGE_SEARCH_RATE_LIMIT = 12;
 const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
@@ -624,6 +624,8 @@ const ORDER_WINDOW_MS = 15 * 60 * 1000;
 interface CachedCatalogSnapshot {
   products: ReturnType<typeof serializePublicProduct>[];
   rawRows: ProductRow[];
+  hiddenIds: string[];
+  hiddenSkus: string[];
   settings: ReturnType<typeof serializePublicSettings>;
   fetchedAt: number;
 }
@@ -684,6 +686,8 @@ async function loadCatalogWithCache(
 ): Promise<{
   products: ReturnType<typeof serializePublicProduct>[];
   rawRows: ProductRow[];
+  hiddenIds: string[];
+  hiddenSkus: string[];
   settings: ReturnType<typeof serializePublicSettings>;
   cacheState: "MEMO" | "D1" | "DEGRADED" | "EDGE";
 }> {
@@ -693,6 +697,8 @@ async function loadCatalogWithCache(
     return {
       products: catalogMemo.products,
       rawRows: catalogMemo.rawRows,
+      hiddenIds: catalogMemo.hiddenIds,
+      hiddenSkus: catalogMemo.hiddenSkus,
       settings: catalogMemo.settings,
       cacheState: "MEMO",
     };
@@ -711,6 +717,8 @@ async function loadCatalogWithCache(
         const body = (await cached.json()) as {
           products: ReturnType<typeof serializePublicProduct>[];
           rawRows: ProductRow[];
+          hiddenIds?: string[];
+          hiddenSkus?: string[];
           settings: ReturnType<typeof serializePublicSettings>;
           fetchedAt: number;
         };
@@ -718,12 +726,16 @@ async function loadCatalogWithCache(
           catalogMemo = {
             products: body.products,
             rawRows: body.rawRows ?? [],
+            hiddenIds: Array.isArray(body.hiddenIds) ? body.hiddenIds : [],
+            hiddenSkus: Array.isArray(body.hiddenSkus) ? body.hiddenSkus : [],
             settings: body.settings ?? serializePublicSettings(null),
             fetchedAt: body.fetchedAt ?? now,
           };
           return {
             products: catalogMemo.products,
             rawRows: catalogMemo.rawRows,
+            hiddenIds: catalogMemo.hiddenIds,
+            hiddenSkus: catalogMemo.hiddenSkus,
             settings: catalogMemo.settings,
             cacheState: "EDGE",
           };
@@ -742,16 +754,27 @@ async function loadCatalogWithCache(
       ? "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products ORDER BY sort_order ASC, created_at DESC"
       : "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products WHERE is_published = 1 ORDER BY sort_order ASC, created_at DESC";
 
-    const [productsRes, settingsRow] = await Promise.all([
+    const [productsRes, settingsRow, hiddenRes] = await Promise.all([
       c.env.DB.prepare(productSql).all<ProductRow>(),
       getSettingsRow(c.env.DB),
+      includeUnpublished
+        ? Promise.resolve({ results: [] as Array<{ id: string; sku: string }> })
+        : c.env.DB.prepare("SELECT id, sku FROM products WHERE is_published = 0").all<{
+            id: string;
+            sku: string;
+          }>(),
     ]);
 
     const rawRows = productsRes.results ?? [];
     const products = rawRows.map(serializePublicProduct);
+    const hiddenRows = hiddenRes.results ?? [];
+    const hiddenIds = hiddenRows.map((r) => r.id).filter(Boolean);
+    const hiddenSkus = Array.from(
+      new Set(hiddenRows.map((r) => String(r.sku || "").trim().toUpperCase()).filter(Boolean)),
+    );
     const settings = serializePublicSettings(settingsRow);
     if (!includeUnpublished) {
-      catalogMemo = { products, rawRows, settings, fetchedAt: now };
+      catalogMemo = { products, rawRows, hiddenIds, hiddenSkus, settings, fetchedAt: now };
     }
 
     // Lưu vào Edge cache (public, TTL 30 phút s-maxage / 5 phút max-age) — KHÔNG cache khi D1 ném lỗi.
@@ -761,6 +784,8 @@ async function loadCatalogWithCache(
           JSON.stringify({
             products,
             rawRows,
+            hiddenIds,
+            hiddenSkus,
             settings,
             fetchedAt: now,
           }),
@@ -778,7 +803,7 @@ async function loadCatalogWithCache(
       }
     }
 
-    return { products, rawRows, settings, cacheState: "D1" };
+    return { products, rawRows, hiddenIds, hiddenSkus, settings, cacheState: "D1" };
   } catch (err) {
     console.error(
       JSON.stringify({
@@ -791,6 +816,8 @@ async function loadCatalogWithCache(
       return {
         products: catalogMemo.products,
         rawRows: catalogMemo.rawRows,
+        hiddenIds: catalogMemo.hiddenIds,
+        hiddenSkus: catalogMemo.hiddenSkus,
         settings: catalogMemo.settings,
         cacheState: "DEGRADED",
       };
@@ -798,6 +825,8 @@ async function loadCatalogWithCache(
     return {
       products: [],
       rawRows: [],
+      hiddenIds: [],
+      hiddenSkus: [],
       settings: serializePublicSettings(null),
       cacheState: "DEGRADED",
     };
@@ -947,6 +976,8 @@ app.get("/api/bootstrap", async (c) => {
 
   const payload = JSON.stringify({
     products: catalog.products,
+    hiddenIds: authenticated ? [] : catalog.hiddenIds,
+    hiddenSkus: authenticated ? [] : catalog.hiddenSkus,
     settings: catalog.settings,
     authenticated,
     ...(degraded ? { degraded: true } : {}),
