@@ -1,0 +1,280 @@
+name: Mix Hurt Ops
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Core ops action to execute
+        required: true
+        default: all-safe
+        type: choice
+        options:
+          - all-safe
+          - health-report
+          - d1-backup
+          - sync-secrets
+          - d1-migrate
+      confirm:
+        description: Type APPLY_MIGRATIONS when action=d1-migrate
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: ops-${{ github.event_name }}-${{ inputs.action || 'schedule' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  health-report:
+    name: Core Health & Secret Readiness
+    if: github.event_name == 'schedule' || inputs.action == 'all-safe' || inputs.action == 'health-report'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Generate core status summary
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          BOT_API_TOKEN: ${{ secrets.BOT_API_TOKEN }}
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FB_APP_SECRET: ${{ secrets.FB_APP_SECRET }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_VERIFY_TOKEN: ${{ secrets.FB_VERIFY_TOKEN }}
+          VIBER_BOT_TOKEN: ${{ secrets.VIBER_BOT_TOKEN }}
+          SHEETS_SYNC_SECRET: ${{ secrets.SHEETS_SYNC_SECRET }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Mix Hurt Wolka — Core Actions Health Report"
+            echo ""
+            echo "| Key | Scope | Status |"
+            echo "| --- | --- | --- |"
+            for pair in \
+              "CLOUDFLARE_ACCOUNT_ID:var" \
+              "CLOUDFLARE_API_TOKEN:secret (Ops/Backup/Sync/Hermes)" \
+              "OPENROUTER_API_KEY:secret (Hermes free default)" \
+              "NVIDIA_API_KEY:secret (Hermes free)" \
+              "GEMINI_API_KEY:secret (AI & Hermes)" \
+              "ADMIN_PASSWORD:secret (Worker sync)" \
+              "BOT_API_TOKEN:secret (Worker sync)" \
+              "BRIDGE_TOKEN:secret (Worker sync)" \
+              "VIBER_BOT_TOKEN:secret (Worker sync)" \
+              "FB_APP_SECRET:secret (Messenger webhook)" \
+              "FB_PAGE_TOKEN:secret (FB autopost)" \
+              "FB_VERIFY_TOKEN:secret (Messenger verify)" \
+              "SHEETS_SYNC_SECRET:secret (Sheets sync)"; do
+              key="${pair%%:*}"
+              scope="${pair#*:}"
+              if [ -n "${!key:-}" ]; then
+                echo "| \`$key\` | $scope | ✅ configured |"
+              else
+                echo "| \`$key\` | $scope | ⚠️ missing |"
+              fi
+            done
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          node -e '
+            const fs = require("fs");
+            const extra = JSON.parse(fs.readFileSync("public/pimg/extra-products.json", "utf8"));
+            const manifest = JSON.parse(fs.readFileSync("public/pimg/manifest.json", "utf8"));
+            const migrations = fs.readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort();
+            const out = [
+              "### Repository Snapshot",
+              `- \`extra-products.json\`: **${extra.length}** items`,
+              `- \`manifest.json\`: **${Object.keys(manifest).length}** mappings`,
+              `- Migrations: **${migrations.length}** files (latest: \`${migrations[migrations.length - 1]}\`)`,
+              "",
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out);
+            console.log(out);
+          '
+
+  d1-backup:
+    name: Export D1 Remote Backup
+    if: github.event_name == 'schedule' || inputs.action == 'all-safe' || inputs.action == 'd1-backup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check Cloudflare credentials
+        id: creds
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping D1 backup: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not configured." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.creds.outputs.ready == 'true'
+        run: npm ci
+
+      - name: Export D1 database
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          node scripts/backup-d1-remote.mjs mixhurtwolka-db
+          shopt -s nullglob
+          sql_files=(scripts/backups/*.sql)
+          if [ "${#sql_files[@]}" -eq 0 ]; then
+            echo "::error::No SQL backup files generated by backup-d1-remote.mjs."
+            exit 1
+          fi
+          gzip -9 "${sql_files[@]}"
+
+      - name: Upload backup artifact (30-day retention)
+        if: steps.creds.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-backup-${{ github.run_id }}
+          path: scripts/backups/*
+          retention-days: 30
+
+  sync-secrets:
+    name: Sync Worker Secrets
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'sync-secrets'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Validate Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret and CLOUDFLARE_ACCOUNT_ID variable are required."
+            exit 1
+          fi
+
+      - name: Install dependencies (pinned wrangler)
+        run: npm ci
+
+      - name: Sync configured secrets to mixhurtwolka
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          BOT_API_TOKEN: ${{ secrets.BOT_API_TOKEN }}
+          BRIDGE_TOKEN: ${{ secrets.BRIDGE_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          VIBER_BOT_TOKEN: ${{ secrets.VIBER_BOT_TOKEN }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_APP_SECRET: ${{ secrets.FB_APP_SECRET }}
+          FB_VERIFY_TOKEN: ${{ secrets.FB_VERIFY_TOKEN }}
+          SHEETS_SYNC_SECRET: ${{ secrets.SHEETS_SYNC_SECRET }}
+          EUR_PLN_RATE: ${{ vars.EUR_PLN_RATE }}
+          USD_PLN_RATE: ${{ vars.USD_PLN_RATE }}
+        run: |
+          set -euo pipefail
+          synced=0
+          skipped=0
+          {
+            echo "## Worker Secret Sync (\`mixhurtwolka\`)"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for key in \
+            ADMIN_PASSWORD \
+            BOT_API_TOKEN \
+            BRIDGE_TOKEN \
+            GEMINI_API_KEY \
+            VIBER_BOT_TOKEN \
+            FB_PAGE_TOKEN \
+            FB_APP_SECRET \
+            FB_VERIFY_TOKEN \
+            SHEETS_SYNC_SECRET \
+            EUR_PLN_RATE \
+            USD_PLN_RATE; do
+            val="${!key:-}"
+            if [ -n "$val" ]; then
+              printf '%s' "$val" | npx --no-install wrangler secret put "$key" --name mixhurtwolka
+              echo "- \`$key\`: synced" | tee -a "$GITHUB_STEP_SUMMARY"
+              synced=$((synced + 1))
+            else
+              echo "- \`$key\`: skipped (not set)" | tee -a "$GITHUB_STEP_SUMMARY"
+              skipped=$((skipped + 1))
+            fi
+          done
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Done: synced=$synced, skipped=$skipped" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  d1-migrate:
+    name: Apply D1 Migrations
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'd1-migrate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Validate confirmation and credentials
+        env:
+          CONFIRM_TEXT: ${{ inputs.confirm }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "$CONFIRM_TEXT" != "APPLY_MIGRATIONS" ]; then
+            echo "::error::Set confirm input to APPLY_MIGRATIONS before applying remote D1 migrations."
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret and CLOUDFLARE_ACCOUNT_ID variable are required."
+            exit 1
+          fi
+
+      - name: Install dependencies (pinned wrangler)
+        run: npm ci
+
+      - name: Apply remote D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler d1 migrations apply mixhurtwolka-db --remote

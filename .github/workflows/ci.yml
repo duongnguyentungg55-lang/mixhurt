@@ -5,13 +5,18 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    name: Typecheck, Test & Build
+    name: Typecheck, Test, Catalog & Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,6 +31,27 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Validate scripts, inline JS & catalog integrity
+        run: |
+          set -euo pipefail
+          node --check src/skills/skillManager.js
+          node --check scripts/backup-d1-remote.mjs
+          node --check scripts/sync-d1-products-safe.mjs
+          node --check scripts/audit-d1-products.mjs
+          node --check scripts/migrate-media-to-r2.js
+          node scripts/check-inline-js.mjs
+          node -e '
+            const fs = require("fs");
+            const extra = JSON.parse(fs.readFileSync("public/pimg/extra-products.json", "utf8"));
+            if (!Array.isArray(extra) || extra.length < 10000) {
+              throw new Error(`Expected >= 10000 items in extra-products.json, got ${Array.isArray(extra) ? extra.length : "non-array"}`);
+            }
+            const bad = extra.filter((p) => !p || !p.id || !p.imageUrl || !(Number(p.packPrice) > 0)).length;
+            if (bad > 0) throw new Error(`Found ${bad} invalid products in extra-products.json`);
+            const manifest = JSON.parse(fs.readFileSync("public/pimg/manifest.json", "utf8"));
+            console.log(`Catalog OK: extra-products=${extra.length}, manifest=${Object.keys(manifest).length}`);
+          '
 
       - name: Typecheck
         run: npm run typecheck

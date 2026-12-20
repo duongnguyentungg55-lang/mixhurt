@@ -38,6 +38,10 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: hermes-agent-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   hermes:
     name: Run Hermes Agent
