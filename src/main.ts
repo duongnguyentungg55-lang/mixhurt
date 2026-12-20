@@ -1,5 +1,6 @@
 import "./styles.css";
-import "./theme";
+import { getTaxMode } from "./theme";
+import { t, translateBadge, translateCategory, translateStock } from "./i18n";
 import viberBridgeTemplate from "../tools/viber-desktop-bridge/viber_bridge.py?raw";
 
 type LogoPosition =
@@ -480,8 +481,73 @@ function formatGrossPLN(netVal: number): string {
   return formatBasePLN(getGrossPrice(netVal)) + " brutto";
 }
 
+function isBruttoMode(): boolean {
+  return getTaxMode() === "brutto";
+}
+
+function getDisplayPrice(netVal: number): number {
+  return isBruttoMode() ? getGrossPrice(netVal) : Number(netVal || 0);
+}
+
+function getTaxLabel(): string {
+  return isBruttoMode() ? t("price_gross_label") : t("price_net_label");
+}
+
+function getVatSubLabel(): string {
+  return isBruttoMode() ? t("price_with_vat") : t("price_no_vat");
+}
+
+function formatDisplayPLN(netVal: number): string {
+  return `${formatBasePLN(getDisplayPrice(netVal))} ${getTaxLabel()}`;
+}
+
+/**
+ * Option B pricing breakdown: p.packPrice is the price of 1 paczka.
+ * Shows: (packPrice / N) × N szt. = packPrice (scaled by +23% VAT in Brutto mode).
+ */
+function formatPackBreakdownHtml(p: Product): string {
+  const packSize = Math.max(1, getEffectivePackSize(p));
+  const totalPack = getDisplayPrice(p.packPrice);
+  const perUnit = Math.round((totalPack / packSize) * 100) / 100;
+  return `<span class="pack-calc-line text-[11px] font-mono text-slate-600 font-semibold leading-tight">${formatBasePLN(perUnit)} × ${packSize} ${escapeHtml(t("unit_szt"))} = <strong class="text-navy-900">${formatBasePLN(totalPack)}</strong> <span class="text-[10px] font-sans font-bold text-slate-500">/${escapeHtml(t("pack_short"))}</span></span>`;
+}
+
+function syncStaticI18nAndTaxLabels(): void {
+  const thPriceMain = document.getElementById("thPriceMain");
+  if (thPriceMain) {
+    thPriceMain.textContent = isBruttoMode() ? t("th_price_main_gross") : t("th_price_main_net");
+  }
+  const footerMetaTax = document.getElementById("footerMetaTax");
+  if (footerMetaTax) {
+    footerMetaTax.textContent = isBruttoMode() ? t("footer_meta_gross") : t("footer_meta_net");
+  }
+  const labelSumBase = document.getElementById("labelSumBase");
+  if (labelSumBase) {
+    labelSumBase.textContent = isBruttoMode() ? t("cart_sum_base_gross") : t("cart_sum_base_net");
+  }
+  const labelSumFinal = document.getElementById("labelSumFinal");
+  if (labelSumFinal) {
+    labelSumFinal.textContent = isBruttoMode() ? t("cart_sum_final_gross") : t("cart_sum_final_net");
+  }
+  const pageSizeSelect = document.getElementById("pageSizeSelect") as HTMLSelectElement | null;
+  if (pageSizeSelect) {
+    Array.from(pageSizeSelect.options).forEach((opt) => {
+      if (opt.value === "all") {
+        opt.textContent = t("all_products_btn");
+      } else {
+        opt.textContent = `${opt.value} ${t("per_page_suffix")}`;
+      }
+    });
+  }
+  const catAllOpt = document.querySelector<HTMLOptionElement>('#categorySelect option[value="Wszystkie"]');
+  if (catAllOpt) catAllOpt.textContent = t("all_categories_opt");
+  const grpAllOpt = document.querySelector<HTMLOptionElement>('#productGroupSelect option[value="Wszystkie"]');
+  if (grpAllOpt) grpAllOpt.textContent = t("all_groups_opt");
+}
+
 function getUnitPrice(p: Product): number {
-  return p.packPrice;
+  const packSize = Math.max(1, getEffectivePackSize(p));
+  return Math.round((p.packPrice / packSize) * 100) / 100;
 }
 
 function getBadgeStyle(badge: string): string {
@@ -1018,18 +1084,18 @@ function renderCategoryPills() {
         (cat) =>
           `<option value="${escapeHtml(cat.id)}" ${
             state.category === cat.id ? "selected" : ""
-          }>${escapeHtml(cat.label)} (${formatPlNumber(cat.count)})</option>`,
+          }>${escapeHtml(cat.id === "Wszystkie" ? t("all_categories_opt") : translateCategory(cat.label))} (${formatPlNumber(cat.count)})</option>`,
       )
       .join("");
   }
 
-  const allLabel = `Wszystkie produkty (${formatPlNumber(validProducts.length)})`;
+  const allLabel = `${t("all_products_btn")} (${formatPlNumber(validProducts.length)})`;
   const btnAllLabel = document.getElementById("btnAllProductsLabel");
   if (btnAllLabel) {
     const activeCat = activeCategories.find((c) => c.id === state.category);
     btnAllLabel.textContent =
       state.category !== "Wszystkie" && activeCat
-        ? `${activeCat.label} (${formatPlNumber(activeCat.count)})`
+        ? `${translateCategory(activeCat.label)} (${formatPlNumber(activeCat.count)})`
         : allLabel;
   }
   const pageSizeAllOpt = document.getElementById("pageSizeAllOption") as HTMLOptionElement | null;
@@ -1041,7 +1107,7 @@ function renderCategoryPills() {
     allMenuCats.innerHTML = activeCategories
       .map((cat) => {
         const isActive = state.category === cat.id;
-        const label = cat.id === "Wszystkie" ? "Wszystkie produkty" : cat.label;
+        const label = cat.id === "Wszystkie" ? t("all_products_btn") : translateCategory(cat.label);
         return `<button type="button" role="menuitem" data-all-cat="${escapeHtml(cat.id)}" class="w-full text-left px-2.5 py-2 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
           isActive ? "view-btn-active" : "cmd-row"
         }">
@@ -1055,11 +1121,12 @@ function renderCategoryPills() {
   }
   const allMenuSizes = document.getElementById("catalogAllMenuSizes");
   if (allMenuSizes) {
+    const suf = t("per_page_suffix");
     const sizeChoices: Array<{ value: string; sizeNum: number; label: string }> = [
-      { value: "24", sizeNum: 24, label: "24 / stronę" },
-      { value: "48", sizeNum: 48, label: "48 / stronę" },
-      { value: "96", sizeNum: 96, label: "96 / stronę" },
-      { value: "200", sizeNum: 200, label: "200 / stronę" },
+      { value: "24", sizeNum: 24, label: `24 ${suf}` },
+      { value: "48", sizeNum: 48, label: `48 ${suf}` },
+      { value: "96", sizeNum: 96, label: `96 ${suf}` },
+      { value: "200", sizeNum: 200, label: `200 ${suf}` },
       { value: "all", sizeNum: ALL_PAGE_SIZE, label: allLabel },
     ];
     allMenuSizes.innerHTML = sizeChoices
@@ -1091,7 +1158,7 @@ function renderCategoryPills() {
     groupSelect.innerHTML = [
       `<option value="Wszystkie" ${
         state.productGroup === "Wszystkie" ? "selected" : ""
-      }>Wszystkie rodzaje produktów (${formatPlNumber(totalInCat)})</option>`,
+      }>${escapeHtml(t("all_groups_opt"))} (${formatPlNumber(totalInCat)})</option>`,
       ...groups.map(
         (g) =>
           `<option value="${escapeHtml(g.group)}" ${
@@ -1301,24 +1368,24 @@ function renderCatalog() {
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
                 ${
                   isExactAiMatch
-                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-sm bg-emerald-600 text-white">✓ 100% Identyczny</span>`
+                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-sm bg-emerald-600 text-white">${escapeHtml(t("exact_ai_match"))}</span>`
                     : p.badge
                       ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
                           p.badge,
-                        )}">${escapeHtml(p.badge)}</span>`
+                        )}">${escapeHtml(translateBadge(p.badge))}</span>`
                       : ""
                 }
                 ${
                   p.stock !== "Dostępny"
                     ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-white/95 text-navy-900 shadow-xs">${escapeHtml(
-                        p.stock,
+                        translateStock(p.stock),
                       )}</span>`
                     : ""
                 }
               </div>
               <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
-                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD (do 500%)" class="px-2.5 py-1.5 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[11px] font-bold shadow-sm transition cursor-pointer">🔍 Full HD</button>
-                <span class="hidden sm:inline-block px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[11px] font-bold shadow-sm">Szybki podgląd</span>
+                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD (do 500%)" class="px-2.5 py-1.5 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[11px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
+                <span class="hidden sm:inline-block px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[11px] font-bold shadow-sm">${escapeHtml(t("quick_view"))}</span>
               </div>
             </div>
 
@@ -1330,7 +1397,7 @@ function renderCatalog() {
                     : `<span></span>`
                 }
                 <span class="px-2 py-0.5 rounded-lg bg-amberbrand-50 text-amberbrand-600 font-bold text-[10px]">${escapeHtml(
-                  p.category,
+                  translateCategory(p.category),
                 )}</span>
               </div>
 
@@ -1341,27 +1408,24 @@ function renderCatalog() {
               </h3>
 
               <p class="text-xs text-slate-500 mb-3 line-clamp-1">${escapeHtml(
-                p.variant || `Pakiet ${p.packSize} szt.`,
+                p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`,
               )}</p>
 
               <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-4">
                 <div class="flex items-baseline justify-between gap-2">
                   ${
                     Number.isFinite(p.packPrice) && p.packPrice > 0
-                      ? `<span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(p.packPrice)}</span>
-                      <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>`
-                      : `<span class="font-display font-extrabold text-sm text-amberbrand-600">Cena na zapytanie</span>`
+                      ? `<span class="font-display font-extrabold text-lg text-navy-900">${formatDisplayPLN(p.packPrice)}</span>
+                      <span class="text-[11px] font-semibold text-slate-500">${escapeHtml(getVatSubLabel())}</span>`
+                      : `<span class="font-display font-extrabold text-sm text-amberbrand-600">${escapeHtml(t("price_on_request"))}</span>`
                   }
                 </div>
-                <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
+                <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-1.5 flex-wrap">
                   ${
                     Number.isFinite(p.packPrice) && p.packPrice > 0
-                      ? `<span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(p.packPrice)}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>`
-                      : `<span class="text-[10px] text-slate-400 italic">Wycena hurtowa — kontakt WhatsApp</span>`
+                      ? formatPackBreakdownHtml(p)
+                      : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_quote"))}</span>`
                   }
-                  <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(
-                    p,
-                  )} szt./pak.</span>
                 </div>
               </div>
 
@@ -1380,7 +1444,7 @@ function renderCatalog() {
                 <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                   isSoldOut ? "disabled" : ""
                 } class="flex-1 h-10 btn-amber ${isSoldOut ? "opacity-50 cursor-not-allowed" : ""} text-xs font-bold transition shadow-xs">
-                  ${isSoldOut ? "Wyprzedany" : "Dodaj do koszyka"}
+                  ${escapeHtml(isSoldOut ? t("sold_out") : t("add_to_cart"))}
                 </button>
               </div>
               ${
@@ -1425,22 +1489,22 @@ function renderCatalog() {
                   <p class="text-[11px] font-mono text-slate-400">${
                     state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
                   }${escapeHtml(
-                    p.category,
+                    translateCategory(p.category),
                   )}</p>
                 </div>
               </div>
             </td>
             <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
-            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} szt./pak.</td>
-            <td class="py-3.5 px-3 text-right font-display font-extrabold">${
+            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</td>
+            <td class="py-3.5 px-3 text-right font-display font-extrabold whitespace-nowrap">${
               Number.isFinite(p.packPrice) && p.packPrice > 0
-                ? formatPLN(p.packPrice)
-                : '<span class="text-amberbrand-600 text-xs">Na zapytanie</span>'
+                ? formatDisplayPLN(p.packPrice)
+                : `<span class="text-amberbrand-600 text-xs">${escapeHtml(t("price_on_request_short"))}</span>`
             }</td>
-            <td class="py-3.5 px-3 text-right text-xs font-bold text-amberbrand-600">${
+            <td class="py-3.5 px-3 text-right whitespace-nowrap">${
               Number.isFinite(p.packPrice) && p.packPrice > 0
-                ? formatGrossPLN(p.packPrice)
-                : '<span class="text-[10px] text-slate-400 italic">kontakt WhatsApp</span>'
+                ? formatPackBreakdownHtml(p)
+                : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
             }</td>
             <td class="py-3.5 px-5">
               <div class="flex items-center justify-end gap-2">
@@ -1460,7 +1524,7 @@ function renderCatalog() {
                     ? "bg-slate-200 text-slate-400"
                     : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
                 } text-xs font-bold rounded-xl transition">
-                  ${isSoldOut ? "Brak" : "+ Dodaj"}
+                  ${escapeHtml(isSoldOut ? t("sold_out_short") : t("add_plus"))}
                 </button>
               </div>
             </td>
@@ -1506,38 +1570,37 @@ function renderBestseller() {
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
               <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
             <div class="absolute top-3 left-3">
-              <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>
+              <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(translateBadge(p.badge))}</span>
             </div>
             <div class="absolute bottom-2.5 right-2.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
-              <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD" class="px-2.5 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">🔍 Full HD</button>
+              <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD" class="px-2.5 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
             </div>
           </div>
           <div class="p-3 sm:p-4 flex-1 flex flex-col">
             <div class="flex items-center justify-between gap-1 text-[10px] mb-1">
-              <span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold uppercase tracking-tighter">${escapeHtml(p.category)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold uppercase tracking-tighter">${escapeHtml(translateCategory(p.category))}</span>
             </div>
             <h3 data-quick-view="${escapeHtml(p.id)}" class="font-display font-bold text-navy-900 text-sm leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2">${escapeHtml(getDisplayProductName(p))}</h3>
-            <p class="text-xs text-slate-500 mb-2 line-clamp-1">${escapeHtml(p.variant || `Pakiet ${p.packSize} szt.`)}</p>
-            <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-3">
-              <div class="flex items-baseline justify-between gap-2">
+            <p class="text-xs text-slate-500 mb-2 line-clamp-1">${escapeHtml(p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`)}</p>
+            <div class="bg-surface rounded-2xl p-2.5 border border-line/80 mb-3">
+              <div class="flex items-baseline justify-between gap-1.5">
                 ${
                   hasPrice
-                    ? `<span class="font-display font-extrabold text-lg text-navy-900">${formatPLN(p.packPrice)}</span>
-                       <span class="text-[11px] font-semibold text-slate-500">bez VAT</span>`
-                    : `<span class="font-display font-extrabold text-sm text-amberbrand-600">Cena na zapytanie</span>`
+                    ? `<span class="font-display font-extrabold text-base sm:text-lg text-navy-900">${formatDisplayPLN(p.packPrice)}</span>
+                       <span class="text-[10px] font-semibold text-slate-500">${escapeHtml(getVatSubLabel())}</span>`
+                    : `<span class="font-display font-extrabold text-sm text-amberbrand-600">${escapeHtml(t("price_on_request"))}</span>`
                 }
               </div>
-              <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
+              <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-1 flex-wrap">
                 ${
                   hasPrice
-                    ? `<span><strong class="text-amberbrand-600 font-bold">${formatGrossPLN(p.packPrice)}</strong> <span class="text-[11px]">(z VAT 23%)</span></span>`
-                    : `<span class="text-[10px] text-slate-400 italic">kontakt WhatsApp</span>`
+                    ? formatPackBreakdownHtml(p)
+                    : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
                 }
-                <span class="px-2 py-0.5 rounded-lg bg-navy-900/5 border border-navy-900/10 text-[11px] font-extrabold text-navy-900 shrink-0">📦 ${getEffectivePackSize(p)} szt./pak.</span>
               </div>
             </div>
             <div class="mt-auto flex items-center justify-between">
-              <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 h-9 btn-amber text-xs font-bold transition shadow-xs">Dodaj</button>
+              <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 h-9 btn-amber text-xs font-bold transition shadow-xs">${escapeHtml(t("add_short"))}</button>
               <button type="button" data-quick-view="${escapeHtml(p.id)}" class="w-9 h-9 text-navy-600 hover:text-amberbrand-600 transition"><span class="text-xs">↗</span></button>
             </div>
           </div>
@@ -2115,7 +2178,6 @@ function openQuickView(id: string) {
   state.qvProductId = id;
   state.qvQty = 1;
   void recordInteraction(id, "view", "shop", { source: "quick_view" });
-  const unitPrice = getUnitPrice(p);
   const isSoldOut = p.stock === "Wyprzedany";
   const imgSrc = safeImageSrc(p.imageUrl);
   const rawSrc = safeRawImageSrc(p.imageUrl);
@@ -2174,43 +2236,43 @@ function openQuickView(id: string) {
             }
             <span class="px-2.5 py-1 rounded-full font-bold bg-navy-900/5 border border-navy-900/10 text-navy-900">📦 ${getEffectivePackSize(
               p,
-            )} szt./pak.</span>
+            )} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</span>
             <span class="px-2.5 py-1 rounded-full font-semibold ${
               isSoldOut ? "bg-slate-200 text-slate-600" : "bg-emerald-50 text-emerald-700"
-            }">${escapeHtml(p.stock)}</span>
+            }">${escapeHtml(translateStock(p.stock))}</span>
           </div>
           <h3 class="font-display text-xl sm:text-2xl font-extrabold text-navy-900 leading-tight">${escapeHtml(
             getDisplayProductName(p),
           )}</h3>
           <p class="text-xs font-semibold text-slate-500">${escapeHtml(
-            p.variant || `Pakiet ${p.packSize} szt.`,
+            p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`,
           )}</p>
           <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(
-            p.desc || "Produkt hurtowy dostępny od ręki w magazynie Wólka Kosowska.",
+            p.desc || t("qv_default_desc"),
           )}</p>
 
           <div class="bg-surface rounded-2xl p-3.5 border border-line space-y-2">
             ${
               hasValidPrice(p)
-                ? `<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Progi rabatowe w koszyku (ceny netto)</p>
+                ? `<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">${escapeHtml(
+                    isBruttoMode() ? t("qv_tiers_gross") : t("qv_tiers_net"),
+                  )}</p>
             <div class="grid grid-cols-3 gap-2 text-center text-xs">
               <div class="bg-white p-2 rounded-xl border border-line">
-                <span class="text-[10px] text-slate-500 block">1–2 kartony</span>
-                <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice)}</strong>
+                <span class="text-[10px] text-slate-500 block">${escapeHtml(t("qv_c_1_2"))}</span>
+                <strong class="text-navy-900 font-bold">${formatDisplayPLN(p.packPrice)}</strong>
               </div>
               <div class="bg-white p-2 rounded-xl border border-amberbrand-500/40">
-                <span class="text-[10px] text-amberbrand-600 font-bold block">3–9 (-5%)</span>
-                <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice * 0.95)}</strong>
+                <span class="text-[10px] text-amberbrand-600 font-bold block">${escapeHtml(t("qv_c_3_9"))}</span>
+                <strong class="text-navy-900 font-bold">${formatDisplayPLN(p.packPrice * 0.95)}</strong>
               </div>
               <div class="bg-white p-2 rounded-xl border border-emerald-400/60">
-                <span class="text-[10px] text-emerald-700 font-bold block">10+ (-10%)</span>
-                <strong class="text-navy-900 font-bold">${formatPLN(p.packPrice * 0.9)}</strong>
+                <span class="text-[10px] text-emerald-700 font-bold block">${escapeHtml(t("qv_c_10"))}</span>
+                <strong class="text-navy-900 font-bold">${formatDisplayPLN(p.packPrice * 0.9)}</strong>
               </div>
             </div>
-            <p class="text-[11px] text-slate-500 text-center">Pakiet z VAT 23%: <strong class="text-amberbrand-600">${formatGrossPLN(
-              p.packPrice,
-            )}</strong> (${formatGrossPLN(unitPrice)} / szt.)</p>`
-                : `<p class="text-[11px] text-center text-amberbrand-600 font-semibold" translate="no">Zapytaj o cenę hurtową — WhatsApp +48 880 659 992</p>`
+            <p class="text-[11px] text-slate-500 text-center">${formatPackBreakdownHtml(p)}</p>`
+                : `<p class="text-[11px] text-center text-amberbrand-600 font-semibold" translate="no">${escapeHtml(t("contact_wa_quote"))} • +48 880 659 992</p>`
             }
           </div>
         </div>
@@ -2228,9 +2290,9 @@ function openQuickView(id: string) {
               ? "bg-slate-200 text-slate-400"
               : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
           } font-bold text-sm rounded-2xl transition shadow-sm">
-            ${isSoldOut ? "Produkt wyprzedany" : "Dodaj do koszyka"}
+            ${escapeHtml(isSoldOut ? t("sold_out") : t("add_to_cart"))}
           </button>
-          <button type="button" data-action="copy-product-link" title="Kopiuj link do tego produktu" class="h-12 px-3.5 rounded-2xl bg-surface hover:bg-amberbrand-50 text-navy-900 border border-line text-xs font-bold transition cursor-pointer shrink-0">
+          <button type="button" data-action="copy-product-link" title="${escapeHtml(t("qv_copy_title"))}" class="h-12 px-3.5 rounded-2xl bg-surface hover:bg-amberbrand-50 text-navy-900 border border-line text-xs font-bold transition cursor-pointer shrink-0">
             🔗
           </button>
         </div>
@@ -2632,9 +2694,9 @@ function calcCart() {
 }
 
 function formatCartTotalLabel(total: number, hasUnpriced: boolean): string {
-  if (hasUnpriced && total <= 0) return "Wycena ind.";
-  if (hasUnpriced) return `${formatPLN(total)} + wycena`;
-  return formatPLN(total);
+  if (hasUnpriced && total <= 0) return t("cart_quote_ind");
+  if (hasUnpriced) return `${formatDisplayPLN(total)} ${t("cart_plus_quote")}`;
+  return formatDisplayPLN(total);
 }
 
 function updateCartBadges() {
@@ -2653,7 +2715,7 @@ function updateCartBadges() {
       const pcs = document.getElementById("mobileFloatPieces");
       const tot = document.getElementById("mobileFloatTotal");
       if (cnt) cnt.textContent = String(c.totalCartons);
-      if (pcs) pcs.textContent = `${c.totalPieces} szt. w koszyku`;
+      if (pcs) pcs.textContent = `${c.totalPieces} ${t("unit_szt")}`;
       if (tot) tot.textContent = totalLabel;
     } else {
       floatBar.classList.add("hidden");
@@ -2664,7 +2726,7 @@ function updateCartBadges() {
 function renderCartDrawer() {
   const c = calcCart();
   const meta = document.getElementById("drawerCartMeta");
-  if (meta) meta.textContent = `${c.totalCartons} kart. • ${c.totalPieces} szt.`;
+  if (meta) meta.textContent = `${c.totalCartons} kart. • ${c.totalPieces} ${t("unit_szt")}`;
   document.getElementById("messengerCopiedBanner")?.classList.add("hidden");
 
   const pct = Math.min(100, Math.round((c.totalCartons / 10) * 100));
@@ -2676,15 +2738,13 @@ function renderCartDrawer() {
 
   if (tierText) {
     if (c.totalCartons >= 10) {
-      tierText.innerHTML = `<span class="text-emerald-600 font-bold">✓ Maksymalny rabat hurtowy -10% aktywny!</span>`;
+      tierText.innerHTML = `<span class="text-emerald-600 font-bold">✓ ${escapeHtml(t("cart_tier_10"))}</span>`;
     } else if (c.totalCartons >= 3) {
-      tierText.innerHTML = `<span class="text-emerald-600 font-bold">✓ Rabat -5% aktywny!</span> Brakuje <strong>${
+      tierText.innerHTML = `<span class="text-emerald-600 font-bold">✓ ${escapeHtml(t("cart_tier_3"))}</span> • <strong>${
         10 - c.totalCartons
-      }</strong> do -10%`;
+      }</strong> → -10%`;
     } else {
-      tierText.innerHTML = `Dodaj <strong>${
-        3 - c.totalCartons
-      } kart.</strong>, aby odblokować rabat <strong>-5%</strong>`;
+      tierText.innerHTML = `<strong>${3 - c.totalCartons}</strong> → <strong>${escapeHtml(t("cart_tier_3"))}</strong>`;
     }
   }
 
@@ -2693,7 +2753,7 @@ function renderCartDrawer() {
   if (!container || !orderSec) return;
 
   if (state.cart.length === 0) {
-    container.innerHTML = `<div class="text-center py-12 text-slate-500 text-sm">Twój koszyk jest pusty.<br>Dodaj pakiety lub kartony z katalogu.</div>`;
+    container.innerHTML = `<div class="text-center py-12 text-slate-500 text-sm">${t("cart_empty")}</div>`;
     orderSec.classList.add("hidden");
     return;
   }
@@ -2704,7 +2764,7 @@ function renderCartDrawer() {
       const p = state.products.find((x) => x.id === item.productId);
       if (!p) return "";
       const priced = hasValidPrice(p);
-      const linePriceLabel = priced ? formatPLN(p.packPrice * item.cartons) : "Cena na zapytanie";
+      const linePriceLabel = priced ? formatDisplayPLN(p.packPrice * item.cartons) : t("price_on_request");
       const imgSrc = safeImageSrc(p.imageUrl);
       return `
         <div class="flex gap-3.5 p-3 rounded-2xl border border-line bg-white">
@@ -2720,7 +2780,7 @@ function renderCartDrawer() {
             </div>
             <p class="text-[11px] text-slate-400 font-mono">${
               state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
-            }${getEffectivePackSize(p)} szt./pak.</p>
+            }${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</p>
             <div class="flex items-center justify-between mt-2">
               <div class="flex items-center border border-line rounded-xl bg-surface">
                 <button type="button" data-cart-idx="${idx}" data-delta="-1" class="w-6 h-6 text-xs font-bold cursor-pointer">−</button>
@@ -2751,19 +2811,19 @@ function renderCartDrawer() {
 
   if (sumBase) sumBase.textContent = formatCartTotalLabel(c.baseSum, c.hasUnpriced);
   rowVol?.classList.toggle("hidden", c.volDiscount <= 0);
-  if (labelVol) labelVol.textContent = `Rabat ilościowy (-${Math.round(c.volRate * 100)}%)`;
-  if (sumVol) sumVol.textContent = "-" + formatPLN(c.volDiscount);
+  if (labelVol) labelVol.textContent = `${t("cart_vol_disc")} (-${Math.round(c.volRate * 100)}%)`;
+  if (sumVol) sumVol.textContent = "-" + formatDisplayPLN(c.volDiscount);
 
   rowPromo?.classList.toggle("hidden", c.promoDiscount <= 0);
-  if (labelPromo) labelPromo.textContent = `Kod rabatowy (${state.promoCode || ""})`;
-  if (sumPromo) sumPromo.textContent = "-" + formatPLN(c.promoDiscount);
+  if (labelPromo) labelPromo.textContent = `${t("cart_promo_disc")} (${state.promoCode || ""})`;
+  if (sumPromo) sumPromo.textContent = "-" + formatDisplayPLN(c.promoDiscount);
   if (sumFinal) sumFinal.textContent = formatCartTotalLabel(c.finalTotal, c.hasUnpriced);
   if (sumFinalGross) {
     sumFinalGross.textContent =
       c.hasUnpriced && c.finalTotal <= 0
-        ? "Po potwierdzeniu"
+        ? t("cart_after_confirm")
         : c.hasUnpriced
-          ? `${formatGrossPLN(c.finalTotal)} + wycena`
+          ? `${formatGrossPLN(c.finalTotal)} ${t("cart_plus_quote")}`
           : formatGrossPLN(c.finalTotal);
   }
 }
@@ -5436,14 +5496,14 @@ function bindEvents() {
     const top = matches.slice(0, 8);
     const html =
       top.length === 0
-        ? `<div class="p-4 text-center text-xs text-slate-500">Brak produktów dla „${escapeHtml(q)}”</div>`
+        ? `<div class="p-4 text-center text-xs text-slate-500">${escapeHtml(t("search_empty"))} „${escapeHtml(q)}”</div>`
         : top
             .map((p) => {
               const imgSrc = safeImageSrc(p.imageUrl);
               const hasPrice = Number.isFinite(p.packPrice) && p.packPrice > 0;
               const priceHtml = hasPrice
-                ? `<strong class="text-navy-900">${formatPLN(p.packPrice)}</strong> <span class="text-amberbrand-600">(${formatGrossPLN(p.packPrice)} z VAT)</span>`
-                : `<strong class="text-amberbrand-600">Cena na zapytanie</strong>`;
+                ? `<strong class="text-navy-900">${formatDisplayPLN(p.packPrice)}</strong>`
+                : `<strong class="text-amberbrand-600">${escapeHtml(t("price_on_request"))}</strong>`;
               return `
                 <button type="button" data-search-pick="${escapeHtml(p.id)}" class="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-surface transition text-left border-b border-line/60 last:border-b-0 cursor-pointer">
                   <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
@@ -5453,13 +5513,13 @@ function bindEvents() {
                     <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>
                     <p class="text-[11px] text-slate-500 truncate">${
                       state.isAdmin ? `<span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span> • ` : ""
-                    }${escapeHtml(p.category)} • 📦 ${getEffectivePackSize(p)} szt./pak. • ${priceHtml}</p>
+                    }${escapeHtml(translateCategory(p.category))} • 📦 ${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))} • ${priceHtml}</p>
                   </div>
                 </button>
               `;
             })
             .join("") +
-          `<button type="button" data-action="scroll-search-results" class="w-full py-2.5 px-4 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold text-center transition cursor-pointer">Pokaż wszystkie wyniki (${matches.length}) ↓</button>`;
+          `<button type="button" data-action="scroll-search-results" class="w-full py-2.5 px-4 bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold text-center transition cursor-pointer">${escapeHtml(t("search_show_all"))} (${matches.length}) ↓</button>`;
 
     if (ddDesktop) {
       ddDesktop.innerHTML = html;
@@ -5996,6 +6056,7 @@ async function init() {
   }
 
   syncCardQty();
+  syncStaticI18nAndTaxLabels();
   renderBrandLogos();
   renderCategoryPills();
   renderCatalog();
@@ -6009,6 +6070,30 @@ async function init() {
     document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
   }
 }
+
+function refreshLocalizedAndTaxViews() {
+  syncStaticI18nAndTaxLabels();
+  renderCategoryPills();
+  renderBestseller();
+  renderCatalog();
+  updateCartBadges();
+  const cartOverlay = document.getElementById("cartDrawerOverlay");
+  if (cartOverlay && !cartOverlay.classList.contains("hidden")) {
+    renderCartDrawer();
+  }
+  const qvModal = document.getElementById("quickViewModal");
+  if (qvModal && !qvModal.classList.contains("hidden") && state.qvProductId) {
+    openQuickView(state.qvProductId);
+  }
+}
+
+window.addEventListener("mhw:taxchange", () => {
+  refreshLocalizedAndTaxViews();
+});
+
+window.addEventListener("mhw:langchange", () => {
+  refreshLocalizedAndTaxViews();
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   void init();
