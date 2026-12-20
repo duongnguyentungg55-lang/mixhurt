@@ -313,6 +313,39 @@ async function recordInteraction(productId: string, action: string, source = "sh
   }
 }
 
+const CLIENT_MAX_MEDIA_BYTES = 710 * 1024;
+let cachedWebpEncodeSupport: boolean | null = null;
+
+function supportsWebpEncoding(): boolean {
+  if (cachedWebpEncodeSupport !== null) return cachedWebpEncodeSupport;
+  try {
+    const testCanvas = document.createElement("canvas");
+    testCanvas.width = 2;
+    testCanvas.height = 2;
+    cachedWebpEncodeSupport = testCanvas.toDataURL("image/webp", 0.9).startsWith("data:image/webp");
+  } catch {
+    cachedWebpEncodeSupport = false;
+  }
+  return cachedWebpEncodeSupport;
+}
+
+function upgradeExternalThumbUrl(url: string): { hdUrl: string; rawUrl: string } {
+  const trimmed = (url || "").trim();
+  if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
+    return { hdUrl: trimmed, rawUrl: trimmed };
+  }
+  // Strip small WordPress/WooCommerce thumbnail suffixes like -150x150, -300x300, -300x225
+  const upgraded = trimmed.replace(
+    /-(\d{2,3})x(\d{2,3})(\.(?:jpe?g|png|webp))(?=$|[?#])/i,
+    (full, wStr, hStr, ext) => {
+      const w = Number.parseInt(wStr, 10);
+      const h = Number.parseInt(hStr, 10);
+      return w < 600 && h < 600 ? ext : full;
+    },
+  );
+  return { hdUrl: upgraded, rawUrl: trimmed };
+}
+
 function safeImageSrc(url: string): string {
   const trimmed = (url || "").trim();
   if (!trimmed) return "";
@@ -322,11 +355,103 @@ function safeImageSrc(url: string): string {
     trimmed.startsWith("https://") ||
     trimmed.startsWith("http://")
   ) {
-    // Thêm cache-busting version để trình duyệt luôn tải ảnh mới nhất (HD)
-    const separator = trimmed.includes("?") ? "&" : "?";
-    return `${trimmed}${separator}v=hd8`;
+    const { hdUrl } = upgradeExternalThumbUrl(trimmed);
+    const separator = hdUrl.includes("?") ? "&" : "?";
+    return `${hdUrl}${separator}v=fhd1`;
   }
   return "";
+}
+
+function safeRawImageSrc(url: string): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed) return "";
+  if (
+    trimmed.startsWith("/api/media/") ||
+    trimmed.startsWith("/pimg/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://")
+  ) {
+    return trimmed;
+  }
+  return "";
+}
+
+function classifyImageResolution(w: number, h: number): {
+  tier: "FULL HD" | "HD" | "SD";
+  badgeClass: string;
+} {
+  const maxDim = Math.max(w || 0, h || 0);
+  if (maxDim >= 1080) {
+    return {
+      tier: "FULL HD",
+      badgeClass: "bg-emerald-500 text-white",
+    };
+  }
+  if (maxDim >= 800) {
+    return {
+      tier: "HD",
+      badgeClass: "bg-amberbrand-500 text-navy-900",
+    };
+  }
+  return {
+    tier: "SD",
+    badgeClass: "bg-slate-600 text-white",
+  };
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx < 0) return 0;
+  return Math.floor(((dataUrl.length - commaIdx - 1) * 3) / 4);
+}
+
+function encodeCanvasFullHd(
+  sourceCanvas: HTMLCanvasElement,
+  preferredMime: "image/webp" | "image/jpeg" | "image/png" = "image/webp",
+  maxBytes = CLIENT_MAX_MEDIA_BYTES,
+): string {
+  const useWebp = supportsWebpEncoding();
+  if (preferredMime === "image/png") {
+    const pngUrl = sourceCanvas.toDataURL("image/png");
+    if (estimateDataUrlBytes(pngUrl) <= maxBytes) return pngUrl;
+    if (useWebp) {
+      for (const q of [0.95, 0.9, 0.85]) {
+        const webpUrl = sourceCanvas.toDataURL("image/webp", q);
+        if (estimateDataUrlBytes(webpUrl) <= maxBytes) return webpUrl;
+      }
+    }
+  }
+
+  const targetMime =
+    preferredMime === "image/jpeg"
+      ? "image/jpeg"
+      : useWebp
+        ? "image/webp"
+        : "image/jpeg";
+
+  let currentCanvas = sourceCanvas;
+  for (let pass = 0; pass < 3; pass++) {
+    for (const q of [0.92, 0.88, 0.84, 0.78]) {
+      const encoded = currentCanvas.toDataURL(targetMime, q);
+      if (estimateDataUrlBytes(encoded) <= maxBytes) {
+        return encoded;
+      }
+    }
+    const nextW = Math.max(640, Math.round(currentCanvas.width * 0.85));
+    const nextH = Math.max(640, Math.round(currentCanvas.height * 0.85));
+    if (nextW === currentCanvas.width && nextH === currentCanvas.height) break;
+    const resized = document.createElement("canvas");
+    resized.width = nextW;
+    resized.height = nextH;
+    const rctx = resized.getContext("2d");
+    if (!rctx) break;
+    rctx.imageSmoothingEnabled = true;
+    rctx.imageSmoothingQuality = "high";
+    rctx.drawImage(currentCanvas, 0, 0, nextW, nextH);
+    currentCanvas = resized;
+  }
+
+  return currentCanvas.toDataURL(targetMime, 0.76);
 }
 
 const VAT_RATE = 0.23;
@@ -372,6 +497,22 @@ function applyImageFallback(imgEl: HTMLImageElement, label: string) {
     <span class="text-[11px] font-bold tracking-wide text-white/90 line-clamp-1">${escapeHtml(label)}</span>
   `;
   imgEl.replaceWith(wrapper);
+}
+
+function wireImageFallback(imgEl: HTMLImageElement, label: string) {
+  if (!imgEl.getAttribute("src")) {
+    applyImageFallback(imgEl, label);
+    return;
+  }
+  imgEl.addEventListener("error", () => {
+    const rawFallback = imgEl.dataset.rawSrc || "";
+    if (rawFallback && imgEl.getAttribute("src") !== rawFallback) {
+      imgEl.dataset.rawSrc = "";
+      imgEl.src = rawFallback;
+      return;
+    }
+    applyImageFallback(imgEl, label);
+  });
 }
 
 function showToast(msg: string, type: "success" | "error" = "success") {
@@ -1081,7 +1222,7 @@ function renderCatalog() {
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
         const loadingAttrs =
-          idx < 4 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+          idx < 8 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         const isExactAiMatch = Boolean(
           state.imageSearch.active && state.imageSearch.scoreById[p.id]?.isExact,
         );
@@ -1091,11 +1232,12 @@ function renderCatalog() {
             <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
               <img
                 src="${escapeHtml(imgSrc)}"
+                data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}"
                 alt="${escapeHtml(getDisplayProductName(p))}"
                 ${loadingAttrs}
                 data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
                 data-hd-zoom="${escapeHtml(p.id)}"
-                class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain group-hover:scale-[1.05] transition duration-500 cursor-zoom-in"
+                class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in"
               >
               <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
                 ${
@@ -1115,9 +1257,9 @@ function renderCatalog() {
                     : ""
                 }
               </div>
-              <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 opacity-0 group-hover:opacity-100 transition">
-                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie HD" class="px-2.5 py-1.5 rounded-full bg-navy-900/85 hover:bg-navy-900 backdrop-blur-md text-white text-[11px] font-bold shadow-sm transition cursor-pointer">🔍 HD</button>
-                <span class="px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[11px] font-bold shadow-sm">Szybki podgląd</span>
+              <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
+                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD (do 500%)" class="px-2.5 py-1.5 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[11px] font-bold shadow-sm transition cursor-pointer">🔍 Full HD</button>
+                <span class="hidden sm:inline-block px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[11px] font-bold shadow-sm">Szybki podgląd</span>
               </div>
             </div>
 
@@ -1209,12 +1351,11 @@ function renderCatalog() {
           <tr data-quick-view="${escapeHtml(p.id)}" class="hover:bg-surface/70 transition cursor-pointer">
             <td class="py-3.5 px-5">
               <div class="flex items-center gap-3.5">
-                <div data-quick-view="${escapeHtml(
-                  p.id,
-                )}" class="w-16 h-12 rounded-xl overflow-hidden shrink-0 cursor-pointer bg-surface border border-line">
-                  <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+                <div class="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line relative group/thumb flex items-center justify-center">
+                  <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
                     getDisplayProductName(p),
-                  )}" class="js-prod-img w-full h-full object-cover">
+                  )}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" loading="lazy" decoding="async" class="js-prod-img hd-product-img w-full h-full object-contain cursor-zoom-in">
+                  <span class="pointer-events-none absolute bottom-1 right-1 px-1 py-0.5 rounded bg-navy-900/75 text-white text-[9px] font-bold opacity-85 group-hover/thumb:opacity-100">🔍</span>
                 </div>
                 <div class="min-w-0">
                   <p data-quick-view="${escapeHtml(
@@ -1271,12 +1412,7 @@ function renderCatalog() {
   }
 
   document.querySelectorAll<HTMLImageElement>("img.js-prod-img").forEach((img) => {
-    const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
-    if (!img.getAttribute("src")) {
-      applyImageFallback(img, label);
-    } else {
-      img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
-    }
+    wireImageFallback(img, img.dataset.fallbackLabel || "Mix Hurt Wolka");
   });
 
   renderPagination(fullList.length);
@@ -1304,14 +1440,17 @@ function renderBestseller() {
       .map((p, idx) => {
         const imgSrc = safeImageSrc(p.imageUrl);
         const loadingAttrs =
-          idx < 4 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+          idx < 6 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         const hasPrice = Number.isFinite(p.packPrice) && p.packPrice > 0;
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="product-card flex flex-col group cursor-pointer">
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain group-hover:scale-[1.05] transition duration-500 cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
+              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
             <div class="absolute top-3 left-3">
               <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>
+            </div>
+            <div class="absolute bottom-2.5 right-2.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
+              <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD" class="px-2.5 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">🔍 Full HD</button>
             </div>
           </div>
           <div class="p-3 sm:p-4 flex-1 flex flex-col">
@@ -1347,6 +1486,10 @@ function renderBestseller() {
       `;
     })
     .join("");
+
+  grid.querySelectorAll<HTMLImageElement>("img.js-prod-img").forEach((img) => {
+    wireImageFallback(img, img.dataset.fallbackLabel || "Mix Hurt Wolka");
+  });
 }
 
 
@@ -1499,8 +1642,8 @@ function renderBestsellerFbTab() {
 
         return `
           <div data-product-sku="${escapeHtml(p.sku)}" class="flex flex-col sm:flex-row gap-3 p-3 rounded-2xl border border-line bg-white ${posted ? "opacity-60" : ""}">
-            <div class="relative aspect-square w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-surface flex-shrink-0">
-              <img src="${escapeHtml(imgSrc || "")}" alt="${escapeHtml(p.name_pl)}" class="w-full h-full object-contain ${!imgSrc ? "opacity-30" : ""}">
+            <div class="relative aspect-square w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden bg-white p-0.5 border border-line flex items-center justify-center flex-shrink-0">
+              <img src="${escapeHtml(imgSrc || "")}" data-raw-src="${escapeHtml(safeRawImageSrc(p.image_url || ""))}" alt="${escapeHtml(p.name_pl)}" ${imgSrc ? `data-hd-zoom-url="${escapeHtml(imgSrc)}" data-hd-zoom-title="${escapeHtml(p.name_pl)}" title="Kliknij, aby powiększyć w Full HD"` : ""} decoding="async" class="hd-product-img w-full h-full object-contain ${imgSrc ? "cursor-zoom-in" : "opacity-30"}">
               ${p.badge ? `<span class="absolute top-1 left-1 px-2 py-0.5 rounded text-[9px] font-extrabold ${getBadgeStyle(p.badge)}">${escapeHtml(p.badge)}</span>` : ""}
               <span class="absolute top-1 right-1 px-2 py-0.5 rounded text-[9px] font-extrabold ${scoreColor}">#${score}</span>
             </div>
@@ -1916,20 +2059,23 @@ function openQuickView(id: string) {
   const unitPrice = getUnitPrice(p);
   const isSoldOut = p.stock === "Wyprzedany";
   const imgSrc = safeImageSrc(p.imageUrl);
+  const rawSrc = safeRawImageSrc(p.imageUrl);
   const content = document.getElementById("quickViewContent");
   if (!content) return;
 
   content.innerHTML = `
     <div class="grid grid-cols-1 md:grid-cols-12">
-      <div class="md:col-span-6 bg-white border-b md:border-b-0 md:border-r border-line/70 min-h-[300px] md:min-h-[480px] max-h-[75vh] p-2 sm:p-4 flex items-center justify-center relative group">
+      <div class="md:col-span-7 bg-white border-b md:border-b-0 md:border-r border-line/70 min-h-[340px] md:min-h-[540px] max-h-[82vh] p-3 sm:p-5 flex items-center justify-center relative group">
         <img
           src="${escapeHtml(imgSrc)}"
+          data-raw-src="${escapeHtml(rawSrc)}"
           alt="${escapeHtml(getDisplayProductName(p))}"
-          decoding="async"
+          decoding="sync"
+          fetchpriority="high"
           data-hd-zoom="${escapeHtml(p.id)}"
           data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
-          title="Kliknij, aby powiększyć zdjęcie w jakości HD"
-          class="js-qv-img hd-product-img max-w-full max-h-[68vh] w-full h-full object-contain cursor-zoom-in transition duration-300 group-hover:scale-[1.01]"
+          title="Kliknij, aby powiększyć zdjęcie w jakości Full HD (do 500%)"
+          class="js-qv-img hd-product-img max-w-full max-h-[76vh] w-full h-full object-contain cursor-zoom-in"
         >
         ${
           p.badge
@@ -1938,17 +2084,25 @@ function openQuickView(id: string) {
               )}">${escapeHtml(p.badge)}</span>`
             : ""
         }
-        <button
-          type="button"
-          data-hd-zoom="${escapeHtml(p.id)}"
-          title="Otwórz pełny ekran HD"
-          class="absolute bottom-3.5 right-3.5 px-3 py-1.5 rounded-full bg-navy-900/85 hover:bg-navy-900 backdrop-blur-md text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition cursor-pointer"
-        >
-          <span>🔍</span>
-          <span>Powiększ HD</span>
-        </button>
+        <span id="qvImageResBadge" class="hidden absolute top-4 right-14 md:right-4 px-2.5 py-1 rounded-full text-[10px] font-mono font-extrabold shadow-xs"></span>
+        <div class="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 pointer-events-none">
+          ${
+            imgSrc
+              ? `<a href="${escapeHtml(imgSrc)}" target="_blank" rel="noopener noreferrer" download title="Otwórz / pobierz oryginał zdjęcia" class="pointer-events-auto px-3 py-1.5 rounded-full bg-white/95 hover:bg-surface border border-line text-navy-900 text-xs font-bold shadow-sm flex items-center gap-1 transition"><span>⬇</span><span class="hidden sm:inline">Oryginał</span></a>`
+              : `<span></span>`
+          }
+          <button
+            type="button"
+            data-hd-zoom="${escapeHtml(p.id)}"
+            title="Otwórz pełny ekran Full HD (zoom do 500%)"
+            class="pointer-events-auto px-3.5 py-1.5 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <span>🔍</span>
+            <span>Full HD 500%</span>
+          </button>
+        </div>
       </div>
-      <div class="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-5">
+      <div class="md:col-span-5 p-6 sm:p-7 flex flex-col justify-between space-y-5">
         <div class="space-y-3">
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <span class="px-2.5 py-1 rounded-full font-bold bg-amberbrand-50 text-amberbrand-600">${escapeHtml(
@@ -2026,13 +2180,18 @@ function openQuickView(id: string) {
   `;
 
   const qvImg = content.querySelector<HTMLImageElement>("img.js-qv-img");
+  const qvResBadge = content.querySelector<HTMLElement>("#qvImageResBadge");
   if (qvImg) {
     const qvLabel = getDisplayProductName(p);
-    if (!imgSrc) {
-      applyImageFallback(qvImg, qvLabel);
-    } else {
-      qvImg.addEventListener("error", () => applyImageFallback(qvImg, qvLabel), { once: true });
-    }
+    const showQvRes = () => {
+      if (!qvResBadge || qvImg.naturalWidth <= 0 || qvImg.naturalHeight <= 0) return;
+      const cls = classifyImageResolution(qvImg.naturalWidth, qvImg.naturalHeight);
+      qvResBadge.textContent = `${cls.tier} • ${qvImg.naturalWidth}×${qvImg.naturalHeight}`;
+      qvResBadge.className = `absolute top-4 right-14 md:right-4 px-2.5 py-1 rounded-full text-[10px] font-mono font-extrabold shadow-xs ${cls.badgeClass}`;
+    };
+    qvImg.addEventListener("load", showQvRes, { once: true });
+    if (qvImg.complete && qvImg.naturalWidth > 0) showQvRes();
+    wireImageFallback(qvImg, qvLabel);
   }
 
   document.getElementById("quickViewModal")?.classList.remove("hidden");
@@ -2054,6 +2213,11 @@ const hdLightboxState = {
   moved: false,
   startX: 0,
   startY: 0,
+  currentProductId: "" as string,
+  galleryIds: [] as string[],
+  activePointers: new Map<number, { x: number; y: number }>(),
+  pinchStartDist: 0,
+  pinchStartScale: 1,
 };
 
 function applyHdLightboxTransform() {
@@ -2074,7 +2238,7 @@ function applyHdLightboxTransform() {
 }
 
 function setHdLightboxZoom(nextScale: number) {
-  const clamped = Math.min(3.5, Math.max(1, Math.round(nextScale * 100) / 100));
+  const clamped = Math.min(5, Math.max(1, Math.round(nextScale * 100) / 100));
   hdLightboxState.scale = clamped;
   if (clamped <= 1) {
     hdLightboxState.x = 0;
@@ -2083,16 +2247,53 @@ function setHdLightboxZoom(nextScale: number) {
   applyHdLightboxTransform();
 }
 
-function openHdLightbox(productId: string) {
-  const p = state.products.find((x) => x.id === productId);
-  if (!p) return;
-  const imgSrc = safeImageSrc(p.imageUrl);
-  if (!imgSrc) return;
+function setHdLightboxNativeZoom() {
+  const img = document.getElementById("hdLightboxImg") as HTMLImageElement | null;
+  if (!img || img.naturalWidth <= 0) return;
+  const rect = img.getBoundingClientRect();
+  const baseWidth = rect.width / Math.max(hdLightboxState.scale, 0.01);
+  if (baseWidth <= 0) return;
+  const nativeScale = Math.min(5, Math.max(1, img.naturalWidth / baseWidth));
+  if (Math.abs(hdLightboxState.scale - nativeScale) < 0.08) {
+    setHdLightboxZoom(1);
+  } else {
+    hdLightboxState.x = 0;
+    hdLightboxState.y = 0;
+    setHdLightboxZoom(nativeScale);
+  }
+}
 
+function toggleHdLightboxFullscreen() {
+  const modal = document.getElementById("hdLightboxModal");
+  if (!modal) return;
+  if (document.fullscreenElement) {
+    void document.exitFullscreen().catch(() => {});
+  } else if (modal.requestFullscreen) {
+    void modal.requestFullscreen().catch(() => {});
+  }
+}
+
+function updateHdLightboxResolutionBadge(w: number, h: number) {
+  const resEl = document.getElementById("hdLightboxRes");
+  const badgeEl = document.getElementById("hdLightboxQualityBadge");
+  if (w <= 0 || h <= 0) return;
+  if (resEl) {
+    resEl.textContent = `${w}×${h} px`;
+    resEl.classList.remove("hidden");
+  }
+  if (badgeEl) {
+    const cls = classifyImageResolution(w, h);
+    badgeEl.textContent = cls.tier;
+    badgeEl.className = `px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${cls.badgeClass}`;
+  }
+}
+
+function renderHdLightboxImage(imgSrc: string, rawSrc: string, displayTitle: string, downloadName: string) {
   const modal = document.getElementById("hdLightboxModal");
   const img = document.getElementById("hdLightboxImg") as HTMLImageElement | null;
   const titleEl = document.getElementById("hdLightboxTitle");
   const resEl = document.getElementById("hdLightboxRes");
+  const dlEl = document.getElementById("hdLightboxDownload") as HTMLAnchorElement | null;
   if (!modal || !img) return;
 
   hdLightboxState.scale = 1;
@@ -2100,20 +2301,31 @@ function openHdLightbox(productId: string) {
   hdLightboxState.y = 0;
   hdLightboxState.dragging = false;
   hdLightboxState.moved = false;
+  hdLightboxState.activePointers.clear();
+  hdLightboxState.pinchStartDist = 0;
 
-  const displayTitle = getDisplayProductName(p);
   if (titleEl) titleEl.textContent = displayTitle;
-  if (resEl) resEl.textContent = "Ładowanie HD…";
+  if (resEl) resEl.textContent = "Ładowanie Full HD…";
+  if (dlEl) {
+    dlEl.href = imgSrc;
+    dlEl.download = downloadName;
+  }
 
   img.alt = displayTitle;
-  img.onload = () => {
-    if (resEl && img.naturalWidth > 0 && img.naturalHeight > 0) {
-      resEl.textContent = `${img.naturalWidth}×${img.naturalHeight} px`;
+  img.dataset.rawSrc = rawSrc;
+  img.onerror = () => {
+    if (img.dataset.rawSrc && img.getAttribute("src") !== img.dataset.rawSrc) {
+      const next = img.dataset.rawSrc;
+      img.dataset.rawSrc = "";
+      img.src = next;
     }
   };
+  img.onload = () => {
+    updateHdLightboxResolutionBadge(img.naturalWidth, img.naturalHeight);
+  };
   img.src = imgSrc;
-  if (img.complete && img.naturalWidth > 0 && resEl) {
-    resEl.textContent = `${img.naturalWidth}×${img.naturalHeight} px`;
+  if (img.complete && img.naturalWidth > 0) {
+    updateHdLightboxResolutionBadge(img.naturalWidth, img.naturalHeight);
   }
 
   applyHdLightboxTransform();
@@ -2121,14 +2333,94 @@ function openHdLightbox(productId: string) {
   document.body.style.overflow = "hidden";
 }
 
+function updateHdLightboxGalleryControls() {
+  const prevBtn = document.getElementById("hdLightboxPrev");
+  const nextBtn = document.getElementById("hdLightboxNext");
+  const counterEl = document.getElementById("hdLightboxCounter");
+  const total = hdLightboxState.galleryIds.length;
+  const idx = hdLightboxState.currentProductId
+    ? hdLightboxState.galleryIds.indexOf(hdLightboxState.currentProductId)
+    : -1;
+  const showNav = total > 1 && idx >= 0;
+
+  prevBtn?.classList.toggle("hidden", !showNav);
+  nextBtn?.classList.toggle("hidden", !showNav);
+  if (counterEl) {
+    if (showNav) {
+      counterEl.textContent = `${formatPlNumber(idx + 1)} / ${formatPlNumber(total)}`;
+      counterEl.classList.remove("hidden");
+    } else {
+      counterEl.textContent = "";
+      counterEl.classList.add("hidden");
+    }
+  }
+}
+
+function openHdLightbox(productId: string) {
+  const p = state.products.find((x) => x.id === productId);
+  if (!p) return;
+  const imgSrc = safeImageSrc(p.imageUrl);
+  if (!imgSrc) return;
+
+  const filteredIds = getFilteredProducts().map((x) => x.id);
+  if (filteredIds.includes(productId)) {
+    hdLightboxState.galleryIds = filteredIds;
+  } else {
+    hdLightboxState.galleryIds = [productId];
+  }
+  hdLightboxState.currentProductId = productId;
+
+  const displayTitle = getDisplayProductName(p);
+  const safeSlug = (p.sku || p.id || "mixhurt").replace(/[^a-zA-Z0-9_-]+/g, "-");
+  renderHdLightboxImage(imgSrc, safeRawImageSrc(p.imageUrl), displayTitle, `${safeSlug}-fullhd.webp`);
+  updateHdLightboxGalleryControls();
+
+  // Preload adjacent product images for instant Full HD switching
+  const idx = hdLightboxState.galleryIds.indexOf(productId);
+  if (idx >= 0 && hdLightboxState.galleryIds.length > 1) {
+    for (const offset of [-1, 1]) {
+      const adjId = hdLightboxState.galleryIds[(idx + offset + hdLightboxState.galleryIds.length) % hdLightboxState.galleryIds.length];
+      const adjProd = state.products.find((x) => x.id === adjId);
+      const adjSrc = adjProd ? safeImageSrc(adjProd.imageUrl) : "";
+      if (adjSrc) {
+        const preload = new Image();
+        preload.src = adjSrc;
+      }
+    }
+  }
+}
+
+function openHdLightboxUrl(url: string, title = "Zdjęcie produktu Full HD") {
+  const safeUrl = url.startsWith("data:image/") ? url : safeImageSrc(url);
+  if (!safeUrl) return;
+  hdLightboxState.currentProductId = "";
+  hdLightboxState.galleryIds = [];
+  renderHdLightboxImage(safeUrl, url.startsWith("data:image/") ? url : safeRawImageSrc(url), title, "mixhurt-fullhd.webp");
+  updateHdLightboxGalleryControls();
+}
+
+function stepHdLightbox(delta: number) {
+  const total = hdLightboxState.galleryIds.length;
+  if (total <= 1 || !hdLightboxState.currentProductId) return;
+  const currentIdx = hdLightboxState.galleryIds.indexOf(hdLightboxState.currentProductId);
+  if (currentIdx < 0) return;
+  const nextIdx = (currentIdx + delta + total) % total;
+  openHdLightbox(hdLightboxState.galleryIds[nextIdx]);
+}
+
 function closeHdLightbox() {
   const modal = document.getElementById("hdLightboxModal");
   if (!modal || modal.classList.contains("hidden")) return;
+  if (document.fullscreenElement === modal) {
+    void document.exitFullscreen().catch(() => {});
+  }
   modal.classList.add("hidden");
   hdLightboxState.scale = 1;
   hdLightboxState.x = 0;
   hdLightboxState.y = 0;
   hdLightboxState.dragging = false;
+  hdLightboxState.activePointers.clear();
+  hdLightboxState.pinchStartDist = 0;
   applyHdLightboxTransform();
   if (document.getElementById("quickViewModal")?.classList.contains("hidden")) {
     document.body.style.overflow = "";
@@ -2139,6 +2431,12 @@ function bindHdLightboxInteractions() {
   const stage = document.getElementById("hdLightboxStage");
   const img = document.getElementById("hdLightboxImg") as HTMLImageElement | null;
   if (!stage || !img) return;
+
+  const getPinchDistance = (): number => {
+    const pts = Array.from(hdLightboxState.activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  };
 
   stage.addEventListener(
     "wheel",
@@ -2152,17 +2450,45 @@ function bindHdLightboxInteractions() {
   );
 
   stage.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || hdLightboxState.scale <= 1) return;
+    if ((e.target as HTMLElement | null)?.closest("button")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    hdLightboxState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (hdLightboxState.activePointers.size === 2) {
+      hdLightboxState.dragging = false;
+      hdLightboxState.moved = true;
+      hdLightboxState.pinchStartDist = getPinchDistance();
+      hdLightboxState.pinchStartScale = hdLightboxState.scale;
+      img.classList.add("is-dragging");
+      return;
+    }
+
+    if (hdLightboxState.scale <= 1) return;
     hdLightboxState.dragging = true;
     hdLightboxState.moved = false;
     hdLightboxState.startX = e.clientX - hdLightboxState.x;
     hdLightboxState.startY = e.clientY - hdLightboxState.y;
     img.classList.add("is-dragging");
-    stage.setPointerCapture(e.pointerId);
+    try {
+      stage.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic pointer capture error
+    }
     applyHdLightboxTransform();
   });
 
   stage.addEventListener("pointermove", (e) => {
+    if (hdLightboxState.activePointers.has(e.pointerId)) {
+      hdLightboxState.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (hdLightboxState.activePointers.size === 2 && hdLightboxState.pinchStartDist > 10) {
+      const dist = getPinchDistance();
+      if (dist > 0) {
+        hdLightboxState.moved = true;
+        setHdLightboxZoom(hdLightboxState.pinchStartScale * (dist / hdLightboxState.pinchStartDist));
+      }
+      return;
+    }
     if (!hdLightboxState.dragging) return;
     const nx = e.clientX - hdLightboxState.startX;
     const ny = e.clientY - hdLightboxState.startY;
@@ -2174,8 +2500,15 @@ function bindHdLightboxInteractions() {
     applyHdLightboxTransform();
   });
 
-  const endDrag = () => {
-    if (!hdLightboxState.dragging) return;
+  const endDrag = (e: PointerEvent) => {
+    hdLightboxState.activePointers.delete(e.pointerId);
+    if (hdLightboxState.activePointers.size < 2) {
+      hdLightboxState.pinchStartDist = 0;
+    }
+    if (!hdLightboxState.dragging && hdLightboxState.activePointers.size === 0) {
+      img.classList.remove("is-dragging");
+      return;
+    }
     hdLightboxState.dragging = false;
     img.classList.remove("is-dragging");
     applyHdLightboxTransform();
@@ -2184,6 +2517,7 @@ function bindHdLightboxInteractions() {
   stage.addEventListener("pointercancel", endDrag);
 
   stage.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement | null)?.closest("button")) return;
     if (hdLightboxState.moved) {
       hdLightboxState.moved = false;
       return;
@@ -2193,7 +2527,7 @@ function bindHdLightboxInteractions() {
       return;
     }
     if (e.target === img) {
-      setHdLightboxZoom(hdLightboxState.scale > 1.2 ? 1 : 2);
+      setHdLightboxZoom(hdLightboxState.scale > 1.2 ? 1 : 2.5);
     }
   });
 }
@@ -2315,10 +2649,10 @@ function renderCartDrawer() {
       const imgSrc = safeImageSrc(p.imageUrl);
       return `
         <div class="flex gap-3.5 p-3 rounded-2xl border border-line bg-white">
-          <div class="w-16 h-14 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
-            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+          <div class="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
+            <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
               getDisplayProductName(p),
-            )}" class="js-cart-img w-full h-full object-cover">
+            )}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" decoding="async" class="js-cart-img hd-product-img w-full h-full object-contain cursor-zoom-in">
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex justify-between gap-2">
@@ -2343,12 +2677,7 @@ function renderCartDrawer() {
     .join("");
 
   container.querySelectorAll<HTMLImageElement>("img.js-cart-img").forEach((img) => {
-    const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
-    if (!img.getAttribute("src")) {
-      applyImageFallback(img, label);
-    } else {
-      img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
-    }
+    wireImageFallback(img, img.dataset.fallbackLabel || "Mix Hurt Wolka");
   });
 
   const sumBase = document.getElementById("sumBase");
@@ -2845,7 +3174,11 @@ function resetProductForm() {
   clearProductImage();
 }
 
-async function compressAndUploadImage(file: File, maxDim: number, mime: "image/jpeg" | "image/png"): Promise<string> {
+async function compressAndUploadImage(
+  file: File,
+  maxDim: number,
+  mime: "image/webp" | "image/jpeg" | "image/png" = "image/webp",
+): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
@@ -2865,8 +3198,10 @@ async function compressAndUploadImage(file: File, maxDim: number, mime: "image/j
         reject(new Error("Brak kontekstu canvas"));
         return;
       }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL(mime, mime === "image/jpeg" ? 0.9 : undefined));
+      resolve(encodeCanvasFullHd(canvas, mime));
     };
     img.onerror = () => reject(new Error("Nieprawidłowy obraz"));
     img.src = dataUrl;
@@ -3019,8 +3354,8 @@ function renderAdminProductList() {
         return `
         <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-2xl border border-line bg-white">
           <div class="flex items-center gap-3 min-w-0">
-            <div class="w-14 h-12 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
-              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(p.sku)}" class="js-adm-img w-full h-full object-cover">
+            <div class="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
+              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(p.sku)}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" decoding="async" class="js-adm-img hd-product-img w-full h-full object-contain cursor-zoom-in">
             </div>
             <div class="min-w-0">
               <p class="font-bold text-xs sm:text-sm text-navy-900 truncate">${escapeHtml(p.name)}</p>
@@ -3066,12 +3401,7 @@ function renderAdminProductList() {
 
   // Wire up image fallbacks
   container.querySelectorAll<HTMLImageElement>("img.js-adm-img").forEach((img) => {
-    const label = img.dataset.fallbackLabel || "Mix Hurt Wolka";
-    if (!img.getAttribute("src")) {
-      applyImageFallback(img, label);
-    } else {
-      img.addEventListener("error", () => applyImageFallback(img, label), { once: true });
-    }
+    wireImageFallback(img, img.dataset.fallbackLabel || "Mix Hurt Wolka");
   });
 
   // Select all checkbox
@@ -3334,7 +3664,7 @@ function editAdminProduct(id: string) {
   const prevEl = document.getElementById("prodImagePreview");
   if (prevEl) {
     prevEl.innerHTML = state.pendingImageUrl
-      ? `<img src="${escapeHtml(state.pendingImageUrl)}" class="w-full h-full object-cover">`
+      ? `<img src="${escapeHtml(state.pendingImageUrl)}" data-hd-zoom-url="${escapeHtml(state.pendingImageUrl)}" data-hd-zoom-title="${escapeHtml(p.name)}" title="Kliknij, aby powiększyć w Full HD" class="hd-product-img w-full h-full object-contain bg-white cursor-zoom-in">`
       : "Podgląd zdjęcia";
   }
 
@@ -3531,7 +3861,11 @@ function loadHtmlImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-async function fileToResizedDataUrl(file: Blob, maxDim = 1600): Promise<string> {
+async function fileToResizedDataUrl(
+  file: Blob,
+  maxDim = 1920,
+  preferredMime: "image/webp" | "image/jpeg" = "image/webp",
+): Promise<string> {
   const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
@@ -3545,8 +3879,10 @@ async function fileToResizedDataUrl(file: Blob, maxDim = 1600): Promise<string> 
   canvas.height = Math.max(1, Math.round(img.height * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) return rawUrl;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.92);
+  return encodeCanvasFullHd(canvas, preferredMime);
 }
 
 async function renderViberCanvasPreview() {
@@ -3568,12 +3904,14 @@ async function renderViberCanvasPreview() {
 
   try {
     const baseImg = await loadHtmlImage(state.viberRawDataUrl);
-    const scale = Math.min(1, 1080 / Math.max(baseImg.width, baseImg.height));
+    const scale = Math.min(1, 1920 / Math.max(baseImg.width, baseImg.height));
     canvas.width = Math.max(1, Math.round(baseImg.width * scale));
     canvas.height = Math.max(1, Math.round(baseImg.height * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(baseImg, 0, 0, canvas.width, canvas.height);
 
@@ -3589,6 +3927,8 @@ async function renderViberCanvasPreview() {
         const margin = Math.max(14, Math.round(canvas.width * 0.025));
 
         ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
         if (opts.logoPosition === "watermark-tile") {
           ctx.globalAlpha = Math.min(opts.logoOpacity, 0.35);
           const stepX = logoW + 64;
@@ -3624,11 +3964,14 @@ async function renderViberCanvasPreview() {
       }
     }
 
-    state.viberWatermarkedDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    state.viberWatermarkedDataUrl = encodeCanvasFullHd(canvas, "image/webp");
     canvas.classList.remove("hidden");
     emptyEl?.classList.add("hidden");
     if (badgeEl) {
-      badgeEl.textContent = logoApplied ? "Nałożono logo ✓" : "Oryginał bez logo";
+      const dimsLabel = `${canvas.width}×${canvas.height} px`;
+      badgeEl.textContent = logoApplied
+        ? `Nałożono logo ✓ (${dimsLabel})`
+        : `Full HD bez logo (${dimsLabel})`;
       badgeEl.className = logoApplied
         ? "text-[11px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700"
         : "text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-line text-slate-600";
@@ -3834,10 +4177,10 @@ function renderViberFeed() {
 
       return `
         <div class="p-3.5 rounded-2xl border border-line bg-white flex flex-col sm:flex-row gap-3 items-start">
-          <div class="w-20 h-20 rounded-xl overflow-hidden bg-surface border border-line shrink-0 flex items-center justify-center text-[11px] text-slate-400">
+          <div class="w-20 h-20 rounded-xl overflow-hidden bg-white p-0.5 border border-line shrink-0 flex items-center justify-center text-[11px] text-slate-400">
             ${
               imgUrl
-                ? `<img src="${escapeHtml(imgUrl)}" alt="Viber" class="w-full h-full object-cover">`
+                ? `<img src="${escapeHtml(imgUrl)}" alt="Viber" data-hd-zoom-url="${escapeHtml(imgUrl)}" data-hd-zoom-title="${escapeHtml(ex.name || item.chatName || "Zdjęcie z Viber")}" title="Kliknij, aby powiększyć w Full HD" class="hd-product-img w-full h-full object-contain cursor-zoom-in">`
                 : "Brak foto"
             }
           </div>
@@ -4033,7 +4376,7 @@ async function handleImageSearchFile(file: File | Blob) {
     errEl.classList.add("hidden");
   }
   try {
-    const resized = await fileToResizedDataUrl(file, 768);
+    const resized = await fileToResizedDataUrl(file, 1024, "image/jpeg");
     state.imageSearch.pendingDataUrl = resized;
     syncImageSearchModalUI();
     await runImageSearch();
@@ -4156,7 +4499,7 @@ function renderImageSearchBanner() {
   const exactId = exactMatch?.productId || "";
 
   if (thumb && state.imageSearch.activeDataUrl) {
-    thumb.innerHTML = `<img src="${escapeHtml(state.imageSearch.activeDataUrl)}" alt="Szukane zdjęcie" class="w-full h-full object-cover">`;
+    thumb.innerHTML = `<img src="${escapeHtml(state.imageSearch.activeDataUrl)}" alt="Szukane zdjęcie" class="hd-product-img w-full h-full object-contain bg-white">`;
     if (hasExact && exactId) {
       thumb.dataset.searchPick = exactId;
       thumb.classList.add("cursor-pointer", "hover:opacity-90", "transition");
@@ -4544,6 +4887,16 @@ function bindEvents() {
       return;
     }
 
+    const hdZoomUrlBtn = target.closest<HTMLElement>("[data-hd-zoom-url]");
+    if (hdZoomUrlBtn?.dataset.hdZoomUrl) {
+      e.stopPropagation();
+      openHdLightboxUrl(
+        hdZoomUrlBtn.dataset.hdZoomUrl,
+        hdZoomUrlBtn.dataset.hdZoomTitle || "Zdjęcie produktu Full HD",
+      );
+      return;
+    }
+
     const qvBtn = target.closest<HTMLElement>("[data-quick-view]");
     if (qvBtn?.dataset.quickView && !target.closest("button, input, a")) {
       openQuickView(qvBtn.dataset.quickView);
@@ -4718,6 +5071,18 @@ function bindEvents() {
         break;
       case "hd-zoom-reset":
         setHdLightboxZoom(1);
+        break;
+      case "hd-zoom-native":
+        setHdLightboxNativeZoom();
+        break;
+      case "hd-fullscreen":
+        toggleHdLightboxFullscreen();
+        break;
+      case "hd-prev":
+        stepHdLightbox(-1);
+        break;
+      case "hd-next":
+        stepHdLightbox(1);
         break;
       case "qv-add-cart":
         if (state.qvProductId) {
@@ -4967,8 +5332,8 @@ function bindEvents() {
                 : `<strong class="text-amberbrand-600">Cena na zapytanie</strong>`;
               return `
                 <button type="button" data-search-pick="${escapeHtml(p.id)}" class="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-surface transition text-left border-b border-line/60 last:border-b-0 cursor-pointer">
-                  <div class="w-12 h-10 rounded-xl overflow-hidden shrink-0 bg-surface border border-line">
-                    <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(getDisplayProductName(p))}" class="w-full h-full object-cover">
+                  <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
+                    <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(getDisplayProductName(p))}" decoding="async" class="js-search-img hd-product-img w-full h-full object-contain">
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>
@@ -4985,10 +5350,16 @@ function bindEvents() {
     if (ddDesktop) {
       ddDesktop.innerHTML = html;
       ddDesktop.classList.remove("hidden");
+      ddDesktop.querySelectorAll<HTMLImageElement>("img.js-search-img").forEach((img) => {
+        wireImageFallback(img, img.dataset.fallbackLabel || "Mix Hurt Wolka");
+      });
     }
     if (ddMobile) {
       ddMobile.innerHTML = html;
       ddMobile.classList.remove("hidden");
+      ddMobile.querySelectorAll<HTMLImageElement>("img.js-search-img").forEach((img) => {
+        wireImageFallback(img, img.dataset.fallbackLabel || "Mix Hurt Wolka");
+      });
     }
   };
 
@@ -5026,11 +5397,53 @@ function bindEvents() {
   }
 
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    if (!document.getElementById("hdLightboxModal")?.classList.contains("hidden")) {
-      closeHdLightbox();
+    const lbOpen = !document.getElementById("hdLightboxModal")?.classList.contains("hidden");
+    if (lbOpen) {
+      if (e.key === "Escape") {
+        closeHdLightbox();
+        return;
+      }
+      const activeTag = (document.activeElement as HTMLElement | null)?.tagName || "";
+      if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          stepHdLightbox(-1);
+          return;
+        }
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          stepHdLightbox(1);
+          return;
+        }
+        if (e.key === "+" || e.key === "=") {
+          e.preventDefault();
+          setHdLightboxZoom(hdLightboxState.scale + 0.5);
+          return;
+        }
+        if (e.key === "-" || e.key === "_") {
+          e.preventDefault();
+          setHdLightboxZoom(hdLightboxState.scale - 0.5);
+          return;
+        }
+        if (e.key === "0") {
+          e.preventDefault();
+          setHdLightboxZoom(1);
+          return;
+        }
+        if (e.key === "1") {
+          e.preventDefault();
+          setHdLightboxNativeZoom();
+          return;
+        }
+        if (e.key === "f" || e.key === "F") {
+          e.preventDefault();
+          toggleHdLightboxFullscreen();
+          return;
+        }
+      }
       return;
     }
+    if (e.key !== "Escape") return;
     toggleNavDropdown(false);
     closeSearchDropdown();
     if (!document.getElementById("quickViewModal")?.classList.contains("hidden")) {
@@ -5125,7 +5538,7 @@ function bindEvents() {
     const prev = document.getElementById("prodImagePreview");
     if (prev) {
       prev.innerHTML = state.pendingImageUrl
-        ? `<img src="${escapeHtml(state.pendingImageUrl)}" class="w-full h-full object-cover">`
+        ? `<img src="${escapeHtml(state.pendingImageUrl)}" data-hd-zoom-url="${escapeHtml(state.pendingImageUrl)}" data-hd-zoom-title="Podgląd zdjęcia produktu" title="Kliknij, aby otworzyć w Full HD" class="hd-product-img w-full h-full object-contain bg-white cursor-zoom-in">`
         : "Podgląd zdjęcia";
     }
   });
@@ -5133,15 +5546,15 @@ function bindEvents() {
   document.getElementById("prodImageFile")?.addEventListener("change", (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    void compressAndUploadImage(file, 1440, "image/jpeg")
+    void compressAndUploadImage(file, 1920, "image/webp")
       .then((url) => {
         state.pendingImageUrl = url;
         (document.getElementById("prodImageUrl") as HTMLInputElement).value = url;
         const prev = document.getElementById("prodImagePreview");
         if (prev) {
-          prev.innerHTML = `<img src="${escapeHtml(url)}" class="w-full h-full object-cover">`;
+          prev.innerHTML = `<img src="${escapeHtml(url)}" data-hd-zoom-url="${escapeHtml(url)}" data-hd-zoom-title="Przesłane zdjęcie Full HD" title="Kliknij, aby otworzyć w Full HD" class="hd-product-img w-full h-full object-contain bg-white cursor-zoom-in">`;
         }
-        showToast("Przesłano zdjęcie produktu HD!");
+        showToast("Przesłano zdjęcie produktu Full HD (do 1920 px)!");
       })
       .catch((err) => showToast(err instanceof Error ? err.message : "Błąd wysyłania zdjęcia", "error"));
   });
@@ -5149,7 +5562,7 @@ function bindEvents() {
   document.getElementById("customLogoFile")?.addEventListener("change", (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    void compressAndUploadImage(file, 640, "image/png")
+    void compressAndUploadImage(file, 1024, "image/png")
       .then((url) =>
         apiJson<{ settings: StoreSettings }>("/api/admin/settings", {
           method: "PUT",
@@ -5160,7 +5573,7 @@ function bindEvents() {
         state.settings = res.settings;
         renderBrandLogos();
         void renderViberCanvasPreview();
-        showToast("Zaktualizowano logo sklepu!");
+        showToast("Zaktualizowano logo sklepu Full HD!");
       })
       .catch((err) => showToast(err instanceof Error ? err.message : "Błąd aktualizacji logo", "error"));
   });
@@ -5169,7 +5582,7 @@ function bindEvents() {
   document.getElementById("viberImpFile")?.addEventListener("change", (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
-    void fileToResizedDataUrl(file, 1600)
+    void fileToResizedDataUrl(file, 1920)
       .then((dataUrl) => {
         state.viberRawDataUrl = dataUrl;
         return renderViberCanvasPreview();
@@ -5231,10 +5644,10 @@ function bindEvents() {
           if (isImageSearchOpen) {
             void handleImageSearchFile(blob);
           } else {
-            void fileToResizedDataUrl(blob, 1600)
+            void fileToResizedDataUrl(blob, 1920)
               .then((dataUrl) => {
                 state.viberRawDataUrl = dataUrl;
-                showToast("Wklejono zdjęcie HD ze schowka — nałożono podgląd logo!");
+                showToast("Wklejono zdjęcie Full HD ze schowka — nałożono podgląd logo!");
                 return renderViberCanvasPreview();
               })
               .catch((err) =>

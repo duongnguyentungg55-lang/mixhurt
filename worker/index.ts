@@ -2392,7 +2392,10 @@ app.post("/api/admin/media", async (c) => {
   const base64Data = match[2];
   const approxBytes = Math.floor((base64Data.length * 3) / 4);
   if (approxBytes === 0 || approxBytes > MAX_MEDIA_BYTES) {
-    return c.json({ error: "Maksymalny rozmiar obrazu to 512 KB." }, 400);
+    return c.json(
+      { error: `Maksymalny rozmiar obrazu to ${Math.round(MAX_MEDIA_BYTES / 1024)} KB.` },
+      400,
+    );
   }
 
   const id = `m_${generateSecureToken(12)}`;

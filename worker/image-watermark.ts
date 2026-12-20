@@ -17,7 +17,7 @@ export const VALID_LOGO_POSITIONS = new Set<LogoPosition>([
   "watermark-tile",
 ]);
 
-export const MAX_STORED_MEDIA_BYTES = 700 * 1024;
+export const MAX_STORED_MEDIA_BYTES = 720 * 1024;
 export const MAX_FETCH_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -207,11 +207,11 @@ export async function processAndWatermarkImage(opts: {
       const baseInfo = await env.IMAGES.info(bytesToStream(baseBytes));
       const baseW = "width" in baseInfo && baseInfo.width ? baseInfo.width : 1000;
       const baseH = "height" in baseInfo && baseInfo.height ? baseInfo.height : 1000;
-      const targetBaseW = Math.min(baseW, 1600);
+      const targetBaseW = Math.min(baseW, 1920);
       const targetBaseH = Math.max(1, Math.round(baseH * (targetBaseW / baseW)));
 
       let pipeline = env.IMAGES.input(bytesToStream(baseBytes)).transform({
-        width: 1600,
+        width: 1920,
         fit: "scale-down",
       });
 
@@ -255,20 +255,29 @@ export async function processAndWatermarkImage(opts: {
         }
       }
 
-      const out = await pipeline.output({ format: "image/webp", quality: 88 });
+      const out = await pipeline.output({ format: "image/webp", quality: 90 });
       const outAb = await new Response(out.image()).arrayBuffer();
       if (outAb.byteLength > 0 && outAb.byteLength <= MAX_STORED_MEDIA_BYTES) {
         workingBytes = new Uint8Array(outAb);
         workingType = out.contentType() || "image/webp";
       } else if (outAb.byteLength > MAX_STORED_MEDIA_BYTES) {
-        // Retry with slightly smaller HD dimensions to comfortably fit D1 row storage limit
-        const outSmall = await env.IMAGES.input(bytesToStream(new Uint8Array(outAb)))
-          .transform({ width: 1200, fit: "scale-down" })
-          .output({ format: "image/webp", quality: 82 });
-        const smallAb = await new Response(outSmall.image()).arrayBuffer();
-        if (smallAb.byteLength > 0 && smallAb.byteLength <= MAX_STORED_MEDIA_BYTES) {
-          workingBytes = new Uint8Array(smallAb);
-          workingType = "image/webp";
+        // Stepped Full HD fallback to preserve maximum sharpness inside D1 720 KB binary cap
+        const fallbackSteps: Array<{ width: number; quality: number }> = [
+          { width: 1920, quality: 82 },
+          { width: 1600, quality: 82 },
+          { width: 1280, quality: 80 },
+          { width: 1080, quality: 78 },
+        ];
+        for (const step of fallbackSteps) {
+          const outStep = await env.IMAGES.input(bytesToStream(new Uint8Array(outAb)))
+            .transform({ width: step.width, fit: "scale-down" })
+            .output({ format: "image/webp", quality: step.quality });
+          const stepAb = await new Response(outStep.image()).arrayBuffer();
+          if (stepAb.byteLength > 0 && stepAb.byteLength <= MAX_STORED_MEDIA_BYTES) {
+            workingBytes = new Uint8Array(stepAb);
+            workingType = "image/webp";
+            break;
+          }
         }
       }
     } catch (err) {
