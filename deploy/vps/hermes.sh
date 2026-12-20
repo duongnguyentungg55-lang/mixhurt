@@ -225,14 +225,18 @@ model:
 
 # Fallback dự phòng miễn phí trên cloud (tự kích hoạt nếu Ollama tắt hoặc lỗi; chỉ dùng khi đã điền key)
 fallback_providers:
+  - provider: gemini
+    model: gemini-3.8-flash
+  - provider: openrouter
+    model: deepseek/deepseek-v4.1-flash-1214:free
   - provider: openrouter
     model: nvidia/nemotron-3-ultra-550b-a55b:free
+  - provider: openrouter
+    model: qwen/qwen3.8-27b:free
   - provider: openrouter
     model: openrouter/free
   - provider: nvidia
     model: nvidia/nemotron-3-ultra-550b-a55b
-  - provider: gemini
-    model: gemini-3.6-flash
 
 # Khi đã chọn model.provider, chế độ 'auto' chỉ đi theo main -> fallback_providers -> bỏ qua (cảnh báo),
 # không bao giờ tự động gọi nhà cung cấp trả phí khác.
@@ -255,21 +259,25 @@ EOF
 # Hermes Agent config — chế độ FREE CLOUD (0đ token, phù hợp VPS RAM thấp)
 # QUAN TRỌNG: Model OpenRouter BẮT BUỘC giữ hậu tố ':free' (hoặc 'openrouter/free') để không bị tính phí.
 model:
-  provider: openrouter
-  default: nvidia/nemotron-3-ultra-550b-a55b:free
+  provider: gemini
+  default: gemini-3.8-flash
 
 # Chuỗi fallback CHỈ GỒM nhà cung cấp miễn phí (tự bỏ qua entry chưa điền key).
 fallback_providers:
   - provider: openrouter
+    model: deepseek/deepseek-v4.1-flash-1214:free
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free
+  - provider: openrouter
+    model: qwen/qwen3.8-27b:free
+  - provider: openrouter
     model: openrouter/free
   - provider: nvidia
     model: nvidia/nemotron-3-ultra-550b-a55b
-  - provider: gemini
-    model: gemini-3.6-flash
   # Tuỳ chọn: Cloudflare Workers AI (miễn phí 10.000 neurons/ngày — DÙNG CHUNG quota với Worker production;
   # chỉ bật nếu tài khoản ở gói Workers Free hoặc chấp nhận quota chung):
   # - provider: custom
-  #   model: "@cf/qwen/qwen3-30b-a3b-fp8"
+  #   model: "@cf/zai-org/glm-5.3"
   #   base_url: "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID_DEFAULT}/ai/v1"
   #   key_env: CLOUDFLARE_API_TOKEN
   # Tuỳ chọn: Ollama local (nếu đã cài Ollama với OLLAMA_CONTEXT_LENGTH=65536):

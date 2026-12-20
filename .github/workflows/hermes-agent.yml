@@ -8,14 +8,14 @@ on:
         required: true
         type: string
       provider:
-        description: LLM provider (default openrouter free tier — $0/token)
+        description: LLM provider (default gemini free tier — $0/token, gemini-3.8-flash)
         required: true
-        default: openrouter
+        default: gemini
         type: choice
         options:
+          - gemini
           - openrouter
           - nvidia
-          - gemini
           - cf-workers-ai
           - openai-api
       model:
@@ -95,7 +95,7 @@ jobs:
           import json
           from pathlib import Path
 
-          provider = os.environ.get("HERMES_PROVIDER", "openrouter").strip()
+          provider = os.environ.get("HERMES_PROVIDER", "gemini").strip()
           model_input = os.environ.get("HERMES_MODEL_INPUT", "").strip()
           allow_paid = os.environ.get("ALLOW_PAID", "false").lower() == "true"
           use_cf_fallback = os.environ.get("USE_CF_AI_FALLBACK", "false").lower() == "true"
@@ -108,10 +108,10 @@ jobs:
           cf_account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
 
           defaults = {
-              "openrouter": "nvidia/nemotron-3-ultra-550b-a55b:free",
+              "gemini": "gemini-3.8-flash",
+              "openrouter": "deepseek/deepseek-v4.1-flash-1214:free",
               "nvidia": "nvidia/nemotron-3-ultra-550b-a55b",
-              "gemini": "gemini-3.6-flash",
-              "cf-workers-ai": "@cf/qwen/qwen3-30b-a3b-fp8",
+              "cf-workers-ai": "@cf/zai-org/glm-5.3",
               "openai-api": "gpt-4.1-mini",
           }
 
@@ -123,17 +123,17 @@ jobs:
           # Zero-cost guard: prevent accidental paid token billing unless explicitly enabled
           if not allow_paid:
               if provider == "openai-api":
-                  sys.exit("Refusing paid provider 'openai-api' while allow_paid=false. Choose openrouter, nvidia, gemini, or cf-workers-ai.")
+                  sys.exit("Refusing paid provider 'openai-api' while allow_paid=false. Choose gemini, openrouter, nvidia, or cf-workers-ai.")
               if provider == "openrouter" and model != "openrouter/free" and not model.endswith(":free"):
                   sys.exit(
                       f"Refusing OpenRouter model '{model}' without ':free' suffix while allow_paid=false. "
-                      "Use 'nvidia/nemotron-3-ultra-550b-a55b:free', 'openrouter/free', or another ':free' model."
+                      "Use 'deepseek/deepseek-v4.1-flash-1214:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'openrouter/free', or another ':free' model."
                   )
 
           key_checks = {
+              "gemini": ("GEMINI_API_KEY", gm_key),
               "openrouter": ("OPENROUTER_API_KEY", or_key),
               "nvidia": ("NVIDIA_API_KEY", nv_key),
-              "gemini": ("GEMINI_API_KEY", gm_key),
               "openai-api": ("OPENAI_API_KEY", oa_key),
               "cf-workers-ai": ("CLOUDFLARE_API_TOKEN", cf_token),
           }
@@ -161,17 +161,19 @@ jobs:
 
           # Free-only fallback chain: never includes paid providers/models
           candidates = []
+          if gm_key:
+              candidates.append(("gemini", "gemini-3.8-flash", None, None))
           if or_key:
+              candidates.append(("openrouter", "deepseek/deepseek-v4.1-flash-1214:free", None, None))
               candidates.append(("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", None, None))
+              candidates.append(("openrouter", "qwen/qwen3.8-27b:free", None, None))
               candidates.append(("openrouter", "openrouter/free", None, None))
           if nv_key:
               candidates.append(("nvidia", "nvidia/nemotron-3-ultra-550b-a55b", None, None))
-          if gm_key:
-              candidates.append(("gemini", "gemini-3.6-flash", None, None))
           if use_cf_fallback and cf_token and cf_account:
               candidates.append((
                   "custom",
-                  "@cf/qwen/qwen3-30b-a3b-fp8",
+                  "@cf/zai-org/glm-5.3",
                   f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/v1",
                   "CLOUDFLARE_API_TOKEN",
               ))
