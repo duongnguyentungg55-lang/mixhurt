@@ -9,12 +9,18 @@
   --color-navy-900: #0A1D37;
   --color-navy-800: #122B4F;
   --color-navy-700: #1D3B66;
+  --color-navy-600: #2C4F82;
+  --color-navy-100: #E2E8F0;
+  --color-navy-50: #F1F5F9;
 
   /* Amber brand */
   --color-amberbrand-50: #FFF6E8;
   --color-amberbrand-100: #FDE9C9;
+  --color-amberbrand-200: #F9D294;
+  --color-amberbrand-400: #F0AD4E;
   --color-amberbrand-500: #E89A2C;
   --color-amberbrand-600: #D0821A;
+  --color-amberbrand-700: #9A5B0A;
 
   /* Surface & line */
   --color-surface: #F6F7F5;
@@ -108,8 +114,6 @@
 .product-card {
   position: relative;
   background: var(--color-glass-bg);
-  backdrop-filter: blur(16px) saturate(180%);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
   border: 1px solid var(--color-glass-border);
   border-radius: 1.5rem;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
@@ -144,7 +148,7 @@
   will-change: transform;
   max-width: 95vw;
   max-height: 90vh;
-  object-contain: contain;
+  object-fit: contain;
 }
 
 #hdLightboxImg.is-dragging {
@@ -153,8 +157,8 @@
 
 /* 2027 Buttons: amber gradient, rounded, subtle glow */
 .btn-amber {
-  background: linear-gradient(135deg, var(--color-amberbrand-500), var(--color-amberbrand-600));
-  color: #fff;
+  background: var(--color-amberbrand-500);
+  color: #0A1D37;
   border: none;
   border-radius: 0.9rem;
   padding: 0.6rem 1.4rem;
@@ -209,23 +213,25 @@
   color: var(--color-amberbrand-600);
 }
 
-/* 2027 Inputs & selects: glass */
-input, select, textarea {
-  background: var(--color-glass-bg);
-  border: 1px solid var(--color-glass-border);
-  border-radius: 0.9rem;
-  padding: 0.65rem 1rem;
-  color: var(--color-navy-900);
-  font-weight: 600;
-  transition: all 0.3s ease;
-  backdrop-filter: blur(8px);
-}
+@layer base {
+  /* 2027 Inputs & selects: glass */
+  input, select, textarea {
+    background: var(--color-glass-bg);
+    border: 1px solid var(--color-glass-border);
+    border-radius: 0.9rem;
+    padding: 0.65rem 1rem;
+    color: var(--color-navy-900);
+    font-weight: 600;
+    transition: all 0.3s ease;
+    backdrop-filter: blur(8px);
+  }
 
-input:focus, select:focus, textarea:focus {
-  outline: none;
-  border-color: var(--color-amberbrand-500);
-  box-shadow: 0 0 0 4px rgba(232, 154, 44, 0.15);
-  background: #fff;
+  input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--color-amberbrand-500);
+    box-shadow: 0 0 0 4px rgba(232, 154, 44, 0.15);
+    background: #fff;
+  }
 }
 
 /* Badge 2027: softer, pill-shaped */
@@ -358,4 +364,37 @@ input:focus, select:focus, textarea:focus {
   border-radius: 1.5rem;
   padding: 1.5rem;
   box-shadow: 0 10px 40px rgba(0,0,0,0.08);
+}
+
+/* Utilities */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, var(--color-navy-50) 0%, var(--color-navy-100) 50%, var(--color-navy-50) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: inherit;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-amberbrand-500);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.overflow-x-clip {
+  overflow-x: clip !important;
 }

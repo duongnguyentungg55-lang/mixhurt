@@ -271,40 +271,18 @@
         </div>
     </section>
 
-    <!-- 2. DANH MỤC LỌC (Category Filter) -->
-    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 sm:py-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-96">
-                <label for="categorySelect" class="sr-only">Kategoria</label>
-                <select id="categorySelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
-                    <option value="Wszystkie">Wszystkie kategorie</option>
-                </select>
-                <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
-                </svg>
-            </div>
-            <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-80">
-                <label for="productGroupSelect" class="sr-only">Grupa / Rodzaj produktu</label>
-                <select id="productGroupSelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
-                    <option value="Wszystkie">Wszystkie rodzaje produktów</option>
-                </select>
-                <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
-                </svg>
-            </div>
-        </div>
-    </section>
     <!-- 3. NAJLEPSIEJ SPRZEDAJĄCE SIĘ (Hàng bán chạy) -->
-    <section id="bestseller-section" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 relative overflow-hidden">
-        <div class="absolute inset-0 bg-gradient-to-tr from-navy-900 via-navy-900/85 to-navy-900/35" style="height: 400px;"></div>
-        <div class="relative z-10 mb-8">
-            <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2">
-                <span class="w-1 h-8 bg-rose-500 rounded-full"></span>
-                Najlepiej sprzedające się
-            </h2>
-            <p class="text-slate-200 text-sm mt-1">Hit sezonu i bestsellery hurtowe z Wólki Kosowskiej — sprawdzone przez setki sklepów.</p>
+    <section id="bestseller-section" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
+        <div class="bg-navy-900 rounded-3xl p-6 sm:p-8 border border-navy-800 shadow-xl overflow-hidden">
+            <div class="relative z-10 mb-6 sm:mb-8">
+                <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2">
+                    <span class="w-1 h-8 bg-amberbrand-700 rounded-full"></span>
+                    Najlepiej sprzedające się
+                </h2>
+                <p class="text-slate-200 text-sm mt-1">Hit sezonu i bestsellery hurtowe z Wólki Kosowskiej — sprawdzone przez setki sklepów.</p>
+            </div>
+            <div id="bestsellerGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 relative z-10"></div>
         </div>
-        <div id="bestsellerGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 relative z-10"></div>
         <div id="bestsellerEmpty" class="hidden text-center py-12">
             <div class="w-12 h-12 bg-navy-900/10 rounded-full flex items-center justify-center mx-auto mb-3">
                 <span class="text-navy-900 text-2xl">⭐</span>
@@ -316,8 +294,10 @@
     <!-- 4. CATALOG SECTION -->
     <main id="katalog" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 scroll-mt-20 sm:scroll-mt-24">
 
-        <div class="sticky top-16 sm:top-20 z-30 bg-surface/95 backdrop-blur-md py-3 -mx-4 px-4 sm:mx-0 sm:px-0 border-b border-line mb-6">
+        <div class="md:sticky md:top-20 z-30 bg-surface/95 backdrop-blur-md py-3 -mx-4 px-4 sm:mx-0 sm:px-0 border-b border-line mb-6">
             <div class="flex flex-wrap items-center gap-2.5">
+                <span class="text-xs font-bold text-amberbrand-700 uppercase tracking-wider hidden sm:inline shrink-0">Szybki wybór</span>
+                <div id="quickCategoryStrip" class="flex flex-wrap items-center gap-2 shrink-0"></div>
                     <button type="button"
                     id="btnCopyViewLink"
                     data-action="copy-view-link"
@@ -335,6 +315,26 @@
                 >
                     ✕ Resetuj filtry
                 </button>
+
+                <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-96 shrink-0">
+                    <label for="categorySelect" class="sr-only">Kategoria</label>
+                    <select id="categorySelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
+                        <option value="Wszystkie">Wszystkie kategorie</option>
+                    </select>
+                    <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                    </svg>
+                </div>
+
+                <div class="relative flex-1 min-w-[200px] sm:flex-none sm:w-80 shrink-0">
+                    <label for="productGroupSelect" class="sr-only">Grupa / Rodzaj produktu</label>
+                    <select id="productGroupSelect" class="w-full appearance-none bg-white border border-line hover:border-navy-900/40 focus:border-navy-900 rounded-2xl pl-4 pr-10 py-2.5 text-xs sm:text-sm font-bold text-navy-900 shadow-xs outline-none transition cursor-pointer truncate">
+                        <option value="Wszystkie">Wszystkie rodzaje produktów</option>
+                    </select>
+                    <svg class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+                    </svg>
+                </div>
             </div>
         </div>
 
@@ -387,7 +387,17 @@
             </div>
         </div>
 
-        <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"></div>
+        <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            <!-- Szkielety kafelków produktów (renderowane przez JS po załadowaniu oferty) -->
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+            <article class="product-card flex flex-col"><div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden"><div class="skeleton-shimmer w-full h-full"></div></div><div class="p-4 sm:p-5 flex-1 flex flex-col"><div class="skeleton-shimmer h-4 w-48 mb-1.5"></div><h3 class="skeleton-shimmer h-5 w-5/6 mb-1"></h3><p class="skeleton-shimmer h-3 w-48 mb-3"></p><div class="skeleton-shimmer h-10 w-3/4 mb-4"></div><div class="mt-auto flex items-center gap-2"><div class="skeleton-shimmer h-10 w-1/3"></div><button class="skeleton-shimmer h-10 flex-1 rounded-2xl" disabled></button></div></div></article>
+        </div>
 
         <div id="productTableWrap" class="hidden bg-white rounded-3xl border border-line shadow-xs overflow-x-auto">
             <table class="w-full text-left border-collapse min-w-[820px]">
@@ -531,7 +541,7 @@
     </div>
 
     <!-- PRODUCT QUICK VIEW MODAL -->
-    <div id="quickViewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+    <div id="quickViewModal" role="dialog" aria-modal="true" aria-label="Szybki podgląd produktu" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
         <div class="bg-white rounded-3xl max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl relative border border-line">
             <button type="button" data-action="close-quick-view" class="absolute top-4 right-4 z-10 w-9 h-9 rounded-full bg-white/95 hover:bg-surface text-navy-900 border border-line flex items-center justify-center transition cursor-pointer shadow-xs">✕</button>
             <div id="quickViewContent"></div>
@@ -539,7 +549,7 @@
     </div>
 
     <!-- FULL-SCREEN HD IMAGE LIGHTBOX -->
-    <div id="hdLightboxModal" class="hidden fixed inset-0 z-[70] bg-navy-950/92 backdrop-blur-md flex flex-col animate-fade-in">
+    <div id="hdLightboxModal" role="dialog" aria-modal="true" aria-label="Podgląd zdjęcia HD" class="hidden fixed inset-0 z-[70] bg-navy-950/92 backdrop-blur-md flex flex-col animate-fade-in">
         <div class="flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-navy-900/80 border-b border-white/10 text-white shrink-0">
             <div class="flex items-center gap-2.5 min-w-0">
                 <span class="px-2 py-0.5 rounded-md bg-amberbrand-500 text-navy-900 text-[10px] font-extrabold uppercase tracking-wider shrink-0">HD</span>
@@ -562,7 +572,7 @@
     </div>
 
     <!-- SLIDE-OVER CART DRAWER -->
-    <div id="cartDrawerOverlay" class="hidden fixed inset-0 z-50 bg-navy-900/65 backdrop-blur-sm flex justify-end animate-fade-in">
+    <div id="cartDrawerOverlay" role="dialog" aria-modal="true" aria-label="Koszyk hurtowy" class="hidden fixed inset-0 z-50 bg-navy-900/65 backdrop-blur-sm flex justify-end animate-fade-in">
         <div class="bg-white w-full max-w-md h-full flex flex-col shadow-2xl animate-slide-in">
             <div class="px-5 py-4 bg-navy-900 text-white flex items-center justify-between shrink-0">
                 <div class="flex items-center gap-3">
@@ -1193,7 +1203,7 @@
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                                 <div>
                                     <label for="viberCfgMarkup" class="block text-[11px] font-semibold text-slate-600 mb-1">Marża (%)</label>
-                                    <input type="number" step="0.5" min="0" max="500" id="viberCfgMarkup" value="20" class="w-full px-3 py-2 rounded-xl border border-line text-xs font-bold">
+                                    <input type="number" step="0.5" min="0" max="500" id="viberCfgMarkup" value="0" class="w-full px-3 py-2 rounded-xl border border-line text-xs font-bold">
                                 </div>
                                 <div>
                                     <label for="viberCfgRounding" class="block text-[11px] font-semibold text-slate-600 mb-1">Zaokrąglenie</label>
@@ -1374,7 +1384,7 @@
                 </div>
 
                 <!-- MODAL: Soạn & Xem trước bài FB -->
-                <div id="fbPreviewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+                <div id="fbPreviewModal" role="dialog" aria-modal="true" aria-label="Podgląd i publikacja posta na Facebooku" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
                     <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl border border-line flex flex-col">
                         <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
                             <h3 class="font-display font-bold text-base">Soạn bài đăng Facebook</h3>
@@ -1420,7 +1430,7 @@
     </div>
 
     <!-- AI IMAGE SEARCH MODAL -->
-    <div id="imageSearchModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+    <div id="imageSearchModal" role="dialog" aria-modal="true" aria-label="Wyszukiwanie zdjęciem AI" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
         <div class="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-line">
             <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
                 <div class="flex items-center gap-3">
@@ -1492,6 +1502,10 @@
             </div>
         </div>
     </div>
+
+    <button type="button" id="btnBackToTop" data-action="scroll-top" class="hidden fixed right-4 bottom-4 z-40 w-10 h-10 rounded-full bg-navy-900 text-white shadow-lg flex items-center justify-center transition-opacity opacity-100 hover:opacity-90 focus-visible:outline-none" aria-label="Przewiń do góry strony">
+        <span aria-hidden="true">↑</span>
+    </button>
 
     <div id="toastContainer" class="fixed bottom-20 md:bottom-5 right-5 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none"></div>
 

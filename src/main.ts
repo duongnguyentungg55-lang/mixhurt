@@ -247,7 +247,7 @@ const state: {
     groupsOnly: true,
     allowedGroups: "",
     autoPublish: true,
-    markupPercent: 20,
+    markupPercent: 0,
     priceRounding: 1,
     defaultCategory: "Odzież",
     defaultPackSize: 6,
@@ -513,15 +513,17 @@ function updateContactLinks() {
   }
 }
 
-function updateAdminUI() {
+function updateAdminUI(skipCatalogRender = false) {
   const pill = document.getElementById("adminStatusPill");
   if (pill) {
     pill.classList.toggle("hidden", !state.isAdmin);
     pill.classList.toggle("inline-flex", state.isAdmin);
   }
   if (state.products.length > 0) {
-    renderCatalog();
-    renderBestseller();
+    if (!skipCatalogRender) {
+      renderCatalog();
+      renderBestseller();
+    }
     if (state.imageSearch.active) {
       renderImageSearchBanner();
     }
@@ -959,6 +961,17 @@ function renderCategoryAccordion() {
     .join("");
 }
 
+function renderQuickCategoryStrip() {
+  const strip = document.getElementById("quickCategoryStrip");
+  if (!strip) return;
+  strip.innerHTML = CATEGORY_LIST.filter((c) => c.id !== "Wszystkie")
+    .map(
+      (cat) =>
+        `<button type="button" data-scroll-category="${escapeHtml(cat.id)}" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-line text-navy-900 hover:bg-navy-50 hover:text-amberbrand-700 transition cursor-pointer whitespace-nowrap">${escapeHtml(cat.label)}</button>`,
+    )
+    .join("");
+}
+
 function renderCatalog() {
   const fullList = getFilteredProducts();
   const totalPages = Math.ceil(fullList.length / PAGE_STEP);
@@ -1130,9 +1143,7 @@ function renderCatalog() {
         `;
       })
       .join("");
-
-  renderPagination(fullList.length);
-  } else {
+} else {
     grid.classList.add("hidden");
     tableWrap.classList.remove("hidden");
 
@@ -1226,7 +1237,7 @@ function renderBestseller() {
 
   const best = state.products
     .filter((p) => (p.badge === "BESTSELLER" || p.badge === "HIT SEZONU") && isProductImageAvailable(p))
-    .slice(0, 12);
+    .slice(0, 8);
 
   if (best.length === 0) {
     section.classList.add("hidden");
@@ -1932,7 +1943,7 @@ function openQuickView(id: string) {
           } class="flex-1 h-12 ${
             isSoldOut
               ? "bg-slate-200 text-slate-400"
-              : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
+              : "btn-amber cursor-pointer"
           } font-bold text-sm rounded-2xl transition shadow-sm">
             ${isSoldOut ? "Produkt wyprzedany" : "Dodaj do koszyka"}
           </button>
@@ -3681,7 +3692,7 @@ async function saveViberConfig(e: SubmitEvent) {
         allowedGroups: (document.getElementById("viberCfgAllowedGroups") as HTMLInputElement).value.trim(),
         autoPublish: (document.getElementById("viberCfgAutoPublish") as HTMLInputElement).checked,
         autoLogo: (document.getElementById("viberCfgAutoLogo") as HTMLInputElement).checked,
-        markupPercent: parseFloat((document.getElementById("viberCfgMarkup") as HTMLInputElement).value || "20"),
+        markupPercent: parseFloat((document.getElementById("viberCfgMarkup") as HTMLInputElement).value || "0"),
         priceRounding: parseInt((document.getElementById("viberCfgRounding") as HTMLSelectElement).value || "1", 10),
         defaultCategory: (document.getElementById("viberCfgDefaultCategory") as HTMLSelectElement).value,
         defaultPackSize: parseInt((document.getElementById("viberCfgDefaultPackSize") as HTMLInputElement).value || "6", 10),
@@ -4330,6 +4341,7 @@ async function runImageSearch() {
 function resetFilters() {
   state.category = "Wszystkie";
   state.productGroup = "Wszystkie";
+  state.currentPage = 1;
   state.visibleCount = PAGE_STEP;
   state.search = "";
   state.sort = "featured";
@@ -4850,6 +4862,9 @@ function bindEvents() {
       case "copy-view-link":
         void copyText(buildShareUrl(), "Skopiowano bezpośredni link do tego działu!");
         break;
+      case "scroll-top":
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        break;
       case "copy-product-link":
         if (state.qvProductId) {
           void copyText(
@@ -4910,7 +4925,15 @@ function bindEvents() {
     }
   };
 
-  // Input listeners
+  // Input listeners: tim kiem debounce 120ms (render ngay lan dau, Enter flush)
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const flushSearchRender = () => {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    renderCatalog();
+  };
   const handleSearch = (val: string) => {
     state.search = val;
     state.visibleCount = PAGE_STEP;
@@ -4919,8 +4942,11 @@ function bindEvents() {
     if (sd && sd.value !== val) sd.value = val;
     if (sm && sm.value !== val) sm.value = val;
     renderCategoryPills();
-    renderCatalog();
     renderSearchDropdown();
+    // Render ngay lan dau, sau do chong loc 120ms
+    if (!searchDebounceTimer) renderCatalog();
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(flushSearchRender, 120);
   };
 
   for (const searchId of ["searchDesktop", "searchMobile"]) {
@@ -4934,6 +4960,11 @@ function bindEvents() {
     el?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
+        if (searchDebounceTimer) {
+          clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = null;
+        }
+        renderCatalog(); // flush ngay khi nhan Enter
         closeSearchDropdown();
         document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
       } else if (e.key === "Escape") {
@@ -4981,6 +5012,10 @@ function bindEvents() {
   document.getElementById("productGroupSelect")?.addEventListener("change", (e) => {
     selectProductGroup((e.target as HTMLSelectElement).value, false);
   });
+
+  document.getElementById("categorySelect")?.addEventListener("change", (e) => {
+    selectCategory((e.target as HTMLSelectElement).value);
+  });
   
   document.getElementById("paginationWrap")?.addEventListener("click", (e) => {
     const link = (e.target as HTMLElement).closest<HTMLElement>("a[data-page]");
@@ -4992,7 +5027,7 @@ function bindEvents() {
         const newUrl = buildShareUrl({ page });
         window.history.pushState({}, "", newUrl);
         renderCatalog();
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
       }
     }
   });
@@ -5217,6 +5252,16 @@ function bindEvents() {
       if (btn) btn.textContent = originalText;
     }
   });
+  // Nút quay về đầu trang: hien nut khi cuon >= 480px
+  const btnBackToTop = document.getElementById("btnBackToTop");
+  const toggleBackToTop = () => {
+    if (btnBackToTop) btnBackToTop.classList.toggle("hidden", window.scrollY < 480);
+  };
+  if (btnBackToTop) {
+    window.addEventListener("scroll", toggleBackToTop, { passive: true });
+    toggleBackToTop();
+  }
+
   bindHdLightboxInteractions();
 
   document.querySelectorAll<HTMLImageElement>("img.js-hero-img").forEach((img) => {
@@ -5327,7 +5372,9 @@ async function init() {
   renderCatalog();
   updateCartBadges();
   updateContactLinks();
-  updateAdminUI();
+  renderBestseller();
+  updateAdminUI(true);
+  renderQuickCategoryStrip();
 
   if (urlProduct) {
     openQuickView(urlProduct);
