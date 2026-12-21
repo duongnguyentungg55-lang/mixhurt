@@ -502,13 +502,13 @@ function formatDisplayPLN(netVal: number): string {
 }
 
 /**
- * Option B pricing breakdown: p.packPrice is the price of 1 paczka.
- * Shows: (packPrice / N) × N szt. = packPrice (scaled by +23% VAT in Brutto mode).
+ * Wholesale pack breakdown: p.packPrice is the unit price (per szt./par).
+ * Shows: unitPrice × N szt. = (unitPrice × N) /pak. (scaled by +23% VAT in Brutto mode).
  */
 function formatPackBreakdownHtml(p: Product): string {
   const packSize = Math.max(1, getEffectivePackSize(p));
-  const totalPack = getDisplayPrice(p.packPrice);
-  const perUnit = Math.round((totalPack / packSize) * 100) / 100;
+  const perUnit = Math.round(getDisplayPrice(p.packPrice) * 100) / 100;
+  const totalPack = Math.round(perUnit * packSize * 100) / 100;
   return `<span class="pack-calc-line text-[11px] font-mono text-slate-600 font-semibold leading-tight">${formatBasePLN(perUnit)} × ${packSize} ${escapeHtml(t("unit_szt"))} = <strong class="text-navy-900">${formatBasePLN(totalPack)}</strong> <span class="text-[10px] font-sans font-bold text-slate-500">/${escapeHtml(t("pack_short"))}</span></span>`;
 }
 
@@ -546,8 +546,7 @@ function syncStaticI18nAndTaxLabels(): void {
 }
 
 function getUnitPrice(p: Product): number {
-  const packSize = Math.max(1, getEffectivePackSize(p));
-  return Math.round((p.packPrice / packSize) * 100) / 100;
+  return p.packPrice;
 }
 
 function getBadgeStyle(badge: string): string {
@@ -1348,14 +1347,14 @@ function renderCatalog() {
         const isSoldOut = p.stock === "Wyprzedany";
         const imgSrc = safeImageSrc(p.imageUrl);
         const loadingAttrs =
-          idx < 8 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
+          idx < 12 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         const isExactAiMatch = Boolean(
           state.imageSearch.active && state.imageSearch.scoreById[p.id]?.isExact,
         );
 
         return `
-          <article data-quick-view="${escapeHtml(p.id)}" class="product-card flex flex-col group cursor-pointer ${isSoldOut ? "opacity-70" : ""}">
-            <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
+          <article data-quick-view="${escapeHtml(p.id)}" class="product-card h-full flex flex-col group cursor-pointer ${isSoldOut ? "opacity-70" : ""}">
+            <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center shrink-0">
               <img
                 src="${escapeHtml(imgSrc)}"
                 data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}"
@@ -1365,94 +1364,101 @@ function renderCatalog() {
                 data-hd-zoom="${escapeHtml(p.id)}"
                 class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in"
               >
-              <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
+              <div class="absolute top-2.5 left-2.5 flex flex-wrap gap-1">
                 ${
                   isExactAiMatch
-                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-sm bg-emerald-600 text-white">${escapeHtml(t("exact_ai_match"))}</span>`
+                    ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide shadow-sm bg-emerald-600 text-white">${escapeHtml(t("exact_ai_match"))}</span>`
                     : p.badge
-                      ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
+                      ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(
                           p.badge,
                         )}">${escapeHtml(translateBadge(p.badge))}</span>`
                       : ""
                 }
                 ${
                   p.stock !== "Dostępny"
-                    ? `<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-white/95 text-navy-900 shadow-xs">${escapeHtml(
+                    ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-white/95 text-navy-900 shadow-xs">${escapeHtml(
                         translateStock(p.stock),
                       )}</span>`
                     : ""
                 }
               </div>
-              <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
-                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD (do 500%)" class="px-2.5 py-1.5 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[11px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
-                <span class="hidden sm:inline-block px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[11px] font-bold shadow-sm">${escapeHtml(t("quick_view"))}</span>
+              <div class="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
+                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD (do 500%)" class="px-2 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
+                <span class="hidden sm:inline-block px-2 py-1 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[10px] font-bold shadow-sm truncate">${escapeHtml(t("quick_view"))}</span>
               </div>
             </div>
 
-            <div class="p-4 sm:p-5 flex-1 flex flex-col">
-              <div class="flex items-center justify-between gap-2 text-[11px] mb-1.5">
+            <div class="p-3 flex-1 flex flex-col min-w-0">
+              <div class="h-5 flex items-center justify-between gap-1 text-[10px] mb-1.5 min-w-0">
                 ${
                   state.isAdmin
-                    ? `<span class="font-mono font-semibold text-slate-400" translate="no">${escapeHtml(p.sku)}</span>`
-                    : `<span></span>`
+                    ? `<span class="font-mono font-semibold text-slate-400 truncate" translate="no">${escapeHtml(p.sku)}</span>`
+                    : `<span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold text-[9.5px] uppercase tracking-tighter truncate">${escapeHtml(
+                        translateCategory(p.category),
+                      )}</span>`
                 }
-                <span class="px-2 py-0.5 rounded-lg bg-amberbrand-50 text-amberbrand-600 font-bold text-[10px]">${escapeHtml(
-                  translateCategory(p.category),
-                )}</span>
+                ${
+                  state.isAdmin
+                    ? `<span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold text-[9.5px] uppercase tracking-tighter truncate max-w-[60%]">${escapeHtml(
+                        translateCategory(p.category),
+                      )}</span>`
+                    : ""
+                }
               </div>
 
               <h3 data-quick-view="${escapeHtml(
                 p.id,
-              )}" class="font-display font-bold text-navy-900 text-sm sm:text-[15px] leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2">
+              )}" class="font-display font-bold text-navy-900 text-[13px] leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2 min-h-[2.25rem]">
                 ${escapeHtml(getDisplayProductName(p))}
               </h3>
 
-              <p class="text-xs text-slate-500 mb-3 line-clamp-1">${escapeHtml(
+              <p class="text-[11px] text-slate-500 mb-2 line-clamp-1 min-h-[1rem]">${escapeHtml(
                 p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`,
               )}</p>
 
-              <div class="bg-surface rounded-2xl p-3 border border-line/80 mb-4">
-                <div class="flex items-baseline justify-between gap-2">
+              <div class="bg-surface rounded-xl p-2 border border-line/80 mb-2.5 flex flex-col justify-between min-h-[5.35rem]">
+                <div class="flex flex-col min-w-0">
                   ${
                     Number.isFinite(p.packPrice) && p.packPrice > 0
-                      ? `<span class="font-display font-extrabold text-lg text-navy-900">${formatDisplayPLN(p.packPrice)}</span>
-                      <span class="text-[11px] font-semibold text-slate-500">${escapeHtml(getVatSubLabel())}</span>`
-                      : `<span class="font-display font-extrabold text-sm text-amberbrand-600">${escapeHtml(t("price_on_request"))}</span>`
+                      ? `<span class="font-display font-extrabold text-[14px] leading-tight text-navy-900 whitespace-nowrap">${formatDisplayPLN(p.packPrice)}</span>
+                      <span class="text-[9.5px] font-semibold text-slate-500 leading-tight mt-0.5">${escapeHtml(getVatSubLabel())}</span>`
+                      : `<span class="font-display font-extrabold text-xs text-amberbrand-600 truncate">${escapeHtml(t("price_on_request"))}</span>
+                      <span class="text-[9.5px] font-semibold text-transparent leading-tight mt-0.5" aria-hidden="true">-</span>`
                   }
                 </div>
-                <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-1.5 flex-wrap">
+                <div class="text-[10.5px] text-slate-500 mt-1 flex items-start min-h-[1.85rem] leading-tight overflow-hidden">
                   ${
                     Number.isFinite(p.packPrice) && p.packPrice > 0
                       ? formatPackBreakdownHtml(p)
-                      : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_quote"))}</span>`
+                      : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
                   }
                 </div>
               </div>
 
-              <div class="mt-auto flex items-center gap-2">
-                <div class="flex items-center border border-line rounded-2xl bg-white">
+              <div class="mt-auto flex items-center gap-1.5">
+                <div class="flex items-center border border-line rounded-xl bg-white shrink-0">
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-8 h-10 font-bold text-slate-500 hover:text-navy-900 cursor-pointer">−</button>
+                  } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">−</button>
                   <span id="qty-${escapeHtml(
                     p.id,
-                  )}" class="w-7 text-center text-xs font-bold text-navy-900">${qty}</span>
+                  )}" class="w-5 text-center text-[11px] font-bold text-navy-900">${qty}</span>
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-8 h-10 font-bold text-slate-500 hover:text-navy-900 cursor-pointer">+</button>
+                  } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">+</button>
                 </div>
                 <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                   isSoldOut ? "disabled" : ""
-                } class="flex-1 h-10 btn-amber ${isSoldOut ? "opacity-50 cursor-not-allowed" : ""} text-xs font-bold transition shadow-xs">
-                  ${escapeHtml(isSoldOut ? t("sold_out") : t("add_to_cart"))}
+                } class="flex-1 min-w-0 h-8 px-1.5 btn-amber ${isSoldOut ? "opacity-50 cursor-not-allowed" : ""} text-[11px] font-bold transition shadow-xs truncate">
+                  ${escapeHtml(isSoldOut ? t("sold_out_short") : t("add_short"))}
                 </button>
               </div>
               ${
                 state.isAdmin
-                  ? `<div class="mt-2.5 pt-2.5 border-t border-line/80 flex items-center gap-1.5">
-                      <button type="button" data-admin-quick-price="${escapeHtml(p.id)}" class="flex-1 py-1.5 px-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-500 text-amberbrand-600 hover:text-navy-900 text-[11px] font-bold transition cursor-pointer">💰 Zmień cenę</button>
-                      <button type="button" data-admin-open-edit="${escapeHtml(p.id)}" class="py-1.5 px-2.5 rounded-xl bg-surface hover:bg-navy-900 text-navy-900 hover:text-white text-[11px] font-bold transition cursor-pointer">Edytuj</button>
-                      <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-[11px] font-bold transition cursor-pointer">Usuń</button>
+                  ? `<div class="mt-2 pt-2 border-t border-line/80 flex items-center gap-1">
+                      <button type="button" data-admin-quick-price="${escapeHtml(p.id)}" class="flex-1 py-1 px-1.5 rounded-lg bg-amberbrand-50 hover:bg-amberbrand-500 text-amberbrand-600 hover:text-navy-900 text-[10px] font-bold transition cursor-pointer truncate">💰 Cena</button>
+                      <button type="button" data-admin-open-edit="${escapeHtml(p.id)}" class="py-1 px-1.5 rounded-lg bg-surface hover:bg-navy-900 text-navy-900 hover:text-white text-[10px] font-bold transition cursor-pointer">Edytuj</button>
+                      <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="py-1 px-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-[10px] font-bold transition cursor-pointer">Usuń</button>
                     </div>`
                   : ""
               }
@@ -1566,46 +1572,47 @@ function renderBestseller() {
           idx < 6 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         const hasPrice = Number.isFinite(p.packPrice) && p.packPrice > 0;
         return `
-          <article data-quick-view="${escapeHtml(p.id)}" class="product-card flex flex-col group cursor-pointer">
-            <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center">
+          <article data-quick-view="${escapeHtml(p.id)}" class="product-card h-full flex flex-col group cursor-pointer">
+            <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center shrink-0">
               <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
-            <div class="absolute top-3 left-3">
-              <span class="px-2 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(translateBadge(p.badge))}</span>
-            </div>
-            <div class="absolute bottom-2.5 right-2.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
-              <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD" class="px-2.5 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
-            </div>
-          </div>
-          <div class="p-3 sm:p-4 flex-1 flex flex-col">
-            <div class="flex items-center justify-between gap-1 text-[10px] mb-1">
-              <span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold uppercase tracking-tighter">${escapeHtml(translateCategory(p.category))}</span>
-            </div>
-            <h3 data-quick-view="${escapeHtml(p.id)}" class="font-display font-bold text-navy-900 text-sm leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2">${escapeHtml(getDisplayProductName(p))}</h3>
-            <p class="text-xs text-slate-500 mb-2 line-clamp-1">${escapeHtml(p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`)}</p>
-            <div class="bg-surface rounded-2xl p-2.5 border border-line/80 mb-3">
-              <div class="flex items-baseline justify-between gap-1.5">
-                ${
-                  hasPrice
-                    ? `<span class="font-display font-extrabold text-base sm:text-lg text-navy-900">${formatDisplayPLN(p.packPrice)}</span>
-                       <span class="text-[10px] font-semibold text-slate-500">${escapeHtml(getVatSubLabel())}</span>`
-                    : `<span class="font-display font-extrabold text-sm text-amberbrand-600">${escapeHtml(t("price_on_request"))}</span>`
-                }
+              <div class="absolute top-2.5 left-2.5">
+                <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(translateBadge(p.badge))}</span>
               </div>
-              <div class="text-xs text-slate-500 mt-1 flex items-center justify-between gap-1 flex-wrap">
-                ${
-                  hasPrice
-                    ? formatPackBreakdownHtml(p)
-                    : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
-                }
+              <div class="absolute bottom-2 right-2 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
+                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD" class="px-2 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
               </div>
             </div>
-            <div class="mt-auto flex items-center justify-between">
-              <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 h-9 btn-amber text-xs font-bold transition shadow-xs">${escapeHtml(t("add_short"))}</button>
-              <button type="button" data-quick-view="${escapeHtml(p.id)}" class="w-9 h-9 text-navy-600 hover:text-amberbrand-600 transition"><span class="text-xs">↗</span></button>
+            <div class="p-3 flex-1 flex flex-col min-w-0">
+              <div class="h-5 flex items-center justify-between gap-1 text-[10px] mb-1.5 min-w-0">
+                <span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold text-[9.5px] uppercase tracking-tighter truncate">${escapeHtml(translateCategory(p.category))}</span>
+              </div>
+              <h3 data-quick-view="${escapeHtml(p.id)}" class="font-display font-bold text-navy-900 text-[13px] leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2 min-h-[2.25rem]">${escapeHtml(getDisplayProductName(p))}</h3>
+              <p class="text-[11px] text-slate-500 mb-2 line-clamp-1 min-h-[1rem]">${escapeHtml(p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`)}</p>
+              <div class="bg-surface rounded-xl p-2 border border-line/80 mb-2.5 flex flex-col justify-between min-h-[5.35rem]">
+                <div class="flex flex-col min-w-0">
+                  ${
+                    hasPrice
+                      ? `<span class="font-display font-extrabold text-[14px] leading-tight text-navy-900 whitespace-nowrap">${formatDisplayPLN(p.packPrice)}</span>
+                         <span class="text-[9.5px] font-semibold text-slate-500 leading-tight mt-0.5">${escapeHtml(getVatSubLabel())}</span>`
+                      : `<span class="font-display font-extrabold text-xs text-amberbrand-600 truncate">${escapeHtml(t("price_on_request"))}</span>
+                         <span class="text-[9.5px] font-semibold text-transparent leading-tight mt-0.5" aria-hidden="true">-</span>`
+                  }
+                </div>
+                <div class="text-[10.5px] text-slate-500 mt-1 flex items-start min-h-[1.85rem] leading-tight overflow-hidden">
+                  ${
+                    hasPrice
+                      ? formatPackBreakdownHtml(p)
+                      : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
+                  }
+                </div>
+              </div>
+              <div class="mt-auto flex items-center gap-1.5">
+                <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 min-w-0 h-8 px-1.5 btn-amber text-[11px] font-bold transition shadow-xs truncate">${escapeHtml(t("add_short"))}</button>
+                <button type="button" data-quick-view="${escapeHtml(p.id)}" class="w-8 h-8 shrink-0 text-navy-600 hover:text-amberbrand-600 transition"><span class="text-xs">↗</span></button>
+              </div>
             </div>
-          </div>
-        </article>
-      `;
+          </article>
+        `;
     })
     .join("");
 

@@ -114,6 +114,10 @@
     font-family: var(--font-sans);
     transition: background-color 0.35s ease, color 0.35s ease;
     overflow-x: hidden;
+    max-width: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: manipulation;
   }
 
   body {
@@ -125,12 +129,28 @@
     min-height: 100vh;
   }
 
+  @media (max-width: 1023px) {
+    body {
+      background-attachment: scroll;
+    }
+  }
+
   h1,
   h2,
   h3,
   h4,
   .font-display {
     font-family: var(--font-display);
+  }
+}
+
+/* Prevent iOS Safari / in-app browser auto-zoom when focusing inputs/selects (<16px).
+   Kept outside @layer base so it overrides Tailwind text-xs/text-sm utilities on mobile. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
 
@@ -314,6 +334,13 @@
   height: 100%;
   object-fit: contain;
   transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 1180px) {
+  #bestsellerGrid,
+  #productGrid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 
 .product-card {
