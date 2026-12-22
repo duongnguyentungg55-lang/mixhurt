@@ -1,0 +1,114 @@
+"=== TABLES ===" 
+
+ ⛅️ wrangler 4.171.1 (update available 4.176.0)
+───────────────────────────────────────────────
+Resource location: remote 
+
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mProcessing wrangler.jsonc configuration:[0m
+
+    - Unexpected fields found in top-level field: "crons"
+
+
+There is a newer version of Wrangler available (current: 4.171.1, latest: 4.176.0). Try upgrading, as it might support this configuration option.
+🌀 Executing on remote database mixhurtwolka-db (1d64b532-c360-441a-9522-c7c39b1dfbed):
+🌀 To execute on your local development database, remove the --remote flag from your wrangler command.
+🚣 Executed 1 command in 0.25ms
+[
+  {
+    "results": [
+      {
+        "name": "_cf_KV"
+      },
+      {
+        "name": "admin_fb_config"
+      },
+      {
+        "name": "admin_login_attempts"
+      },
+      {
+        "name": "admin_sessions"
+      },
+      {
+        "name": "api_config"
+      },
+      {
+        "name": "d1_migrations"
+      },
+      {
+        "name": "daily_proposals"
+      },
+      {
+        "name": "fb_post_queue"
+      },
+      {
+        "name": "hot_hit_cache"
+      },
+      {
+        "name": "hothit_source_links"
+      },
+      {
+        "name": "media_assets"
+      },
+      {
+        "name": "messenger_conversations"
+      },
+      {
+        "name": "messenger_human_takeover"
+      },
+      {
+        "name": "messenger_seen_mids"
+      },
+      {
+        "name": "orders"
+      },
+      {
+        "name": "post_history"
+      },
+      {
+        "name": "product_hot_hit_daily"
+      },
+      {
+        "name": "product_images"
+      },
+      {
+        "name": "product_interactions"
+      },
+      {
+        "name": "products"
+      },
+      {
+        "name": "sqlite_sequence"
+      },
+      {
+        "name": "store_settings"
+      },
+      {
+        "name": "sync_queue"
+      },
+      {
+        "name": "viber_ingest_items"
+      },
+      {
+        "name": "viber_settings"
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "EEUR",
+      "served_by_colo": "PRG",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 0.2501
+      },
+      "duration": 0.2501,
+      "changes": 0,
+      "last_row_id": 0,
+      "changed_db": false,
+      "size_after": 381333504,
+      "rows_read": 107,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  }
+]
