@@ -15,3 +15,8 @@ backups/
 
 # Local reports & temp data
 reports/
+
+# Security and disabled artifacts
+_disabled_viber/
+cookies
+sessions
