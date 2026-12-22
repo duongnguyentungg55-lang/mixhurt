@@ -1814,16 +1814,36 @@ app.get("/api/admin/orders", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
+  const limitQuery = parseInt(c.req.query("limit") || "1000", 10);
+  const limit = Number.isFinite(limitQuery) ? Math.max(1, Math.min(5000, limitQuery)) : 1000;
+  
+  const daysQuery = parseInt(c.req.query("days") || "0", 10);
+  const cutoffTime = Number.isFinite(daysQuery) && daysQuery > 0 
+    ? Date.now() - daysQuery * 24 * 60 * 60 * 1000 
+    : 0;
+
   let resRows: OrderRow[] = [];
   let degraded = false;
   try {
-    const res = await c.env.DB.prepare(
-      `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
-              delivery_method, notes, promo_code, total_cartons, total_pieces,
-              subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
-              created_at, updated_at
-       FROM orders ORDER BY created_at DESC LIMIT 200`,
-    ).all<OrderRow>();
+    let stmt;
+    if (cutoffTime > 0) {
+      stmt = c.env.DB.prepare(
+        `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
+                delivery_method, notes, promo_code, total_cartons, total_pieces,
+                subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
+                created_at, updated_at
+         FROM orders WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`
+      ).bind(cutoffTime, limit);
+    } else {
+      stmt = c.env.DB.prepare(
+        `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
+                delivery_method, notes, promo_code, total_cartons, total_pieces,
+                subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
+                created_at, updated_at
+         FROM orders ORDER BY created_at DESC LIMIT ?`
+      ).bind(limit);
+    }
+    const res = await stmt.all<OrderRow>();
     resRows = res.results ?? [];
   } catch {
     degraded = true;
