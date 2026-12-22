@@ -2,6 +2,8 @@
 
 This file sets baseline rules loaded at the start of every coding agent session in this repository (`mixhurtwolka.shop` — Cloudflare Workers + Static Assets + D1).
 
+**Persistent operating context (Zero-VPS Free Tier, B2B rules, Tool 3 KPIs, retention, phone reconciliation):** see [`docs/HERMES_CONTEXT.md`](docs/HERMES_CONTEXT.md).
+
 For operational workflows, AI ops plugin, scrapers, VPS configs, zero-markup pricing, SEO, and anti-shadowban Facebook rules, see the separated private repo [`duongnguyentungg55-lang/mixhurt-ops`](https://github.com/duongnguyentungg55-lang/mixhurt-ops).
 
 ---
