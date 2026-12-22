@@ -3,11 +3,13 @@
 // Runtime types generated with workerd@1.20261203.1 2026-12-17 nodejs_compat
 interface __BaseEnv_Env {
 	DB: D1Database;
+	MEDIA_BUCKET?: R2Bucket;
 	AI: Ai;
 	IMAGES: ImagesBinding;
 	ASSETS: Fetcher;
 	ADMIN_USERNAME: "admin";
 	ENVIRONMENT: "production";
+	PUBLIC_SHOW_PRICES?: string;
 	ADMIN_PASSWORD: string;
 	BOT_API_TOKEN: string;
 	GEMINI_API_KEY: string;
