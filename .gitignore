@@ -8,3 +8,10 @@ node_modules/
 scripts/backups/
 .r2-migrate-state.json
 migrate-media-to-r2-updates.sql
+
+# Backups and database dumps (prevent repo bloat)
+backups/
+*.sql
+
+# Local reports & temp data
+reports/
