@@ -27,7 +27,6 @@
 - **Nhận diện thương hiệu**: `MIXHURTWOLKA` (màu chủ đạo `#181B20` và `#9CD400`).
 - **Cấm tuyệt đối**:
   - Không để sót thông tin `lindaa23`.
-  - Không quét ảnh từ thư mục Viber.
   - Không dùng bot WhatsApp tự đăng/tự nhắn spam.
 - **Số điện thoại liên hệ (cần đối chiếu nhất quán, KHÔNG tự ý ghi đè khi chưa xác nhận)**:
   - `+48 880 659 992` (thông tin hồ sơ FB, hiện đang dùng trong repo & D1 `store_settings.whatsapp`).

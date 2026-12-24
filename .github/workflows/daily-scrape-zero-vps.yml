@@ -1,0 +1,46 @@
+name: Daily Scrape Zero-VPS
+
+on:
+  schedule:
+    - cron: "0 5 * * *" # 06:00 CET (zima) / 07:00 CEST
+  workflow_dispatch:
+
+concurrency:
+  group: daily-scrape-zero-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-slim
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scraper-engine/requirements-lite.txt
+
+      - name: Install lite deps
+        run: pip install -r scraper-engine/requirements-lite.txt pytest
+
+      - name: Check source config
+        working-directory: scraper-engine
+        run: python -m scraper_engine.cli --mode check
+
+      - name: Probe 14 sources (+ alias)
+        working-directory: scraper-engine
+        run: python -m scraper_engine.cli --mode probe
+
+      - name: Ingest delta (if present)
+        working-directory: scraper-engine
+        if: hashFiles('scraper-engine/out/offers.jsonl') != ''
+        run: python -m scraper_engine.cli --mode ingest --input out/offers.jsonl
+        env:
+          SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}

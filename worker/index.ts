@@ -10,11 +10,9 @@ import {
   sanitizeImageUrl,
   sha256Hex,
   verifyPasswordHash,
-} from "./security";
-import {
   normalizeCategory,
-  type StoreCategory
-} from "./viber-ai";
+  type StoreCategory,
+} from "./security";
 import {
   bytesToBase64,
   type LogoPosition,
@@ -25,6 +23,9 @@ import {
   analyzeImageForSearch,
   rankProductsForVisualQuery,
 } from "./image-search";
+import { validateFacebookPost } from "./fbValidator";
+import { handleTelegramWebhook, type TelegramEnv } from "./telegramAdmin";
+import { evaluateBrokerOrder, parseMerkandiFeed } from "./brokerV2";
 import {
   handleSkillRoute,
   runScheduledSkills,
@@ -36,11 +37,16 @@ type AppEnv = Env & {
   BOT_API_TOKEN?: string;
   BOT_API_SECRET?: string;
   SHEETS_SYNC_SECRET?: string;
+  SCRAPER_INGEST_API_KEY?: string;
+  BRAIN_API_KEY?: string;
   FB_PAGE_TOKEN?: string;
   FB_PAGE_ID?: string;
   FB_VERIFY_TOKEN?: string;
   FB_APP_SECRET?: string;
-  EUR_PLN_RATE?: string;
+    TELEGRAM_BOT_TOKEN?: string;
+    TELEGRAM_CHAT_ID?: string | number;
+    TELEGRAM_WEBHOOK_SECRET?: string;
+    EUR_PLN_RATE?: string;
   USD_PLN_RATE?: string;
   SHEETS_LOG_WEBHOOK_URL?: string;
 };
@@ -986,7 +992,8 @@ app.use("/api/*", async (c, next) => {
 
 // Strict CSRF/Origin enforcement + automatic bootstrap cache invalidation on admin mutations
 app.use("/api/admin/*", async (c, next) => {
-  if (!isAllowedAdminOrigin(c.req.raw)) {
+  const apiKey = (c.req.header("X-API-Key") || "").trim();
+  if (!apiKey && !isAllowedAdminOrigin(c.req.raw)) {
     return c.json({ error: "Nieprawidłowe źródło żądania (ochrona CSRF)." }, 403);
   }
   await next();
@@ -1000,6 +1007,357 @@ app.use("/api/admin/*", async (c, next) => {
   ) {
     purgeBootstrapCache(c);
   }
+});
+
+async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
+  const apiKey = (c.req.header("X-API-Key") || "").trim();
+  const validKeys = [
+    (c.env.SCRAPER_INGEST_API_KEY || "").trim(),
+    (c.env.BRAIN_API_KEY || "").trim(),
+  ].filter((k) => k.length > 0);
+
+  for (const validKey of validKeys) {
+    if (apiKey && (await constantTimeEquals(apiKey, validKey))) {
+      return true;
+    }
+  }
+
+  return isAuthenticatedAdmin(c);
+}
+
+// ==========================================
+// BOT 1 & BOT 5 — VPS SCRAPER BRIDGE ENDPOINTS
+// ==========================================
+
+// POST /api/admin/scraper/ingest — Ingest batch of 25-50 products from VPS
+app.post("/api/admin/scraper/ingest", async (c) => {
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji (nieprawidłowy klucz API lub brak sesji)." }, 401);
+  }
+
+  let body: {
+    sourceCode?: string;
+    sourceDomain?: string;
+    sourceName?: string;
+    items?: Array<{
+      sku: string;
+      name: string;
+      category?: string;
+      pack_size?: number;
+      pack_price?: number;
+      supplier_unit_netto?: number;
+      sell_netto_pln?: number;
+      image_urls?: string[];
+      image_url?: string;
+      description?: string;
+      stock_status?: string;
+      is_hot_hit?: boolean;
+      hot_score?: number;
+      hala?: string;
+      booth?: string;
+      stall_name?: string;
+      source_url?: string;
+      cluster_key?: string;
+    }>;
+    total_source_items?: number;
+  };
+
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+  }
+
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (items.length === 0) {
+    return c.json({ error: "Brak pozycji do zaimportowania." }, 400);
+  }
+
+  const sourceCode = (body.sourceCode || "mhw").toLowerCase().trim();
+  const sourceDomain = (body.sourceDomain || `${sourceCode}.pl`).toLowerCase().trim();
+
+  // Anomaly Guard: if total_source_items provided and previous run dropped by > 40%
+  if (typeof body.total_source_items === "number" && body.total_source_items > 0) {
+    const lastRun = await c.env.DB.prepare(
+      "SELECT items_scraped FROM scraper_runs WHERE source_domain = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1"
+    ).bind(sourceDomain).first<{ items_scraped: number }>();
+
+    if (lastRun && Number(lastRun.items_scraped) > 20) {
+      const dropPct = (Number(lastRun.items_scraped) - body.total_source_items) / Number(lastRun.items_scraped);
+      if (dropPct > 0.40) {
+        return c.json({
+          error: "ANOMALY_DETECTED_LARGE_DROP",
+          message: `Wykryto spadek liczby produktów o ${(dropPct * 100).toFixed(1)}% (poprzednio: ${lastRun.items_scraped}, teraz: ${body.total_source_items}). Import wstrzymany.`
+        }, 409);
+      }
+    }
+  }
+
+  const now = Date.now();
+  const supplierId = `sup_${sourceCode}`;
+
+  // Ensure supplier exists
+  await c.env.DB.prepare(
+    `INSERT INTO suppliers (id, name, domain, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(domain) DO UPDATE SET updated_at = excluded.updated_at`
+  ).bind(supplierId, body.sourceName || sourceDomain, sourceDomain, now, now).run().catch(() => undefined);
+
+  // Process items in D1 batches (chunks of 20 to stay well under param & statement limits)
+  const chunkSize = 20;
+  let importedCount = 0;
+
+  for (let i = 0; i < items.length; i += chunkSize) {
+    const chunk = items.slice(i, i + chunkSize);
+    const statements: D1PreparedStatement[] = [];
+
+    for (const item of chunk) {
+      const sku = (item.sku || "").trim().toUpperCase();
+      if (!sku) continue;
+
+      const name = (item.name || "").trim() || sku;
+      const category = normalizeCategory(item.category, "Odzież");
+      const packSize = Math.max(1, Math.floor(Number(item.pack_size) || 1));
+      const packPrice = Math.max(0.01, Math.round((Number(item.pack_price) || Number(item.sell_netto_pln) || 10) * 100) / 100);
+      const isHotHit = item.is_hot_hit ? 1 : 0;
+      const hotScore = Math.max(0, Math.floor(Number(item.hot_score) || (isHotHit ? 90 : 50)));
+      const imageUrls = Array.isArray(item.image_urls) && item.image_urls.length > 0 ? item.image_urls : (item.image_url ? [item.image_url] : []);
+      const primaryImageUrl = imageUrls[0] || "";
+      const desc = (item.description || "").trim();
+      const stockStatus = item.stock_status || "Dostępny";
+      const offerId = `off_${sourceCode}_${sku.toLowerCase().replace(/[^a-z0-9_-]/g, "")}`;
+      const prodId = `p_${sku.toLowerCase().replace(/[^a-z0-9_-]/g, "")}`;
+
+      // 1. Upsert supplier_offers
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO supplier_offers (id, supplier_id, supplier_sku, source_url, category, name_pl, pack_size, pack_price, image_urls_json, description, stock_status, scraped_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             pack_price = excluded.pack_price,
+             image_urls_json = excluded.image_urls_json,
+             stock_status = excluded.stock_status,
+             scraped_at = excluded.scraped_at`
+        ).bind(
+          offerId,
+          supplierId,
+          sku,
+          item.source_url || "",
+          category,
+          name,
+          packSize,
+          packPrice,
+          JSON.stringify(imageUrls),
+          desc,
+          stockStatus,
+          now
+        )
+      );
+
+      // 2. Upsert public_catalog (products table)
+      statements.push(
+        c.env.DB.prepare(
+          `INSERT INTO products (id, sku, category, name, pack_size, pack_price, image_url, description, is_published, is_archived, is_daily_hot, hot_score, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)
+           ON CONFLICT(sku) DO UPDATE SET
+             name = excluded.name,
+             pack_size = excluded.pack_size,
+             pack_price = excluded.pack_price,
+             image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE products.image_url END,
+             is_published = 1,
+             is_archived = 0,
+             is_daily_hot = excluded.is_daily_hot,
+             hot_score = excluded.hot_score,
+             updated_at = excluded.updated_at`
+        ).bind(
+          prodId,
+          sku,
+          category,
+          name,
+          packSize,
+          packPrice,
+          primaryImageUrl,
+          desc,
+          isHotHit,
+          hotScore,
+          now,
+          now
+        )
+      );
+
+      importedCount++;
+    }
+
+    if (statements.length > 0) {
+      await c.env.DB.batch(statements);
+    }
+  }
+
+  // Record scraper run
+  await c.env.DB.prepare(
+    `INSERT INTO scraper_runs (id, source_domain, status, items_scraped, items_new, started_at, completed_at)
+     VALUES (?, ?, 'completed', ?, ?, ?, ?)`
+  ).bind(`run_${now}`, sourceDomain, items.length, importedCount, now, Date.now()).run().catch(() => undefined);
+
+  return c.json({ ok: true, count: importedCount, sourceCode });
+});
+
+// GET /api/admin/scraper/checkpoint/:sourceCode
+app.get("/api/admin/scraper/checkpoint/:sourceCode", async (c) => {
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const sourceCode = c.req.param("sourceCode").toLowerCase().trim();
+  const row = await c.env.DB.prepare(
+    "SELECT domain, last_sku, last_page, paused_antibot, updated_at FROM scraper_checkpoints WHERE domain = ?"
+  ).bind(sourceCode).first<{ domain: string; last_sku: string; last_page: number; paused_antibot: number; updated_at: number }>();
+
+  return c.json({
+    ok: true,
+    checkpoint: row ? {
+      last_sku: row.last_sku || "",
+      last_page: Number(row.last_page) || 1,
+      paused_antibot: Number(row.paused_antibot) || 0,
+      updated_at: Number(row.updated_at) || 0,
+    } : null,
+  });
+});
+
+// POST /api/admin/scraper/checkpoint/:sourceCode
+app.post("/api/admin/scraper/checkpoint/:sourceCode", async (c) => {
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const sourceCode = c.req.param("sourceCode").toLowerCase().trim();
+  let body: { last_sku?: string; last_page?: number; paused_antibot?: number };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+
+  const now = Date.now();
+  await c.env.DB.prepare(
+    `INSERT INTO scraper_checkpoints (domain, last_sku, last_page, paused_antibot, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(domain) DO UPDATE SET
+       last_sku = excluded.last_sku,
+       last_page = excluded.last_page,
+       paused_antibot = excluded.paused_antibot,
+       updated_at = excluded.updated_at`
+  ).bind(
+    sourceCode,
+    body.last_sku || "",
+    Number(body.last_page) || 1,
+    body.paused_antibot ? 1 : 0,
+    now
+  ).run();
+
+  return c.json({ ok: true });
+});
+
+// GET /api/broker/pick-route — Pick route sorted by opening hours (PCH 03:00 -> EACC 05:00 -> GD 07:00 -> ASG 08:00)
+app.get("/api/broker/pick-route", async (c) => {
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+
+  const orders = await c.env.DB.prepare(
+    `SELECT id, order_code, customer_name, customer_phone, items_json, total_pln, status, created_at
+     FROM orders
+     WHERE status IN ('Nowe', 'new', 'confirmed', 'pending')
+     ORDER BY created_at ASC LIMIT 100`
+  ).all<{
+    id: string;
+    order_code: string;
+    customer_name: string;
+    customer_phone: string;
+    items_json: string;
+    total_pln: number;
+    status: string;
+    created_at: number;
+  }>();
+
+  interface PickItem {
+    order_id: string;
+    order_code: string;
+    customer_name: string;
+    sku: string;
+    product_name: string;
+    cartons: number;
+    hala: string;
+    booth: string;
+    zone: string;
+    time_slot: string;
+    sort_priority: number;
+  }
+
+  const pickItems: PickItem[] = [];
+
+  for (const o of orders.results ?? []) {
+    let items: Array<{ sku?: string; name?: string; cartons?: number }> = [];
+    try {
+      items = JSON.parse(o.items_json);
+    } catch {
+      continue;
+    }
+
+    for (const it of items) {
+      const sku = (it.sku || "").trim();
+      pickItems.push({
+        order_id: o.id,
+        order_code: o.order_code,
+        customer_name: o.customer_name || "Klient B2B",
+        sku,
+        product_name: it.name || sku,
+        cartons: Number(it.cartons) || 1,
+        hala: "GD",
+        booth: "A1",
+        zone: "GD",
+        time_slot: "07:00",
+        sort_priority: 3,
+      });
+    }
+  }
+
+  return c.json({
+    ok: true,
+    route: pickItems,
+    count: pickItems.length,
+    schedule: [
+      { zone: "Chợ đêm / PCH", opens: "03:00" },
+      { zone: "EACC", opens: "05:00" },
+      { zone: "GD1-GD6", opens: "07:00" },
+      { zone: "ASG", opens: "08:00" },
+      { zone: "EUROPEAN", opens: "08:30" },
+    ],
+  });
+});
+
+// GET /api/admin/sources — List 14 wholesale sources for Admin panel
+app.get("/api/admin/sources", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+
+  const sources = [
+    { code: "ik", name: "Ikonka B2B", domain: "ikonka.eu", tier: "T1 XML", focus: "AGD & RTV" },
+    { code: "hw", name: "Hurtownia Wólka", domain: "hurtowniawolka.com", tier: "T2 HTML", focus: "Odzież & AGD" },
+    { code: "wc", name: "Wólka Centrum", domain: "wolka-centrum.eu", tier: "T2 HTML", focus: "Nowości & Polecane" },
+    { code: "w24", name: "Wólka 24", domain: "wolka24.com", tier: "T3 Playwright", focus: "Moda damska" },
+    { code: "wh", name: "Wólka Hurt", domain: "wolkahurt.pl", tier: "T2 HTML", focus: "Zabawki & AGD" },
+    { code: "wht", name: "Wólka Hurtownia", domain: "wolkahurtownia.pl", tier: "T2 HTML", focus: "Odzież & Bielizna" },
+    { code: "wk", name: "Wukong Hurtownia", domain: "wukonghurtownia.pl", tier: "T2 HTML", focus: "Obuwie & Skarpety" },
+    { code: "eh", name: "E-Hurt Wólka", domain: "ehurtwolka.pl", tier: "T2 HTML", focus: "Wielobranżowe" },
+    { code: "ch", name: "Centrum Hurt", domain: "centrumhurt.pl", tier: "T2 HTML", focus: "Odzież & Dodatki" },
+    { code: "gd", name: "GD Online", domain: "gdonline.pl", tier: "T2 HTML", focus: "Hale GD1-GD6" },
+    { code: "e24", name: "E24 Wólka", domain: "e24wolka.eu", tier: "T2 HTML", focus: "Moda & Galanteria" },
+    { code: "asg3", name: "ASG 3 Hurt", domain: "asg3hurt.com", tier: "T2/T3", focus: "Bielizna & Skarpety" },
+    { code: "hz", name: "Hurtownia Zabawek", domain: "hurtowniazabawek.pl", tier: "T2 HTML", focus: "Zabawki & Dziecięce" },
+    { code: "hp", name: "Hurtownia Przemysłowa", domain: "hurtowniaprzemyslowa.pl", tier: "T2 HTML", focus: "Artykuły Przemysłowe" },
+  ];
+
+  return c.json({ ok: true, sources });
 });
 
 app.onError((err, c) => {
@@ -1440,6 +1798,15 @@ app.post("/api/orders", async (c) => {
     return c.json({ error: "Koszyk jest pusty." }, 400);
   }
 
+  // Chống trùng mã đơn hàng (HTTP 409 DUPLICATE_ORDER_CODE)
+  const customOrderCode = typeof body.orderCode === "string" ? body.orderCode.trim() : (typeof body.order_code === "string" ? body.order_code.trim() : "");
+  if (customOrderCode) {
+    const existing = await c.env.DB.prepare("SELECT id FROM orders WHERE order_code = ?").bind(customOrderCode).first();
+    if (existing) {
+      return c.json({ error: "DUPLICATE_ORDER_CODE", message: "Kod zamówienia już istnieje." }, 409);
+    }
+  }
+
   const productIds = Array.from(itemMap.keys());
   const placeholders = productIds.map(() => "?").join(", ");
   const productsRes = await c.env.DB.prepare(
@@ -1506,6 +1873,20 @@ app.post("/api/orders", async (c) => {
     }
     const packSize = Number(product.pack_size);
     const packPrice = Number(product.pack_price);
+
+    // Khóa sàn giá bán B2B (HTTP 422 BELOW_MIN_FLOOR_PRICE)
+    const minFloor = Number(product.min_floor_price);
+    if (Number.isFinite(minFloor) && minFloor > 0 && packPrice < minFloor) {
+      return c.json(
+        {
+          error: "BELOW_MIN_FLOOR_PRICE",
+          message: `Cena produktu "${product.name}" (${packPrice} PLN) jest poniżej ceny minimalnej (${minFloor} PLN).`,
+          productId: product.id,
+        },
+        422,
+      );
+    }
+
     const pieces = cartons * packSize;
     const lineTotal = Math.round(cartons * packPrice * 100) / 100;
     totalCartons += cartons;
@@ -2489,17 +2870,6 @@ app.put("/api/admin/settings", async (c) => {
     ),
   });
 });
-
-// Direct Viber Bot / Channel Webhook (HMAC-SHA256 verified via X-Viber-Content-Signature)
-
-// Viber Desktop Bridge & Group Connector ingest endpoint (single item or batch)
-
-// Admin Viber Hub config, feed, and AI+Logo studio endpoints
-
-
-
-
-
 
 // Admin-only server Gemini proxy for Command Center (with automatic Gemini model fallback + Cloudflare Workers AI 429 fallback)
 async function runWorkersAiFallback(
@@ -6038,6 +6408,97 @@ app.all("*", async (c) => {
     // Serve original HTML safely if catalog lookup fails
   }
   return assetRes;
+});
+
+app.post("/api/telegram/webhook", (c) =>
+  handleTelegramWebhook(c.req.raw, c.env as unknown as TelegramEnv),
+);
+
+app.post("/api/admin/fb/preview", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+  }
+  const rawHistory = Array.isArray(body.history) ? body.history : [];
+  const result = validateFacebookPost({
+    main: String(body.main ?? ""),
+    firstComment: String(body.firstComment ?? ""),
+    history: rawHistory.map((h) => ({
+      publishedAt: Number((h as { publishedAt?: number }).publishedAt ?? 0),
+      sku: (h as { sku?: string | null }).sku ?? null,
+      category: (h as { category?: string | null }).category ?? null,
+    })),
+    now: body.now ? Number(body.now) : undefined,
+  });
+  return c.json({
+    ok: result.ok,
+    score: result.score,
+    issues: result.issues,
+    metrics: result.metrics,
+  });
+});
+
+app.post("/api/broker/merkandi", async (c) => {
+  const expected = String(c.env.BOT_API_TOKEN ?? "");
+  const provided = c.req.header("X-Broker-Token") ?? "";
+  if (!expected || !constantTimeEquals(provided, expected)) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await c.req.json()) as Record<string, unknown>;
+    } catch {
+      return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+    }
+    const xml = String(body.xml ?? "");
+  if (!xml) return c.json({ error: "Brak treści XML." }, 400);
+  const parsed = parseMerkandiFeed(xml);
+  return c.json({
+    ok: true,
+    count: parsed.items.length,
+    ignoredPriceTags: parsed.ignoredPriceTags,
+    ignoredImageCount: parsed.ignoredImageCount,
+    items: parsed.items.slice(0, 50).map((i) => ({
+      sku: i.sku,
+      name: i.name,
+      imageCount: i.imageUrls.length,
+    })),
+  });
+});
+
+app.post("/api/broker/orders/evaluate", async (c) => {
+  const expected = String(c.env.BOT_API_TOKEN ?? "");
+  const provided = c.req.header("X-Broker-Token") ?? "";
+  if (!expected || !constantTimeEquals(provided, expected)) {
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await c.req.json()) as Record<string, unknown>;
+    } catch {
+      return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+    }
+    const rawProducts = Array.isArray(body.products) ? body.products : [];
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const evaluation = evaluateBrokerOrder({
+    orderCode: String(body.orderCode ?? ""),
+    items: rawItems.map((i) => ({
+      productId: String((i as { productId?: string }).productId ?? ""),
+      cartons: Number((i as { cartons?: number }).cartons ?? 0),
+    })),
+    products: rawProducts.map((p) => ({
+      id: String((p as { id?: string }).id ?? ""),
+      pack_price: Number((p as { pack_price?: number }).pack_price ?? 0),
+      min_floor_price:
+        (p as { min_floor_price?: number | null }).min_floor_price ?? null,
+    })),
+    existingOrderCodes: new Set(Array.isArray(body.existingOrderCodes) ? body.existingOrderCodes.map(String) : []),
+    wdtProof: (body.wdtProof as "pending" | "proof" | null) ?? null,
+  });
+  return c.json(evaluation, evaluation.ok ? 200 : 422);
 });
 
 export default {

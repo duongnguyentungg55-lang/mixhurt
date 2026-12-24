@@ -1,0 +1,118 @@
+// WHY: Website keeps wholesale Netto/Brutto visible, while Facebook MUST stay 0-price
+// with 0 links in MAIN_POST to reduce reach throttling and prevent supplier leaks.
+
+export interface FbAlbumDraft {
+  mainPost: string;
+  photoCaptions: Array<{ sku: string; caption: string }>;
+  firstComment: string;
+  // Pass the repo's single-source-of-truth blacklist (e.g. 16 domains) instead of duplicating lists.
+  blockedDomains: readonly string[];
+  internalTokens?: readonly string[];
+}
+
+export interface FbValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+const PRICE_PATTERNS: RegExp[] = [
+  /\b(pln|eur|usd|vnd|vnđ|vat|netto|brutto)\b/i,
+  /\bzł\b|złot(?:y|ych|e)/i,
+  /\d+[.,]\d{1,2}\s*(zł|pln|eur|€|\$)/i,
+  /\b\d+\s*(zł|pln|eur|€|\$|vnđ)\b/i,
+  /\b(cena|koszt)\s*[:=-]?\s*\d/i,
+];
+
+const LINK_RE = /(https?:\/\/|www\.|m\.me\/|wa\.me\/|bit\.ly\/)/i;
+
+const BAIT_PATTERNS: RegExp[] = [
+  /skomentuj/i,
+  /zostaw\s+kropk[ęe]/i,
+  /napisz\s+tak/i,
+  /udost[ęe]pnij\s+je[śs]li/i,
+  /taguj\s+znajom/i,
+  /najtaniej/i,
+  /okazja\s+[żz]ycia/i,
+];
+
+const HASHTAG_RE = /#[A-Za-zÀ-ž0-9_]+/gu;
+const EMOJI_RE = /\p{Extended_Pictographic}/gu;
+
+function findPriceViolation(text: string): string | null {
+  for (const re of PRICE_PATTERNS) {
+    const match = text.match(re);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+function findLeak(text: string, blockedDomains: readonly string[], internalTokens: readonly string[]): string | null {
+  const lower = text.toLowerCase();
+  for (const domain of blockedDomains) {
+    if (domain && lower.includes(domain.toLowerCase())) return domain;
+  }
+  for (const token of internalTokens) {
+    if (token && lower.includes(token.toLowerCase())) return token;
+  }
+  return null;
+}
+
+function hasAllCapsLine(text: string): boolean {
+  return text.split(/\r?\n/).some((line) => {
+    const letters = line.replace(/[^A-Za-zÀ-žĄąĆćĘęŁłŃńÓóŚśŹźŻż]/g, '');
+    return letters.length >= 18 && letters === letters.toUpperCase();
+  });
+}
+
+export function validateFbAlbumDraft(draft: FbAlbumDraft): FbValidationResult {
+  const errors: string[] = [];
+  const internalTokens = draft.internalTokens ?? ['hala', 'boks', 'stoisko', 'supplier_unit_netto'];
+  const main = draft.mainPost.trim();
+
+  const mainPrice = findPriceViolation(main);
+  if (mainPrice) errors.push(`MAIN_POST_PRICE_FORBIDDEN: "${mainPrice}"`);
+  if (LINK_RE.test(main)) errors.push('MAIN_POST_LINK_FORBIDDEN');
+  if (hasAllCapsLine(main)) errors.push('MAIN_POST_ALL_CAPS_BLOCK');
+
+  const words = main.split(/\s+/).filter(Boolean).length;
+  if (words < 70 || words > 130) errors.push(`MAIN_POST_WORD_COUNT: ${words} (expected 70-130)`);
+
+  const hashtags = main.match(HASHTAG_RE) ?? [];
+  if (hashtags.length < 4 || hashtags.length > 5) {
+    errors.push(`MAIN_POST_HASHTAGS: ${hashtags.length} (expected 4-5)`);
+  }
+
+  const emojis = main.match(EMOJI_RE) ?? [];
+  if (emojis.length < 3 || emojis.length > 5) {
+    errors.push(`MAIN_POST_EMOJIS: ${emojis.length} (expected 3-5)`);
+  }
+
+  for (const re of BAIT_PATTERNS) {
+    if (re.test(main)) errors.push(`MAIN_POST_BAIT_FORBIDDEN: ${re.source}`);
+  }
+
+  const mainLeak = findLeak(main, draft.blockedDomains, internalTokens);
+  if (mainLeak) errors.push(`MAIN_POST_LEAK: "${mainLeak}"`);
+
+  if (draft.photoCaptions.length === 0 || draft.photoCaptions.length > 20) {
+    errors.push(`PHOTO_COUNT_INVALID: ${draft.photoCaptions.length} (expected 1-20)`);
+  }
+
+  for (const [i, item] of draft.photoCaptions.entries()) {
+    const pPrice = findPriceViolation(item.caption);
+    if (pPrice) errors.push(`PHOTO_${i + 1}_PRICE_FORBIDDEN: "${pPrice}"`);
+    const pLeak = findLeak(item.caption, draft.blockedDomains, internalTokens);
+    if (pLeak) errors.push(`PHOTO_${i + 1}_LEAK: "${pLeak}"`);
+    const expectedDeepLink = `https://mixhurtwolka.shop/?produkt=${item.sku}`;
+    if (!item.caption.includes(expectedDeepLink)) {
+      errors.push(`PHOTO_${i + 1}_MISSING_DEEP_LINK: ${expectedDeepLink}`);
+    }
+  }
+
+  const commentPrice = findPriceViolation(draft.firstComment);
+  if (commentPrice) errors.push(`FIRST_COMMENT_PRICE_FORBIDDEN: "${commentPrice}"`);
+  const commentLeak = findLeak(draft.firstComment, draft.blockedDomains, internalTokens);
+  if (commentLeak) errors.push(`FIRST_COMMENT_LEAK: "${commentLeak}"`);
+
+  return { ok: errors.length === 0, errors };
+}

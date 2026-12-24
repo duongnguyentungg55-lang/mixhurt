@@ -1,0 +1,44 @@
+name: Mix Hurt D1 Backup to R2 (Zero-VPS)
+
+on:
+  schedule:
+    # 02:00 UTC = 03:00 CET (winter) / 04:00 CEST (summer)
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  d1-backup-r2:
+    runs-on: ubuntu-slim # ~$0.002/min vs $0.006/min on ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Export D1 & compress
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          npx --yes wrangler@4.171.1 d1 export mixhurtwolka-db --remote -y --output="/tmp/mhw-${STAMP}.sql"
+          gzip -6 "/tmp/mhw-${STAMP}.sql"
+          echo "BACKUP_FILE=/tmp/mhw-${STAMP}.sql.gz" >> "$GITHUB_ENV"
+          echo "BACKUP_KEY=d1/mhw-${STAMP}.sql.gz" >> "$GITHUB_ENV"
+          ls -lh "/tmp/mhw-${STAMP}.sql.gz"
+
+      - name: Upload directly to private R2 bucket (avoids 500 MB GH Artifacts cap)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+        run: |
+          set -euo pipefail
+          aws s3 cp "$BACKUP_FILE" "s3://mixhurt-backups/${BACKUP_KEY}" \
+            --endpoint-url "$R2_ENDPOINT_URL" \
+            --region auto \
+            --no-progress
+          rm -f "$BACKUP_FILE"

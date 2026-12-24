@@ -896,10 +896,11 @@
                 <button type="button" id="tabBtnSettings" data-admin-tab="settings" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
                     Ustawienia sklepu &amp; Logo
                 </button>
-                    📱 Viber AI &amp; Logo
-                </button>
-                <button type="button" id="tabBtnFbpost" data-admin-tab="fbpost" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
+                    <button type="button" id="tabBtnFbpost" data-admin-tab="fbpost" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
                     📢 Bestseller & FB Post
+                </button>
+                <button type="button" id="tabBtnPickRoute" data-admin-tab="pickroute" class="py-3.5 px-4 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">
+                    🚚 Tuyến Wólka (03:00–08:00)
                 </button>
             </div>
 
@@ -1116,14 +1117,13 @@
                                 </div>
                                 <div>
                                     <label for="fbPageToken" class="block text-xs font-semibold text-slate-600 mb-1">Page Access Token (bắt đầu bằng EAA...)</label>
-                                    <input type="text" id="fbPageToken" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="EAA...">
+                                    <input type="password" id="fbPageToken" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="EAA...">
                                 </div>
                             </div>
                             <div id="fbConfigStatus" class="p-3 rounded-xl bg-surface border border-line text-xs"></div>
                             <button type="button" data-action="save-fb-config" class="px-6 py-3 bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm rounded-2xl shadow-sm transition cursor-pointer">
                                 Lưu cấu hình Facebook
                             </button>
-                            <p class="text-[10px] text-slate-400 italic">Webhook Messenger: https://mixhurtwolka.shop/api/messenger/webhook</p>
                         </div>
                     </div>
 
@@ -1135,7 +1135,7 @@
                             <div class="space-y-3">
                                 <div>
                                     <label for="telegramBotToken" class="block text-xs font-semibold text-slate-600 mb-1" translate="no">Telegram Bot Token (từ @BotFather)</label>
-                                    <input type="text" id="telegramBotToken" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11">
+                                    <input type="password" id="telegramBotToken" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11">
                                 </div>
                                 <div>
                                     <label for="telegramChatId" class="block text-xs font-semibold text-slate-600 mb-1" translate="no">Telegram Chat ID</label>
@@ -1154,73 +1154,56 @@
                             <h4 class="font-display font-bold text-base text-navy-900">Nguồn săn hàng hot</h4>
                             <p class="text-xs text-slate-500">Các nguồn sỉ & xu hướng tại Ba Poland được quét để cập nhật sản phẩm Hot Hit hàng ngày.</p>
                             <div id="skillHealthStatus" class="p-3 rounded-xl bg-surface border border-line text-xs"></div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
-                                <div class="p-3 rounded-xl bg-white border border-line">
-                                    <div class="text-[10px] text-slate-500 uppercase tracking-wider font-bold">wolka-centrum.eu</div>
-                                    <div class="font-bold text-navy-900">Nowości + Polecane</div>
-                                </div>
-                                <div class="p-3 rounded-xl bg-white border border-line">
-                                    <div class="text-[10px] text-slate-500 uppercase tracking-wider font-bold">wolkahurt.pl</div>
-                                    <div class="font-bold text-navy-900">Zabawki & AGD</div>
-                                </div>
-                                <div class="p-3 rounded-xl bg-white border border-line">
-                                    <div class="text-[10px] text-slate-500 uppercase tracking-wider font-bold">ikonka.eu</div>
-                                    <div class="font-bold text-navy-900">AGD & RTV</div>
-                                </div>
-                                <div class="p-3 rounded-xl bg-white border border-line">
-                                    <div class="text-[10px] text-slate-500 uppercase tracking-wider font-bold">wolka24.com</div>
-                                    <div class="font-bold text-navy-900">Hurtownia Wólka</div>
-                                </div>
-                                <div class="p-3 rounded-xl bg-white border border-line">
-                                    <div class="text-[10px] text-slate-500 uppercase tracking-wider font-bold">hurtowniazabawek.pl</div>
-                                    <div class="font-bold text-navy-900">Hurtownia zabawek</div>
-                                </div>
-                                <div class="p-3 rounded-xl bg-white border border-line">
-                                    <div class="text-[10px] text-slate-500 uppercase tracking-wider font-bold">hurtowniaprzemyslowa.pl</div>
-                                    <div class="font-bold text-navy-900">Hurtownia przemysłowa</div>
-                                </div>
-                            </div>
+                            <div id="adminSourcesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3"></div>
                             <button type="button" data-action="refresh-skill-health" class="px-4 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
                                 ↻ Kiểm tra trạng thái Skill
                             </button>
                         </div>
                     </div>
 
-                    <!-- Sub-page 5: Cron & Lịch đăng -->
+                    <!-- Sub-page 5: Cron & Lịch đăng (Chuẩn v6.0) -->
                     <div id="settings-sub-cron" class="settings-sub-page hidden">
                         <div class="p-5 rounded-2xl bg-surface border border-line space-y-4">
-                            <h4 class="font-display font-bold text-base text-navy-900">Lịch đăng tự động (Cloudflare Cron)</h4>
-                            <p class="text-xs text-slate-500">Worker chạy tự động 24/7 theo các khung giờ dưới đây (múi giờ CET/Warsaw).</p>
+                            <h4 class="font-display font-bold text-base text-navy-900">Lịch đăng tự động Facebook &amp; Ops (v6.0)</h4>
+                            <p class="text-xs text-slate-500">Quy trình tự động theo múi giờ Europe/Warsaw (CET/CEST).</p>
                             <div class="space-y-3">
                                 <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
+                                    <span class="text-xs font-semibold text-navy-900">03:00 CET</span>
+                                    <span class="text-xs text-slate-500">Backup D1 .sql.gz lên R2 (lưu 30 ngày)</span>
+                                </div>
+                                <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
                                     <span class="text-xs font-semibold text-navy-900">06:00 CET</span>
-                                    <span class="text-xs text-slate-500">Quét trend & tạo proposta sản phẩm hot</span>
+                                    <span class="text-xs text-slate-500">Cào ca sáng (~50 SP mới, ưu tiên Hot Hit)</span>
                                 </div>
                                 <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
-                                    <span class="text-xs font-semibold text-navy-900">07:30 CET</span>
-                                    <span class="text-xs text-slate-500">Khung vàng 1 — đăng bài từ hàng chờ</span>
+                                    <span class="text-xs font-semibold text-navy-900">07:00 CET</span>
+                                    <span class="text-xs text-slate-500">Bắn tuyến nhặt Wólka (03:00–08:00) về Telegram</span>
                                 </div>
                                 <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
-                                    <span class="text-xs font-semibold text-navy-900">12:00 CET</span>
-                                    <span class="text-xs text-slate-500">Khung vàng 2 — đăng bài từ hàng chờ</span>
+                                    <span class="text-xs font-semibold text-navy-900">07:30 – 08:30 CET</span>
+                                    <span class="text-xs text-slate-500">Khung vàng Ca Sáng — Đăng Album 20 ảnh (0 giá, First Comment +45s)</span>
                                 </div>
                                 <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
-                                    <span class="text-xs font-semibold text-navy-900">19:30 CET</span>
-                                    <span class="text-xs text-slate-500">Khung vàng 3 — đăng bài từ hàng chờ</span>
+                                    <span class="text-xs font-semibold text-navy-900">12:00 – 13:00 CET</span>
+                                    <span class="text-xs text-slate-500">Khung trưa dự phòng (nếu lỡ ca sáng)</span>
                                 </div>
                                 <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
-                                    <span class="text-xs font-semibold text-navy-900">20:30 CET</span>
-                                    <span class="text-xs text-slate-500">Khung vàng 4 — đăng bài từ hàng chờ</span>
+                                    <span class="text-xs font-semibold text-navy-900">13:00 CET</span>
+                                    <span class="text-xs text-slate-500">Cào ca chiều (~50 SP mới, ưu tiên Hot Hit)</span>
+                                </div>
+                                <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
+                                    <span class="text-xs font-semibold text-navy-900">19:30 – 20:30 CET</span>
+                                    <span class="text-xs text-slate-500">Khung vàng Ca Tối — Đăng Album 20 ảnh (0 giá, First Comment +45s)</span>
                                 </div>
                             </div>
                             <div class="p-3 rounded-xl bg-amberbrand-50 border border-amberbrand-100">
-                                <p class="text-[10px] text-amberbrand-700 font-bold mb-1">Quy tắc chống spam:</p>
+                                <p class="text-[10px] text-amberbrand-700 font-bold mb-1">Quy tắc chống spam v6.0:</p>
                                 <ul class="text-xs text-amberbrand-600 space-y-1 list-disc pl-4">
-                                    <li>Tối đa 3 bài/ngày</li>
-                                    <li>Khoảng cách ≥ 3.5 giờ giữa 2 bài</li>
-                                    <li>Không đăng lặp SKU trong 5 ngày</li>
-                                    <li>Link chỉ ở bình luận đầu tiên (sau 30-60 giây)</li>
-                                    <li>Không hiển thị giá/VAT công khai</li>
+                                    <li>Tối đa 2 bài Album 20 ảnh/ngày</li>
+                                    <li>Khoảng cách ≥ 6 giờ giữa 2 bài</li>
+                                    <li>Không đăng lặp SKU trong 14 ngày</li>
+                                    <li>ẨN GIÁ TUYỆT ĐỐI trên Facebook (0 giá/zł/PLN/VAT/netto/brutto)</li>
+                                    <li>Link sản phẩm ở dòng cuối mô tả từng ảnh + First Comment (+45s)</li>
                                 </ul>
                             </div>
                         </div>
@@ -1263,9 +1246,9 @@
                         <button type="button" data-filter="status:Chưa đăng FB" class="filter-chip px-3 py-1.5 rounded-xl bg-white text-slate-600 border border-line text-xs font-bold transition cursor-pointer">Chưa đăng FB</button>
                     </div>
 
-                    <div class="flex items-center justify-between gap-3 mb-2">
+                    <div class="flex items-center justify-between gap-3 mb-2 flex-wrap">
                         <h4 class="font-display font-bold text-base text-navy-900">Danh sách sản phẩm Hot Hit</h4>
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-2 flex-wrap">
                             <button type="button" data-action="refresh-fbpost" class="px-3 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">
                                 ↻ Tải lại
                             </button>
@@ -1274,6 +1257,9 @@
                             </button>
                             <button type="button" data-action="scan-multi-source" class="px-3 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer">
                                 🔍 Quét đa nguồn
+                            </button>
+                            <button type="button" data-action="post-fb-album-20" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1 shadow-sm">
+                                📸 Đăng Album 20 ảnh FB
                             </button>
                         </div>
                     </div>
@@ -1287,6 +1273,37 @@
                             📥 Nạp FB Sản Phẩm Hot (hàng chờ)
                         </button>
                         <span id="queueSelectedCount" class="text-xs text-slate-500"></span>
+                    </div>
+                </div>
+
+                <!-- TAB 6: TUYẾN WÓLKA (03:00–08:00) -->
+                <div id="adminTabPickRoute" class="hidden space-y-4">
+                    <div class="p-5 rounded-2xl bg-surface border border-line space-y-4">
+                        <div class="flex items-center justify-between gap-3 flex-wrap">
+                            <div>
+                                <h4 class="font-display font-bold text-base text-navy-900">🚚 Tuyến Nhặt Hàng Thực Địa Wólka Kosowska (03:00 – 08:00 CET)</h4>
+                                <p class="text-xs text-slate-500 mt-1">Lộ trình ưu tiên mở cửa: Chợ đêm / PCH (03:00) ➔ EACC (05:00) ➔ GD1–GD6 (07:00) ➔ ASG (08:00) ➔ EUROPEAN (08:30+)</p>
+                            </div>
+                            <button type="button" data-action="refresh-pick-route" class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-xs font-bold text-navy-900 border border-line shadow-sm transition cursor-pointer">
+                                ↻ Đồng bộ tuyến nhặt hàng
+                            </button>
+                        </div>
+
+                        <!-- Nhập nhanh 1 dòng: [Số quầy/bok] [Khu vực] [Tên khách cuối dòng] -->
+                        <div class="p-4 rounded-xl bg-white border border-line space-y-2">
+                            <label class="block text-xs font-bold text-navy-900">Nhập nhanh điểm nhặt 1 dòng: <code class="text-amberbrand-600 font-mono">[Số quầy/bok] [Khu vực] [Tên khách cuối dòng]</code></label>
+                            <div class="flex gap-2">
+                                <input type="text" id="quickPickInput" class="flex-1 px-3.5 py-2.5 rounded-xl border border-line bg-surface text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="VD: E6 Chợ đêm Anna Live hoặc B18 GD4 Marek">
+                                <button type="button" data-action="add-quick-pick" class="px-5 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-xs transition cursor-pointer">Thêm vào tuyến</button>
+                            </div>
+                            <p class="text-[11px] text-slate-400 italic">Hỗ trợ 10 khu vực: Chợ đêm, ASG, GD1..GD6, EACC, EUROPEAN &amp; số quầy A1..Z99.</p>
+                        </div>
+
+                        <div id="pickRouteContainer" class="space-y-3">
+                            <div class="p-4 rounded-xl bg-white border border-line text-xs text-slate-500 text-center">
+                                Bấm "↻ Đồng bộ tuyến nhặt hàng" hoặc nhập điểm nhặt nhanh ở trên.
+                            </div>
+                        </div>
                     </div>
                 </div>
 

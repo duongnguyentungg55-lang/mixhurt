@@ -8,7 +8,8 @@
     "build": "node scripts/check-inline-js.mjs && vite build",
     "typegen": "wrangler types",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.client.json --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --config vitest.node.config.ts",
+    "test:node": "vitest run --config vitest.node.config.ts",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "deploy": "npm run build && wrangler deploy",
     "update:hothit": "echo Chuyen den Admin Panel: Bestseller & FB Post -> nut Cap nhat Hot Hit hom nay"

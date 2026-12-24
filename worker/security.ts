@@ -196,3 +196,30 @@ export function isAllowedAdminOrigin(request: Request): boolean {
 
   return false;
 }
+
+export const VALID_CATEGORIES = [
+  "Odzież",
+  "Piżamy i Bielizna",
+  "Obuwie",
+  "Torebki i Plecaki",
+  "Biżuteria",
+  "Rękawiczki",
+  "Skarpety",
+  "Akcesoria",
+  "Perfumy, Kosmetyki i Zapachy",
+  "AGD",
+  "Zabawki",
+  "Prezenty",
+  "Kolekcja Świąteczna",
+  "Palety i Kartony",
+] as const;
+
+export type StoreCategory = (typeof VALID_CATEGORIES)[number];
+
+export function normalizeCategory(raw: string | undefined, fallback: StoreCategory): StoreCategory {
+  const clean = (raw || "").trim();
+  for (const cat of VALID_CATEGORIES) {
+    if (cat.toLowerCase() === clean.toLowerCase()) return cat;
+  }
+  return fallback;
+}
