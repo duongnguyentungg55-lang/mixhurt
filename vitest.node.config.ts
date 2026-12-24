@@ -7,8 +7,7 @@ export default defineConfig({
     environment: "node",
     include: [
       "test/fb-validator.test.ts",
-      "test/broker-v2.test.ts",
-      "test/telegram-admin.test.ts",
+            "test/broker-v2.test.ts",
     ],
   },
 });

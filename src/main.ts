@@ -3052,7 +3052,7 @@ let settingsSub = "general";
 
 function switchSettingsSub(sub: string) {
   settingsSub = sub;
-  const subs = ["general", "facebook", "telegram", "sources", "cron"];
+  const subs = ["general", "facebook", "sources", "cron"];
   for (const s of subs) {
     const el = document.getElementById(`settings-sub-${s}`);
     const btn = document.querySelector<HTMLElement>(`[data-settings-sub="${s}"]`);
@@ -4824,16 +4824,6 @@ function bindEvents() {
             showToast("Lỗi kết nối khi lưu Facebook", "error");
           }
         })();
-        break;
-      }
-      case "save-telegram-config": {
-        const botToken = (document.getElementById("telegramBotToken") as HTMLInputElement).value.trim();
-        const chatId = (document.getElementById("telegramChatId") as HTMLInputElement).value.trim();
-        // Lưu vào D1 qua worker endpoint (nếu có) hoặc chỉ lưu local
-        // Hiện tại chỉ lưu vào localStorage làm tạm, worker sẽ đọc từ env secrets
-        localStorage.setItem("tg_bot_token", botToken);
-        localStorage.setItem("tg_chat_id", chatId);
-        showToast("Đã lưu cấu hình Telegram (token sẽ được nạp vào Cloudflare Secrets)");
         break;
       }
       case "refresh-skill-health":

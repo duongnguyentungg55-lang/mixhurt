@@ -12,6 +12,7 @@ migrate-media-to-r2-updates.sql
 # Backups and database dumps (prevent repo bloat)
 backups/
 *.sql
+!migrations/*.sql
 
 # Local reports & temp data
 reports/

@@ -1,0 +1,60 @@
+name: FB Album Poster (Zero-VPS)
+
+on:
+  schedule:
+    # 06:30 and 18:30 UTC — within the 07:30-08:30 / 19:30-20:30 CET gold windows
+    # in winter (CET = UTC+1); adjust to 05:30/17:30 in CEST if needed.
+    - cron: "30 6 * * *"
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate only (no Graph API calls)
+        type: boolean
+        default: true
+
+concurrency:
+  group: fb-album-poster
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  poster:
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install requests
+
+      - name: Validate album (dry-run, always)
+        run: |
+          python fb-album-poster/poster.py \
+            --manifest fb-album-poster/manifest.json \
+            --out fb-album-poster/out/plan.json
+
+      - name: Upload plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fb-album-plan
+          path: fb-album-poster/out/plan.json
+          if-no-files-found: warn
+
+      - name: Live publish (opt-in)
+        if: ${{ vars.FB_LIVE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
+        env:
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_OUTBOX: fb-album-poster/out/first_comments.jsonl
+        run: |
+          python fb-album-poster/poster.py \
+            --manifest fb-album-poster/manifest.json \
+            --live \
+            --sleep-45

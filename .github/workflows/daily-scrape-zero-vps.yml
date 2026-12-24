@@ -32,6 +32,10 @@ jobs:
         working-directory: scraper-engine
         run: python -m scraper_engine.cli --mode check
 
+      - name: Test scraper modules (Slow Mode, locations, cipher, images)
+        working-directory: scraper-engine
+        run: python -m pytest -q tests
+
       - name: Probe 14 sources (+ alias)
         working-directory: scraper-engine
         run: python -m scraper_engine.cli --mode probe

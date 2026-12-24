@@ -68,8 +68,9 @@
   "triggers": {
     "crons": [
       "0 4,5 * * *",
-      "30 5,6 * * *",
-      "30 17,18 * * *"
+            "30 5,6 * * *",
+            "30 17,18 * * *",
+            "0 * * * *"
     ]
   },
   "vars": {
@@ -77,6 +78,6 @@
     "ENVIRONMENT": "production"
   },
   "secrets": {
-    "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY", "BRIDGE_TOKEN"]
-  }
+      "required": ["ADMIN_PASSWORD", "BOT_API_TOKEN", "GEMINI_API_KEY"]
+    }
 }

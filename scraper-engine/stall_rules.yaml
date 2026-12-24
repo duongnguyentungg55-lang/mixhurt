@@ -1,0 +1,46 @@
+# v6.1 Zero-VPS stall rules — single source of truth for scraper-engine.
+# Loaded by location_resolver / sku_cipher_decoder / slow_image_reader.
+version: 1
+zones:
+  - "Chợ đêm"
+  - "ASG"
+  - "GD1"
+  - "GD2"
+  - "GD3"
+  - "GD4"
+  - "GD5"
+  - "GD6"
+  - "EACC"
+  - "EUROPEAN"
+route:
+  - { zone: "Chợ đêm/PCH", slot: "03:00" }
+  - { zone: "EACC", slot: "05:00" }
+  - { zone: "GD", slot: "07:00" }
+  - { zone: "ASG", slot: "08:00" }
+  - { zone: "EUROPEAN", slot: "08:30+" }
+stall:
+  pattern: "[A-Z][1-9][0-9]?"
+  min: 1
+  max: 99
+rejects:
+  date_code: '\b(?:0[1-9]|[12][0-9]|3[01])(?:0[1-9]|1[0-2])\d{2}-\d{1,6}\b'
+  short_token_max: 3
+  ambiguous_multiple_stalls: true
+anti_bot:
+  max_concurrency: 1
+  page_delay_s: [5, 12]
+  image_delay_s: [2, 5]
+  pause_every_items: 15
+  pause_seconds_s: [30, 60]
+  max_per_source_run: 30
+  checkpoint_flag: "paused_antibot"
+images:
+  min_bytes: 10240
+  max_jpg_bytes: 3800000
+  allowed_mime: ["image/jpeg", "image/png"]
+  badge_fill: "#181B20"
+  badge_accent: "#9CD400"
+  outputs: ["webp", "jpg"]
+sku_cipher:
+  default_status: "proposed_needs_approval"
+  auto_publish: false

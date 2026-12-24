@@ -116,3 +116,131 @@ export function validateFbAlbumDraft(draft: FbAlbumDraft): FbValidationResult {
 
   return { ok: errors.length === 0, errors };
 }
+
+// ---------------------------------------------------------------------------
+// Backwards-compatible single-post validator (used by /api/admin/hot-hit/preview-fb
+// and test/fb-validator.test.ts). The album validator above stays the source of
+// truth for 20-photo albums; this one validates one MAIN_POST + First Comment.
+// ---------------------------------------------------------------------------
+
+export interface FbPostHistoryItem {
+  publishedAt: number;
+  sku?: string | null;
+  category?: string | null;
+}
+
+export interface FbPostInput {
+  main: string;
+  firstComment?: string;
+  category?: string;
+  now?: number;
+  history?: FbPostHistoryItem[];
+  blockedDomains?: readonly string[];
+}
+
+export interface FbIssue {
+  code: string;
+  message: string;
+}
+
+export interface FbMetrics {
+  emoji: number;
+  hashtags: number;
+  words: number;
+  links: number;
+}
+
+export interface FbValidationResultLegacy {
+  ok: boolean;
+  score: number;
+  metrics: FbMetrics;
+  issues: FbIssue[];
+}
+
+const DAY_MS = 86_400_000;
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
+export function buildFirstComment(sku: string, urls: readonly string[]): string {
+  const normalizedSku = sku.trim().toUpperCase();
+  const lines = [normalizedSku, ...urls.filter((u) => typeof u === 'string' && u.trim())];
+  return lines.join('\n');
+}
+
+export function extractHashtags(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const tag of text.match(HASHTAG_RE) ?? []) {
+    const lower = tag.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      out.push(lower);
+    }
+  }
+  return out;
+}
+
+export function validateFacebookPost(input: FbPostInput): FbValidationResultLegacy {
+  const now = input.now ?? Date.now();
+  const main = input.main ?? '';
+  const issues: FbIssue[] = [];
+
+  const emojis = main.match(EMOJI_RE) ?? [];
+  const hashtags = extractHashtags(main);
+  const links = main.match(LINK_RE) ?? [];
+  const words = main.split(/\s+/).filter(Boolean).length;
+
+  if (links.length > 0) {
+    issues.push({ code: 'LINK_IN_MAIN', message: 'MAIN_POST cannot contain links.' });
+  }
+  if (findPriceViolation(main)) {
+    issues.push({ code: 'PRICE_OR_VAT_IN_MAIN', message: 'MAIN_POST cannot contain prices or VAT.' });
+  }
+  if (emojis.length < 3 || emojis.length > 5) {
+    issues.push({ code: 'EMOJI_OUT_OF_RANGE', message: `Expected 3-5 emojis, found ${emojis.length}.` });
+  }
+  if (hashtags.length < 4 || hashtags.length > 5) {
+    issues.push({ code: 'HASHTAG_OUT_OF_RANGE', message: `Expected 4-5 hashtags, found ${hashtags.length}.` });
+  }
+
+  const firstComment = input.firstComment ?? '';
+  const sku = (firstComment.split('\n')[0] ?? '').trim().toUpperCase();
+  const history = input.history ?? [];
+
+  if (sku) {
+    const usedWithin14d = history.some(
+      (h) =>
+        h.sku &&
+        h.sku.trim().toUpperCase() === sku &&
+        now - h.publishedAt >= 0 &&
+        now - h.publishedAt <= 14 * DAY_MS,
+    );
+    if (usedWithin14d) {
+      issues.push({ code: 'SKU_USED_IN_14_DAYS', message: `SKU ${sku} was published in the last 14 days.` });
+    }
+  }
+
+  const latest = history.reduce<number>(
+    (max, h) => (h.publishedAt > max ? h.publishedAt : max),
+    0,
+  );
+  if (latest > 0 && now - latest < SIX_HOURS_MS) {
+    issues.push({
+      code: 'TOO_CLOSE_TO_PREVIOUS_POST',
+      message: 'Previous post is less than 6 hours away.',
+    });
+  }
+
+  const todayKey = new Date(now).toISOString().slice(0, 10);
+  const todayCount = history.filter((h) => new Date(h.publishedAt).toISOString().slice(0, 10) === todayKey).length;
+  if (todayCount >= 2) {
+    issues.push({ code: 'TOO_MANY_POSTS_PER_DAY', message: 'Maximum 2 posts per day.' });
+  }
+
+  const ok = issues.length === 0;
+  return {
+    ok,
+    score: ok ? 100 : Math.max(0, 100 - issues.length * 20),
+    metrics: { emoji: emojis.length, hashtags: hashtags.length, words, links: links.length },
+    issues,
+  };
+}

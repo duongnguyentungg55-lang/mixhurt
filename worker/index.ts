@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import type { Context } from "hono";
 import {
   checkSlidingWindowRateLimit,
@@ -24,7 +24,13 @@ import {
   rankProductsForVisualQuery,
 } from "./image-search";
 import { validateFacebookPost } from "./fbValidator";
-import { handleTelegramWebhook, type TelegramEnv } from "./telegramAdmin";
+import {
+  createAdminAlertsRouter,
+  cleanupOldAlerts,
+  emitAdminAlert,
+  type AdminAlertInput,
+  type AlertType,
+} from "./adminAlerts";
 import { evaluateBrokerOrder, parseMerkandiFeed } from "./brokerV2";
 import {
   handleSkillRoute,
@@ -43,9 +49,6 @@ type AppEnv = Env & {
   FB_PAGE_ID?: string;
   FB_VERIFY_TOKEN?: string;
   FB_APP_SECRET?: string;
-    TELEGRAM_BOT_TOKEN?: string;
-    TELEGRAM_CHAT_ID?: string | number;
-    TELEGRAM_WEBHOOK_SECRET?: string;
     EUR_PLN_RATE?: string;
   USD_PLN_RATE?: string;
   SHEETS_LOG_WEBHOOK_URL?: string;
@@ -942,6 +945,21 @@ async function loadFullPublicCatalog(c: AppContext): Promise<{
 }
 
 const app = new Hono<{ Bindings: AppEnv }>();
+
+// /api/admin/alerts — admin session hoặc X-API-Key (timing-safe), no-store, LIMIT <= 50.
+const adminAlertGuard: MiddlewareHandler<{ Bindings: AppEnv }> = async (c, next) => {
+  const apiKey = c.req.header("X-API-Key");
+  const expectedKey = c.env.BOT_API_TOKEN;
+  if (apiKey && expectedKey && await constantTimeEquals(apiKey, expectedKey)) {
+    await next();
+    return;
+  }
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  await next();
+};
+
+app.route("/api/admin/alerts", createAdminAlertsRouter<{ Bindings: AppEnv }>(adminAlertGuard));
 
 // Skill Manager: chặn /api/skills/* trước khi đến middleware API chung.
 // Chỉ /api/skills/health là công khai; mọi route còn lại (bao gồm image-proxy và quét đối thủ) bắt buộc Admin + CSRF!
@@ -4631,7 +4649,12 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
   ctx.waitUntil((async () => {
     try {
       // Chạy tất cả skill theo lịch Cron (độc lập, lỗi không làm sập)
-      await runScheduledSkills({ cron }, env, ctx);
+            await runScheduledSkills({ cron }, env, ctx);
+
+            // Mỗi giờ: dọn cảnh báo info/resolved cũ (lô <= 200, không chặn cron)
+            if (cron === "0 * * * *") {
+              await cleanupOldAlerts(env.DB);
+            }
 
       // 06:00 CET: quét trend & tạo proposal → sync_queue (D1)
       if (h === 6 && m === 0) {
@@ -5475,19 +5498,6 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     } catch { return false; }
   }
 
-  async function messengerSendTelegramAlert(env: AppEnv, text: string): Promise<void> {
-    const botToken = (env as any).TELEGRAM_BOT_TOKEN;
-    const chatId = (env as any).TELEGRAM_CHAT_ID;
-    if (!botToken || !chatId) return;
-    try {
-      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4000), parse_mode: "HTML" }),
-      });
-    } catch {}
-  }
-
   function messengerDetectLanguage(text: string): "pl" | "vi" | "en" {
     const viKw = ["giá", "sản phẩm", "hàng", "mua", "bao nhiêu", "liên hệ", "whatsapp", "zalo", "thùng", "palet"];
     const plKw = ["cena", "produkt", "towar", "kupić", "ile kosztuje", "kontakt", "whatsapp", "hurtowy", "karton", "sztuki"];
@@ -5642,9 +5652,20 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     const intentKw = ["zamów", "kup", "mówię", "chcę", "mua", "đặt hàng", "order", "carton", "palet", "thùng", "sztuk", "szt.", "pakiet"];
     const isHighIntent = intentKw.some((kw) => userText.toLowerCase().includes(kw));
     if (isHighIntent) {
-      const preview = userText.slice(0, 200);
-      const alertText = `<b>🔔 Mix Hurt Wolka — Nowa wiadomość Messenger</b>\n<b>Klient:</b> ${sender}\n<b>Język:</b> ${language}\n<b>Treść:</b> ${messengerEscapeHtml(preview)}\n<b>Odpowiedź bota:</b> ${messengerEscapeHtml(reply.slice(0, 300))}`;
-      execCtx.waitUntil(messengerSendTelegramAlert(env, alertText));
+          const alert: AdminAlertInput = {
+        alertType: 'MESSENGER_LEAD',
+        severity: 'info',
+        sourceCode: 'MESSENGER',
+        refId: String(sender),
+        title: 'Messenger — ý định đặt hàng',
+        payload: {
+          sender: String(sender),
+          language,
+          preview: userText.slice(0, 500),
+          reply: reply.slice(0, 500),
+        },
+      };
+      execCtx.waitUntil(emitAdminAlert(env.DB, alert));
     }
 
     await messengerCleanupSeenMids(db);
@@ -6409,10 +6430,6 @@ app.all("*", async (c) => {
   }
   return assetRes;
 });
-
-app.post("/api/telegram/webhook", (c) =>
-  handleTelegramWebhook(c.req.raw, c.env as unknown as TelegramEnv),
-);
 
 app.post("/api/admin/fb/preview", async (c) => {
   if (!(await isAuthenticatedAdmin(c))) return c.json({ error: "Unauthorized" }, 401);

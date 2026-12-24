@@ -1043,7 +1043,6 @@
                         <div class="flex gap-0 overflow-x-auto no-scrollbar" id="settingsSubTabs">
                             <button type="button" data-settings-sub="general" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-navy-900 text-navy-900 whitespace-nowrap cursor-pointer active">Cấu hình chung</button>
                             <button type="button" data-settings-sub="facebook" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">Cấu hình Facebook</button>
-                            <button type="button" data-settings-sub="telegram" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">Cấu hình Telegram</button>
                             <button type="button" data-settings-sub="sources" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">Nguồn hàng & Skill</button>
                             <button type="button" data-settings-sub="cron" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">Cron & Lịch đăng</button>
                         </div>
@@ -1127,27 +1126,6 @@
                         </div>
                     </div>
 
-                    <!-- Sub-page 3: Cấu hình Telegram -->
-                    <div id="settings-sub-telegram" class="settings-sub-page hidden">
-                        <div class="p-5 rounded-2xl bg-surface border border-line space-y-4">
-                            <h4 class="font-display font-bold text-base text-navy-900">Telegram Bot Alert</h4>
-                            <p class="text-xs text-slate-500">Nhận cảnh báo chốt đơn / khách hỏi mua chi tiết từ bot Messenger ngay trên Telegram.</p>
-                            <div class="space-y-3">
-                                <div>
-                                    <label for="telegramBotToken" class="block text-xs font-semibold text-slate-600 mb-1" translate="no">Telegram Bot Token (từ @BotFather)</label>
-                                    <input type="password" id="telegramBotToken" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11">
-                                </div>
-                                <div>
-                                    <label for="telegramChatId" class="block text-xs font-semibold text-slate-600 mb-1" translate="no">Telegram Chat ID</label>
-                                    <input type="text" id="telegramChatId" class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="-1001234567890">
-                                </div>
-                            </div>
-                            <button type="button" data-action="save-telegram-config" class="px-6 py-3 bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm rounded-2xl shadow-sm transition cursor-pointer">
-                                Lưu cấu hình Telegram
-                            </button>
-                        </div>
-                    </div>
-
                     <!-- Sub-page 4: Nguồn hàng & Skill -->
                     <div id="settings-sub-sources" class="settings-sub-page hidden">
                         <div class="p-5 rounded-2xl bg-surface border border-line space-y-4">
@@ -1177,7 +1155,7 @@
                                 </div>
                                 <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
                                     <span class="text-xs font-semibold text-navy-900">07:00 CET</span>
-                                    <span class="text-xs text-slate-500">Bắn tuyến nhặt Wólka (03:00–08:00) về Telegram</span>
+                                                                        <span class="text-xs text-slate-500">Cảnh báo tuyến nhặt Wólka ghi vào /command-center (admin_alerts)</span>
                                 </div>
                                 <div class="flex items-center justify-between p-3 rounded-xl bg-white border border-line">
                                     <span class="text-xs font-semibold text-navy-900">07:30 – 08:30 CET</span>

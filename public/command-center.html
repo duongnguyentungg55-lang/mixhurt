@@ -231,9 +231,13 @@
         </button>
         <button onclick="UI.switchTab('hothit')" id="tab-hothit" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
           <i data-lucide="trending-up" class="w-4 h-4"></i>
-          <span>🔥 Bestseller Hot Hit</span>
-        </button>
-      </nav>
+                    <span>🔥 Bestseller Hot Hit</span>
+                  </button>
+                  <button onclick="UI.switchTab('alerts')" id="tab-alerts" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+                    <i data-lucide="bell-alert" class="w-4 h-4"></i>
+                    <span>Cảnh báo & Điều khiển</span>
+                  </button>
+                </nav>
     </div>
   </header>
 
@@ -1012,9 +1016,42 @@
       </div>
     </section>
 
-  </main>
+  <!-- ==================== TAB 6: CẢNH BÁO & ĐIỀU KHIỂN (admin_alerts) ==================== -->
+      <section id="view-alerts" class="hidden space-y-4">
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-white">Cảnh báo hệ thống</h2>
+              <p class="text-[11px] text-mhw-muted">Nguồn: /api/admin/alerts (admin session, no-store, tối đa 50 dòng). Polling 90s, tự dừng khi tab ẩn.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="alertsStatus" class="text-[11px] font-mono text-mhw-muted">Đang tải...</span>
+              <button type="button" id="btnAlertsRefresh" onclick="AlertsPanel.load()" class="px-3 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Làm mới</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead>
+                <tr class="text-left text-mhw-muted border-b border-mhw-border">
+                  <th class="py-2 pr-2">Severity</th>
+                  <th class="py-2 pr-2">Event</th>
+                  <th class="py-2 pr-2">Title</th>
+                  <th class="py-2 pr-2">Count</th>
+                  <th class="py-2 pr-2">Status</th>
+                  <th class="py-2 pr-2">Created</th>
+                  <th class="py-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="alertsBody" class="font-mono"></tbody>
+            </table>
+          </div>
+          <div id="alertsEmpty" class="hidden text-center py-6 text-mhw-muted">Không có cảnh báo mở.</div>
+        </div>
+      </section>
 
-  <!-- ==================== MODAL: API CONFIGURATION ==================== -->
+    </main>
+
+    <!-- ==================== MODAL: API CONFIGURATION ==================== -->
   <div id="apiModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
     <div class="bg-mhw-surface border border-mhw-border rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between border-b border-mhw-border pb-3">
@@ -2962,13 +2999,14 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
      */
     const UI = (() => {
       const switchTab = (tabName) => {
-        ['workspace', 'trends', 'vision', 'autopilot', 'hothit'].forEach(t => {
+        ['workspace', 'trends', 'vision', 'autopilot', 'hothit', 'alerts'].forEach(t => {
           document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
           const btn = document.getElementById(`tab-${t}`);
           btn.className = t === tabName
             ? 'tab-active px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition'
             : 'tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition';
         });
+        if (tabName === 'alerts') AlertsPanel.load();
         if (tabName === 'autopilot') AutoPilot.syncUI();
       };
 
@@ -3998,8 +4036,104 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
     })();
 
     /**
-     * BOOTSTRAP APPLICATION
-     */
+         * 14. ALERTS PANEL — D1 admin_alerts, textContent-only, polling tự dừng khi tab ẩn.
+         */
+        const AlertsPanel = (() => {
+          let timer = null;
+
+          const apiGet = async (path) => {
+            const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+          };
+
+          const el = (tag, props, text) => {
+            const node = document.createElement(tag);
+            if (props) Object.assign(node, props);
+            if (text !== undefined && text !== null) node.textContent = String(text);
+            return node;
+          };
+
+          const actionButton = (id, label, next) => {
+            const btn = el('button', {
+              type: 'button',
+              className: 'px-2 py-1 rounded border border-mhw-border text-[10px] font-bold',
+              textContent: label,
+            });
+            btn.addEventListener('click', async () => {
+              btn.disabled = true;
+              try {
+                const res = await fetch(`/api/admin/alerts/${id}/${next}`, { method: 'POST', credentials: 'same-origin' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                await load();
+              } catch (err) {
+                btn.disabled = false;
+                const status = document.getElementById('alertsStatus');
+                if (status) status.textContent = 'Lỗi: ' + err.message;
+              }
+            });
+            return btn;
+          };
+
+          const render = (alerts) => {
+            const body = document.getElementById('alertsBody');
+            if (!body) return;
+            body.textContent = '';
+            const empty = document.getElementById('alertsEmpty');
+            if (!alerts.length) {
+              if (empty) empty.classList.remove('hidden');
+              return;
+            }
+            if (empty) empty.classList.add('hidden');
+            for (const alert of alerts) {
+              const tr = el('tr', { className: 'border-b border-mhw-border/60 align-top' });
+              tr.append(
+                el('td', { className: 'py-1.5 pr-2 text-amber-300' }, alert.severity),
+                el('td', { className: 'py-1.5 pr-2' }, alert.event_type),
+                el('td', { className: 'py-1.5 pr-2' }, alert.title),
+                el('td', { className: 'py-1.5 pr-2 text-mhw-lime' }, alert.occurrence_count),
+                el('td', { className: 'py-1.5 pr-2' }, alert.status),
+                el('td', { className: 'py-1.5 pr-2 text-mhw-muted' }, new Date(Number(alert.created_at)).toLocaleString()),
+                el('td', {}, el('div', { className: 'flex gap-1' }, [
+                  actionButton(alert.id, 'ACK', 'ack'),
+                  actionButton(alert.id, 'RESOLVE', 'resolve'),
+                ])),
+              );
+              body.appendChild(tr);
+            }
+          };
+
+          const load = async () => {
+            const status = document.getElementById('alertsStatus');
+            try {
+              const data = await apiGet('/api/admin/alerts?status=open&limit=50');
+              const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+              render(alerts);
+              if (status) status.textContent = `${alerts.length} cảnh báo mở · ${new Date().toLocaleTimeString()}`;
+            } catch (err) {
+              if (status) status.textContent = 'Lỗi tải cảnh báo: ' + err.message;
+            }
+          };
+
+          const start = () => {
+            if (timer) return;
+            load();
+            timer = setInterval(() => { if (!document.hidden) load(); }, 90000);
+          };
+
+          const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+
+          document.addEventListener('visibilitychange', () => {
+            if (document.hidden) stop();
+            else if (!timer) start();
+          });
+
+          return { load, start, stop };
+        })();
+
+        /**
+         * BOOTSTRAP APPLICATION
+         */
     window.addEventListener('DOMContentLoaded', () => {
       AdminAuth.checkSession();
       try {
@@ -4011,6 +4145,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         AutoPilot.syncUI();
         HotHitFBBooster.shouldResetCycle();
         HotHitFBBooster.renderCycleUI();
+        AlertsPanel.start();
 
         if (Store.get().autoPilot.enabled) {
           AutoPilot.startWatcher();
