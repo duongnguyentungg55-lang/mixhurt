@@ -1,0 +1,27 @@
+{
+  "description": "Mix Hurt Wolka — 14 źródeł sily (14 domain sources + alias) dla Bot 1 (scraper-engine).",
+  "pick_order": ["PCH", "ASEANPL", "EACC", "GD_POLAND", "ASG"],
+  "sources": [
+    { "id": "ik", "name": "ikonka.eu", "domain": "ikonka.eu", "tier": "T1_XML", "runner": "ubuntu-slim", "note": "Priorytet 1 (IKONKA_XML_URL); poza Wólką -> domain_only" },
+    { "id": "hw", "name": "hurtowniawolka.com", "domain": "hurtowniawolka.com", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Główny (~9170 SKU)" },
+    { "id": "wc", "name": "wolka-centrum.eu", "domain": "wolka-centrum.eu/nowosci.html", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Główny (~992 SKU); alias wolkacentrum.eu" },
+    { "id": "w24", "name": "wolka24.com", "domain": "wolka24.com", "tier": "T3_JS", "runner": "ubuntu-latest", "note": "Magento; raz w tygodniu" },
+    { "id": "wh", "name": "wolkahurt.pl", "domain": "wolkahurt.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Ten sam tenant co wht -> dedup supplier_id" },
+    { "id": "wht", "name": "wolkahurtownia.pl", "domain": "wolkahurtownia.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Ten sam tenant co wh" },
+    { "id": "wk", "name": "wukonghurtownia.pl", "domain": "wukonghurtownia.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Obrazy media.wukonghurtownia.pl; odrzuć SKU DDMMYY-liczba" },
+    { "id": "eh", "name": "ehurtwolka.pl", "domain": "ehurtwolka.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Wielo-sektorowa w Wółce" },
+    { "id": "ch", "name": "centrumhurt.pl", "domain": "centrumhurt.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Odzież, bielizna, AGD" },
+    { "id": "gd", "name": "gdonline.pl", "domain": "gdonline.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Wiele stanowisk; nie przypisuj sztywno jednego boksa" },
+    { "id": "e24", "name": "e24wolka.eu", "domain": "e24wolka.eu", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Odzież, obuwie, bielizna" },
+    { "id": "asg3", "name": "asg3hurt.com", "domain": "asg3hurt.com", "tier": "T2_T3", "runner": "ubuntu-slim", "note": "Podstawa .aspx; odzież robocza, skarpety, święta" },
+    { "id": "hz", "name": "hurtowniazabawek.pl", "domain": "hurtowniazabawek.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Poza Wółką -> domain_only" },
+    { "id": "hp", "name": "hurtowniaprzemyslowa.pl", "domain": "hurtowniaprzemyslowa.pl", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Poza Wółką -> domain_only" }
+  ],
+  "blacklist_domains": [
+    "ikonka.eu", "hurtowniawolka.com", "wolka-centrum.eu", "wolka24.com",
+    "wolkahurt.pl", "wolkahurtownia.pl", "wukonghurtownia.pl", "ehurtwolka.pl",
+    "centrumhurt.pl", "gdonline.pl", "e24wolka.eu", "asg3hurt.com",
+    "hurtowniazabawek.pl", "hurtowniaprzemyslowa.pl", "wolkacentrum.eu",
+    "media.wukonghurtownia.pl"
+  ]
+}

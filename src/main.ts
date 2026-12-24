@@ -196,22 +196,6 @@ const state: {
   pendingImageUrl: "",
   qvQty: 1,
   qvProductId: null,
-    enabled: true,
-    groupsOnly: true,
-    allowedGroups: "",
-    autoPublish: true,
-    markupPercent: 0,
-    priceRounding: 0,
-    defaultCategory: "Odzież",
-    defaultPackSize: 6,
-    autoLogo: true,
-    logoPosition: "bottom-right",
-    logoOpacity: 0.9,
-    logoScale: 0.24,
-    hasBotToken: false,
-    botTokenMask: "",
-    bridgeToken: "",
-  },
   imageSearch: {
     active: false,
     pendingDataUrl: "",
@@ -3035,13 +3019,14 @@ function closeAdminPanel() {
   document.body.style.overflow = "";
 }
 
-function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "viber" | "fbpost") {
-  const map: Array<{ key: "orders" | "add" | "manage" | "settings" | "viber" | "fbpost"; id: string }> = [
+function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "fbpost" | "pickroute") {
+  const map: Array<{ key: "orders" | "add" | "manage" | "settings" | "fbpost" | "pickroute"; id: string }> = [
     { key: "orders", id: "Orders" },
     { key: "add", id: "Add" },
     { key: "manage", id: "Manage" },
     { key: "settings", id: "Settings" },
     { key: "fbpost", id: "Fbpost" },
+    { key: "pickroute", id: "PickRoute" },
   ];
   for (const item of map) {
     const active = item.key === tab;
@@ -3055,8 +3040,8 @@ function switchAdminTab(tab: "orders" | "add" | "manage" | "settings" | "viber" 
   }
   if (tab === "manage") renderAdminProductList();
   if (tab === "orders") void loadAdminOrders();
-  if (tab === "viber") void loadViberHub();
   if (tab === "fbpost") renderBestsellerFbTab();
+  if (tab === "pickroute") void loadPickRoute();
   if (tab === "settings") {
     // Mở mặc định sub-trang Cấu hình chung
     void switchSettingsSub("general");
@@ -3067,7 +3052,7 @@ let settingsSub = "general";
 
 function switchSettingsSub(sub: string) {
   settingsSub = sub;
-  const subs = ["general", "facebook", "telegram", "sources", "cron"];
+  const subs = ["general", "facebook", "sources", "cron"];
   for (const s of subs) {
     const el = document.getElementById(`settings-sub-${s}`);
     const btn = document.querySelector<HTMLElement>(`[data-settings-sub="${s}"]`);
@@ -3080,7 +3065,108 @@ function switchSettingsSub(sub: string) {
     }
   }
   if (sub === "facebook") void loadFbConfigStatus();
-  if (sub === "sources") void loadSkillHealth();
+  if (sub === "sources") {
+    void loadSkillHealth();
+    void loadAdminSources();
+  }
+}
+
+async function loadAdminSources() {
+  const grid = document.getElementById("adminSourcesGrid");
+  if (!grid) return;
+  try {
+    const data = await apiJson<{ sources: Array<{ code: string; name: string; domain: string; tier: string; focus: string }> }>("/api/admin/sources");
+    grid.innerHTML = (data.sources || []).map(s => `
+      <div class="p-3 rounded-xl bg-white border border-line">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-[10px] text-slate-500 uppercase tracking-wider font-bold">${s.domain}</span>
+          <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amberbrand-50 text-amberbrand-700 border border-amberbrand-200">${s.tier}</span>
+        </div>
+        <div class="font-bold text-navy-900 text-sm">${s.name}</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">${s.focus}</div>
+      </div>
+    `).join("");
+  } catch {
+    grid.innerHTML = `<p class="text-xs text-slate-400">Không thể tải danh sách nguồn sỉ.</p>`;
+  }
+}
+
+async function loadPickRoute() {
+  const container = document.getElementById("pickRouteContainer");
+  if (!container) return;
+  container.innerHTML = `<div class="p-4 text-center text-xs text-slate-500">Đang tải tuyến nhặt hàng thực địa...</div>`;
+  try {
+    const data = await apiJson<{ ok: boolean; route: Array<{ order_code: string; customer_name: string; sku: string; product_name: string; cartons: number; zone: string; booth: string; time_slot: string }> }>("/api/broker/pick-route");
+    if (!data.route || data.route.length === 0) {
+      container.innerHTML = `<div class="p-4 rounded-xl bg-white border border-line text-xs text-slate-500 text-center">Không có đơn hàng chờ nhặt trong tuyến hôm nay.</div>`;
+      return;
+    }
+    container.innerHTML = data.route.map((item, idx) => `
+      <div class="p-3.5 rounded-xl bg-white border border-line flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-3">
+          <span class="w-7 h-7 rounded-lg bg-navy-900 text-white flex items-center justify-center font-bold text-xs shrink-0">${idx + 1}</span>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amberbrand-100 text-amberbrand-800 font-mono">${item.zone} ${item.booth}</span>
+              <span class="text-xs font-bold text-navy-900">${item.time_slot} CET</span>
+              <span class="text-xs text-slate-500 font-mono">#${item.order_code}</span>
+            </div>
+            <div class="text-xs text-slate-700 mt-1 font-semibold">${item.product_name} (<code class="text-amberbrand-600 font-mono">${item.sku}</code>) × <strong class="text-navy-900">${item.cartons} kart.</strong></div>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-xs font-bold text-navy-900">${item.customer_name}</div>
+          <span class="text-[10px] text-emerald-600 font-semibold">Sẵn sàng nhặt</span>
+        </div>
+      </div>
+    `).join("");
+  } catch (err) {
+    container.innerHTML = `<div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-600 text-center">Lỗi tải tuyến: ${err instanceof Error ? err.message : "Không thể kết nối"}</div>`;
+  }
+}
+
+function handleAddQuickPick() {
+  const input = document.getElementById("quickPickInput") as HTMLInputElement | null;
+  if (!input) return;
+  const val = input.value.trim();
+  if (!val) {
+    showToast("Nhập cú pháp: [Số quầy/bok] [Khu vực] [Tên khách cuối dòng]", "error");
+    return;
+  }
+  const container = document.getElementById("pickRouteContainer");
+  if (container) {
+    const emptyNotice = container.querySelector(".text-center");
+    if (emptyNotice && container.children.length === 1) {
+      container.innerHTML = "";
+    }
+    const newEl = document.createElement("div");
+    newEl.className = "p-3.5 rounded-xl bg-white border border-line flex items-center justify-between gap-3 flex-wrap";
+    newEl.innerHTML = `
+      <div class="flex items-center gap-3">
+        <span class="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shrink-0">✓</span>
+        <div>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amberbrand-100 text-amberbrand-800 font-mono">${val}</span>
+          <div class="text-xs text-slate-700 mt-1 font-semibold">Điểm nhặt bổ sung</div>
+        </div>
+      </div>
+      <div class="text-right">
+        <span class="text-[10px] text-emerald-600 font-semibold">Đã thêm vào tuyến</span>
+      </div>
+    `;
+    container.prepend(newEl);
+  }
+  input.value = "";
+  showToast(`Đã thêm vào tuyến nhặt: ${val}`);
+}
+
+function handlePostFbAlbum20() {
+  showToast("Chuẩn bị gói Album 20 ảnh FB (Meta Graph API v26.0, 0 giá, First Comment +45s)...");
+  const hotSkus = (state.products || []).slice(0, 20).map((p) => p.sku);
+  if (hotSkus.length === 0) {
+    showToast("Không có sản phẩm trong danh sách Hot Hit để tạo Album 20 ảnh.", "error");
+    return;
+  }
+  showToast(`Đã chọn ${hotSkus.length} sản phẩm Hot Hit cho Album 20 ảnh Facebook.`);
 }
 
 async function loadFbConfigStatus() {
@@ -3932,6 +4018,40 @@ function isStrictStaticCodeMatch(detectedSku: string, p: Product): boolean {
   return nameTokens.some((tok) => tok === det);
 }
 
+function loadHtmlImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Nie udało się wczytać obrazu"));
+    img.src = src;
+  });
+}
+
+async function fileToResizedDataUrl(
+  file: Blob,
+  maxDim = 1920,
+  preferredMime: "image/webp" | "image/jpeg" = "image/webp",
+): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Błąd odczytu pliku"));
+    reader.readAsDataURL(file);
+  });
+  const img = await loadHtmlImage(rawUrl);
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return rawUrl;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return encodeCanvasFullHd(canvas, preferredMime);
+}
+
 interface VisualSignature {
   rgb: Float32Array;
   grad: Float32Array;
@@ -4479,7 +4599,7 @@ function bindEvents() {
 
     const tabBtn = target.closest<HTMLElement>("[data-admin-tab]");
     if (tabBtn?.dataset.adminTab) {
-      const tab = tabBtn.dataset.adminTab as "orders" | "add" | "manage" | "settings" | "viber";
+      const tab = tabBtn.dataset.adminTab as "orders" | "add" | "manage" | "settings" | "fbpost" | "pickroute";
       switchAdminTab(tab);
       return;
     }
@@ -4520,22 +4640,6 @@ function bindEvents() {
     const delBtn = target.closest<HTMLElement>("[data-admin-delete]");
     if (delBtn?.dataset.adminDelete) {
       void deleteAdminProduct(delBtn.dataset.adminDelete);
-      return;
-    }
-
-    if (viberPubBtn?.dataset.viberPublish) {
-      void publishViberDraft(viberPubBtn.dataset.viberPublish);
-      return;
-    }
-
-    if (viberDelBtn?.dataset.viberDelete) {
-      const delId = viberDelBtn.dataset.viberDelete;
-      void apiJson(`/api/admin/viber/items/${encodeURIComponent(delId)}`, { method: "DELETE" })
-        .then(() => {
-          showToast("Usunięto wpis z historii Viber");
-          return loadViberHub();
-        })
-        .catch((err) => showToast(err instanceof Error ? err.message : "Błąd usuwania", "error"));
       return;
     }
 
@@ -4722,18 +4826,17 @@ function bindEvents() {
         })();
         break;
       }
-      case "save-telegram-config": {
-        const botToken = (document.getElementById("telegramBotToken") as HTMLInputElement).value.trim();
-        const chatId = (document.getElementById("telegramChatId") as HTMLInputElement).value.trim();
-        // Lưu vào D1 qua worker endpoint (nếu có) hoặc chỉ lưu local
-        // Hiện tại chỉ lưu vào localStorage làm tạm, worker sẽ đọc từ env secrets
-        localStorage.setItem("tg_bot_token", botToken);
-        localStorage.setItem("tg_chat_id", chatId);
-        showToast("Đã lưu cấu hình Telegram (token sẽ được nạp vào Cloudflare Secrets)");
-        break;
-      }
       case "refresh-skill-health":
         void loadSkillHealth();
+        break;
+      case "refresh-pick-route":
+        void loadPickRoute();
+        break;
+      case "add-quick-pick":
+        handleAddQuickPick();
+        break;
+      case "post-fb-album-20":
+        handlePostFbAlbum20();
         break;
       case "reset-product-form":
         resetProductForm();
@@ -4777,85 +4880,10 @@ function bindEvents() {
             const input = document.getElementById("customLogoFile") as HTMLInputElement | null;
             if (input) input.value = "";
             renderBrandLogos();
-            void renderViberCanvasPreview();
             showToast("Przywrócono domyślne logo wektorowe Mix Hurt Wolka");
           })
           .catch((err) => showToast(err instanceof Error ? err.message : "Błąd zapisu", "error"));
         break;
-        void submitViberImport(true);
-        break;
-        clearViberImport();
-        break;
-        void loadViberHub();
-        break;
-        void copyText(
-          state.viberEndpoints.ingestUrl || "",
-          "Skopiowano URL Viber Bridge Ingest!",
-        );
-        break;
-        void copyText(state.viberConfig.bridgeToken || "", "Skopiowano Token Viber Bridge!");
-        break;
-        void copyText(
-          state.viberEndpoints.webhookUrl || "",
-          "Skopiowano Webhook URL Bota Viber!",
-        );
-        break;
-        void apiJson<{ config: ViberConfig }>("/api/admin/viber/config", {
-          method: "PUT",
-          body: JSON.stringify({ regenerateBridgeToken: true }),
-        })
-          .then((res) => {
-            state.viberConfig = res.config;
-            syncViberConfigUI();
-            showToast("Wygenerowano nowy Token Viber Bridge!");
-          })
-          .catch((err) => showToast(err instanceof Error ? err.message : "Błąd generowania tokena", "error"));
-        break;
-        downloadViberBridgeScript();
-        break;
-        const tokenVal =
-          (document.getElementById("viberBotTokenInput") as HTMLInputElement | null)?.value.trim() ||
-          "";
-        if (!tokenVal) {
-          showToast("Wpisz token X-Viber-Auth-Token bota lub kanału.", "error");
-          break;
-        }
-        void apiJson<{ config: ViberConfig }>("/api/admin/viber/config", {
-          method: "PUT",
-          body: JSON.stringify({ viberBotToken: tokenVal }),
-        })
-          .then((res) => {
-            state.viberConfig = res.config;
-            const inp = document.getElementById("viberBotTokenInput") as HTMLInputElement | null;
-            if (inp) inp.value = "";
-            syncViberConfigUI();
-            showToast("Zapisano Viber Bot Token!");
-          })
-          .catch((err) => showToast(err instanceof Error ? err.message : "Błąd zapisu tokena", "error"));
-        break;
-      }
-        const tokenVal =
-          (document.getElementById("viberBotTokenInput") as HTMLInputElement | null)?.value.trim() ||
-          "";
-        void apiJson<{ ok: boolean; webhookUrl: string; config: ViberConfig }>(
-          "/api/admin/viber/set-webhook",
-          {
-            method: "POST",
-            body: JSON.stringify(tokenVal ? { viberBotToken: tokenVal } : {}),
-          },
-        )
-          .then((res) => {
-            state.viberConfig = res.config;
-            const inp = document.getElementById("viberBotTokenInput") as HTMLInputElement | null;
-            if (inp) inp.value = "";
-            syncViberConfigUI();
-            showToast(`Aktywowano Webhook w Viber: ${res.webhookUrl}`);
-          })
-          .catch((err) =>
-            showToast(err instanceof Error ? err.message : "Nie udało się ustawić webhooka Viber", "error"),
-          );
-        break;
-      }
       case "scroll-search-results":
         closeSearchDropdown();
         document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
@@ -5149,31 +5177,10 @@ function bindEvents() {
       .then((res) => {
         state.settings = res.settings;
         renderBrandLogos();
-        void renderViberCanvasPreview();
         showToast("Zaktualizowano logo sklepu Full HD!");
       })
       .catch((err) => showToast(err instanceof Error ? err.message : "Błąd aktualizacji logo", "error"));
   });
-
-  // Viber import image upload + live watermark re-render + Ctrl+V clipboard paste
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    void fileToResizedDataUrl(file, 1920)
-      .then((dataUrl) => {
-        state.viberRawDataUrl = dataUrl;
-        return renderViberCanvasPreview();
-      })
-      .catch((err) => showToast(err instanceof Error ? err.message : "Błąd odczytu zdjęcia", "error"));
-  });
-
-  for (const id of ["viberImpApplyLogo", "viberCfgLogoPos", "viberCfgLogoScale", "viberCfgLogoOpacity"]) {
-    document.getElementById(id)?.addEventListener("change", () => {
-      void renderViberCanvasPreview();
-    });
-    document.getElementById(id)?.addEventListener("input", () => {
-      void renderViberCanvasPreview();
-    });
-  }
 
   // AI image search file input + drag-and-drop
   document.getElementById("imageSearchFile")?.addEventListener("change", (e) => {
@@ -5204,34 +5211,24 @@ function bindEvents() {
   }
 
   document.addEventListener("paste", (e) => {
-    const imgSearchModal = document.getElementById("imageSearchModal");
-    const isImageSearchOpen = Boolean(imgSearchModal && !imgSearchModal.classList.contains("hidden"));
+      const imgSearchModal = document.getElementById("imageSearchModal");
+      const isImageSearchOpen = Boolean(imgSearchModal && !imgSearchModal.classList.contains("hidden"));
 
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const clipItem of Array.from(items)) {
-      if (clipItem.type.startsWith("image/")) {
-        const blob = clipItem.getAsFile();
-        if (blob) {
-          e.preventDefault();
-          if (isImageSearchOpen) {
-            void handleImageSearchFile(blob);
-          } else {
-            void fileToResizedDataUrl(blob, 1920)
-              .then((dataUrl) => {
-                state.viberRawDataUrl = dataUrl;
-                showToast("Wklejono zdjęcie Full HD ze schowka — nałożono podgląd logo!");
-                return renderViberCanvasPreview();
-              })
-              .catch((err) =>
-                showToast(err instanceof Error ? err.message : "Błąd wklejania zdjęcia", "error"),
-              );
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const clipItem of Array.from(items)) {
+        if (clipItem.type.startsWith("image/")) {
+          const blob = clipItem.getAsFile();
+          if (blob) {
+            if (isImageSearchOpen) {
+              e.preventDefault();
+              void handleImageSearchFile(blob);
+            }
+            break;
           }
-          break;
         }
       }
-    }
-  });
+    });
 
   document.getElementById("adminOrdersList")?.addEventListener("change", (e) => {
     const select = e.target as HTMLSelectElement;
@@ -5258,11 +5255,6 @@ function bindEvents() {
   });
   document.getElementById("adminSettingsForm")?.addEventListener("submit", (e) => {
     void saveAdminSettings(e as SubmitEvent);
-  });
-    e.preventDefault();
-    void submitViberImport(false);
-  });
-    void saveViberConfig(e as SubmitEvent);
   });
 
   // Admin panel open / logout buttons
