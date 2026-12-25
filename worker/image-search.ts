@@ -285,7 +285,7 @@ export async function analyzeImageForSearch(opts: {
                   { type: 'image', data: base64Data, mime_type: mimeType },
                 ],
                 generation_config: { temperature: 0.1, max_output_tokens: 2048 },
-                response_format: { type: 'application/json' },
+                response_format: { type: 'text', mime_type: 'application/json' },
               },
               {
                 apiKey: geminiKey,

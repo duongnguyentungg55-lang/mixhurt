@@ -4033,8 +4033,14 @@ function toInteractionsPayload(payloadObj: Record<string, unknown>): Record<stri
     }
 
   const responseFormat =
-    (legacyResponseFormat as Record<string, unknown> | undefined) ??
-    (typeof legacyGen.responseMimeType === 'string' ? { type: 'application/json' } : undefined);
+      (legacyResponseFormat as Record<string, unknown> | undefined) ??
+      (typeof legacyGen.responseMimeType === 'string'
+        ? {
+            type: 'text',
+            mime_type: legacyGen.responseMimeType,
+            ...(legacyGen.responseSchema ? { schema: legacyGen.responseSchema } : {}),
+          }
+        : undefined);
 
   const output: Record<string, unknown> = { input: inputParts };
   if (system !== undefined) output.system_instruction = system;
@@ -5880,14 +5886,14 @@ export async function runMaintenance(env: AppEnv, settings: ToolSettingsConfig):
   await cleanupOldAlerts(db, settings.alerts.alerts_retention_days);
 
   const cutoff30dMs = now - 30 * 24 * 60 * 60 * 1000;
-  const cutoff30dSec = Math.floor(cutoff30dMs / 1000);
+    const auditCutoffSec = Math.floor((now - settings.alerts.audit_retention_days * 86400 * 1000) / 1000);
   const jobs: Array<{ table: string; where: string; params: unknown[] }> = [
     {
       table: 'hot_hit_cache',
       where: `fetched_at < datetime('now','-14 days') AND status != 'Đã đăng'`,
       params: [],
     },
-    { table: 'admin_audit_log', where: 'created_at < ?', params: [cutoff30dSec] },
+    { table: 'admin_audit_log', where: 'created_at < ?', params: [auditCutoffSec] },
     {
       table: 'sync_queue',
       where: `status IN ('POSTED','FAILED','REJECTED','DONE','ERROR') AND updated_at < ?`,

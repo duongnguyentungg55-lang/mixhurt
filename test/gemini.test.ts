@@ -69,7 +69,7 @@ describe('worker/gemini.ts', () => {
         model: 'gemini-2.5-pro',
         input: [{ type: 'text', text: 'hi' }],
         generation_config: { temperature: 0.1, max_output_tokens: 2048 },
-        response_format: { type: 'application/json' },
+        response_format: { type: 'text', mime_type: 'application/json' },
       },
       { apiKey: 'test-key', fetchImpl: fetchMock as unknown as typeof fetch },
     );
@@ -83,7 +83,7 @@ describe('worker/gemini.ts', () => {
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('test-key');
     const body = JSON.parse(String(init.body));
     expect(body.store).toBe(false);
-    expect(body.response_format).toEqual({ type: 'application/json' });
+    expect(body.response_format).toEqual({ type: 'text', mime_type: 'application/json' });
     expect(body.generation_config.max_output_tokens).toBe(2048);
     expect(body.model).toBe('gemini-4-hydrogen');
   });
