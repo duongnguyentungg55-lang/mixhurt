@@ -13,7 +13,6 @@ on:
         options:
           - health-report
           - d1-migrate
-          - d1-backup
           - all-safe
       confirm:
         description: Type APPLY_MIGRATIONS when action=d1-migrate
@@ -94,6 +93,7 @@ jobs:
 
       - name: Repository snapshot
         run: |
+          set -euo pipefail
           node -e '
             const fs = require("fs");
             const extra = JSON.parse(fs.readFileSync("public/pimg/extra-products.json", "utf8"));
@@ -108,8 +108,13 @@ jobs:
             console.log(out.join("\n"));
           '
 
+  # D1 -> private R2 backup is intentionally separate:
+  # .github/workflows/ops-r2-backup.yml (schedule 02:00 UTC, ubuntu-slim,
+  # D1-only token with R2 object write). It is not part of this workflow.
+
+  # Manual gated migration (requires confirm=APPLY_MIGRATIONS):
   d1-migrate:
-    name: Apply D1 Migration 0014 (manual, gated)
+    name: Apply D1 Migrations (manual, gated)
     if: github.event_name == 'workflow_dispatch' && inputs.action == 'd1-migrate'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -128,7 +133,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Apply migration 0014 to production D1
+      - name: Apply pending D1 migrations to production D1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -137,42 +142,3 @@ jobs:
           npx --yes wrangler@4.171.1 d1 migrations apply mixhurtwolka-db --remote \
             --config wrangler.jsonc \
             --yes
-
-  d1-backup:
-    name: Backup D1 -> private R2 (mixhurt-backups)
-    if: github.event_name == 'schedule' || inputs.action == 'd1-backup' || inputs.action == 'all-safe'
-    runs-on: ubuntu-slim
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Export D1, compress, upload to R2
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-          BASE="mixhurtwolka-db-${STAMP}"
-          SQL="/tmp/${BASE}.sql"
-          GZ="/tmp/${BASE}.sql.gz"
-          npx --yes wrangler@4.171.1 d1 export mixhurtwolka-db --remote --output "$SQL" --yes
-          test -s "$SQL"
-          gzip -9 -c "$SQL" > "$GZ"
-          test -s "$GZ"
-          npx --yes wrangler@4.171.1 r2 object put "mixhurt-backups/${BASE}.sql.gz" --file "$GZ" --remote
-          SIZE="$(du -h "$GZ" | cut -f1)"
-          {
-            echo "## D1 backup -> R2"
-            echo ""
-            echo "- Key: \`mixhurt-backups/${BASE}.sql.gz\`"
-            echo "- Size: ${SIZE}"
-            echo "- Bucket: \`mixhurt-backups\` (private)"
-            echo ""
-            echo "Retention: set an R2 lifecycle rule on \`mixhurt-backups\` (this job does not delete objects)."
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "Uploaded mixhurt-backups/${BASE}.sql.gz (${SIZE})"

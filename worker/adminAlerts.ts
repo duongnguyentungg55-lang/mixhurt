@@ -133,8 +133,8 @@ export function createAdminAlertsRouter<E extends { Bindings: { DB: D1Database }
  * Retention: delete <=200 stale rows per pass (ack/resolved older than 30 days,
  * open scrape summaries older than 14 days). Called from the hourly cron.
  */
-export async function cleanupOldAlerts(db: D1Database): Promise<number> {
-  const ackCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+export async function cleanupOldAlerts(db: D1Database, retentionDays = 30): Promise<number> {
+  const ackCutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
   const infoCutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
   let deleted = 0;
 

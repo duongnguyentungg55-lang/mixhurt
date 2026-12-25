@@ -1,3 +1,5 @@
+import { callGeminiInteractions } from './gemini';
+
 export interface SearchableProduct {
   id: string;
   sku: string;
@@ -272,70 +274,39 @@ export async function analyzeImageForSearch(opts: {
     if (dataUrlMatch) {
       const mimeType = dataUrlMatch[1] === "image/jpg" ? "image/jpeg" : dataUrlMatch[1];
       const base64Data = dataUrlMatch[2];
-      const geminiModels = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3-flash-preview"] as const;
+      const geminiModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const;
 
-      for (const geminiModel of geminiModels) {
-        try {
-          const resp = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "x-goog-api-key": geminiKey,
-              },
-              body: JSON.stringify({
-                system_instruction: { parts: [{ text: systemPrompt }] },
-                contents: [
-                  {
-                    role: "user",
-                    parts: [
-                      { text: userPromptText },
-                      { inline_data: { mime_type: mimeType, data: base64Data } },
-                    ],
-                  },
+            const geminiResult = await callGeminiInteractions(
+              {
+                model: geminiModels[0],
+                system_instruction: systemPrompt,
+                input: [
+                  { type: 'text', text: userPromptText },
+                  { type: 'image', data: base64Data, mime_type: mimeType },
                 ],
-                generationConfig: {
-                  responseMimeType: "application/json",
-                  temperature: 0.1,
-                  maxOutputTokens: 450,
-                },
-              }),
-            },
-          );
-
-          if (!resp.ok) {
-            const errText = await resp.text().catch(() => `HTTP ${resp.status}`);
-            if (resp.status === 429) quotaExceeded = true;
-            console.warn(
-              JSON.stringify({
-                event: "image_search_gemini_error",
-                model: geminiModel,
-                status: resp.status,
-                error: errText.slice(0, 240),
-              }),
+                generation_config: { temperature: 0.1, max_output_tokens: 2048 },
+                response_format: { type: 'application/json' },
+              },
+              {
+                apiKey: geminiKey,
+                models: [...geminiModels],
+              },
             );
-            continue;
-          }
 
-          const json = (await resp.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
-          const parsed = tryParseAiJson(rawText);
-          if (parsed) {
-            return buildAnalysisResult(parsed, geminiModel);
-          }
-        } catch (err) {
-          console.warn(
-            JSON.stringify({
-              event: "image_search_gemini_exception",
-              model: geminiModel,
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          );
-        }
-      }
+            if (geminiResult.ok) {
+              const parsed = tryParseAiJson(geminiResult.text);
+              if (parsed) return buildAnalysisResult(parsed, geminiResult.model);
+            } else {
+              if (geminiResult.status === 429) quotaExceeded = true;
+              console.warn(
+                JSON.stringify({
+                  event: 'image_search_gemini_error',
+                  model: geminiResult.model,
+                  status: geminiResult.status,
+                  error: (geminiResult.error || '').slice(0, 240),
+                }),
+              );
+            }
     }
   }
 

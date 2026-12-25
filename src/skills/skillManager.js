@@ -587,28 +587,28 @@ async function cacheHotHitProducts(db, products) {
 }
 
 registerSkill('competitor-news-monitor', async (payload, env, ctx) => {
-  // Khoá tác vụ nặng (Workers AI + đọc/ghi D1 hot_hit_cache) chỉ chạy đúng 1 lần/ngày
-  // tại 06:00 Europe/Warsaw. Các tick cron khác (04:00, 05:00, 05:30, 17:30, 18:30 UTC)
-  // sẽ bỏ qua skill này để tránh tốn quota AI/D1 free tier.
-  const warsawNow = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Warsaw" }));
-  if (warsawNow.getHours() !== 6 || warsawNow.getMinutes() !== 0) {
+  // Chỉ gate giờ Warsaw khi chạy theo cron; manual được phép chạy mọi lúc.
+  const isCron = payload?.trigger === 'cron';
+  const nowDate = new Date();
+  const warsawNow = new Date(nowDate.toLocaleString("en-US", { timeZone: "Europe/Warsaw" }));
+  if (isCron && warsawNow.getHours() !== 6) {
     return {
       skill: 'competitor-news-monitor',
       action: 'scan',
       mode: 'skipped',
       reason: 'not-0600-warsaw',
-      processedAt: new Date().toISOString(),
+      processedAt: nowDate.toISOString(),
     };
   }
 
   const { forceRefresh = false, targetCount = 1220, sources = null } = payload || {};
   const db = env.DB;
-  const now = new Date().toISOString();
+  const now = nowDate.toISOString();
   const today = warsawDateKey();
 
-  // Nếu không forceRefresh, kiểm tra cache hôm nay
-  if (!forceRefresh && db) {
-    try {
+  // Nếu không forceRefresh, kiểm tra cache hôm nay (đã chạy trong ngày)
+    if (!forceRefresh && db) {
+      try {
       const cached = await db
         .prepare(
           `SELECT * FROM hot_hit_cache WHERE fetched_at LIKE ? ORDER BY score DESC LIMIT ?`
@@ -805,10 +805,14 @@ export async function callSkill(name, payload, env, ctx) {
   }
 }
 
-export async function runScheduledSkills(event, env, ctx) {
+export async function runScheduledSkills(event, env, ctx, settings) {
   for (const [name, handler] of SKILL_REGISTRY.entries()) {
     try {
-      await handler({ trigger: 'cron', cron: event ? event.cron : 'manual' }, env, ctx);
+      await handler(
+        { trigger: 'cron', cron: event ? event.cron : 'manual', settings },
+        env,
+        ctx,
+      );
     } catch (err) {
       console.error(`[Cron Skill Error] ${name}:`, err);
     }
