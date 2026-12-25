@@ -19,7 +19,12 @@ export function autoLoadSkills(skillsDirUrl: string): Promise<void>;
 
 export function handleSkillRoute(request: Request, env: any, ctx?: any): Promise<Response | null>;
 
-export function runScheduledSkills(event: { cron: string }, env: any, ctx?: any): Promise<void>;
+export function runScheduledSkills(
+  event: { cron: string; settings?: any } | null | undefined,
+  env: any,
+  ctx?: any,
+  settings?: any,
+): Promise<void>;
 
 export function callSkill(
   name: string,

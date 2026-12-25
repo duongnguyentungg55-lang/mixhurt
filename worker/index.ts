@@ -23,6 +23,7 @@ import {
   analyzeImageForSearch,
   rankProductsForVisualQuery,
 } from "./image-search";
+import { callGeminiInteractions, type GeminiInputPart, type GeminiRequest } from './gemini';
 import { validateFacebookPost } from "./fbValidator";
 import {
   createAdminAlertsRouter,
@@ -1679,7 +1680,7 @@ interface ToolSettingsConfig {
   };
 }
 
-const DEFAULT_TOOL_SETTINGS: ToolSettingsConfig = {
+export const DEFAULT_TOOL_SETTINGS: ToolSettingsConfig = {
   pricing: { markup_percent: 0, price_rounding: 0, vat_rate: 23, currency: "PLN" },
   scraper: {
     enabled: true,
@@ -1767,7 +1768,7 @@ function sanitizeModelId(value: unknown, fallback: string): string {
   return /^[a-zA-Z0-9._-]{3,64}$/.test(s) && !/^gemini-(2\.5|2\.0|1\.5)-|^gemini-4-argon$/i.test(s) ? s : fallback;
 }
 
-function normalizeToolSettings(raw: unknown): ToolSettingsConfig {
+export function normalizeToolSettings(raw: unknown): ToolSettingsConfig {
   const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const sc = obj.scraper && typeof obj.scraper === "object" ? (obj.scraper as Record<string, unknown>) : {};
   const ai = obj.ai && typeof obj.ai === "object" ? (obj.ai as Record<string, unknown>) : {};
@@ -1878,6 +1879,23 @@ async function ensureToolSettingsTable(db: D1Database): Promise<void> {
       )`,
     )
     .run();
+}
+
+export async function loadToolSettings(db: D1Database): Promise<ToolSettingsConfig> {
+  try {
+    await ensureToolSettingsTable(db);
+    const row = await db
+      .prepare("SELECT settings_json FROM tool_settings WHERE id = 1")
+      .first<{ settings_json?: string }>();
+    if (!row?.settings_json) return DEFAULT_TOOL_SETTINGS;
+    try {
+      return normalizeToolSettings(JSON.parse(row.settings_json));
+    } catch {
+      return DEFAULT_TOOL_SETTINGS;
+    }
+  } catch {
+    return DEFAULT_TOOL_SETTINGS;
+  }
 }
 
 // GET /api/admin/tools/settings — Full persistent tool settings + storefront public settings + baseline marker
@@ -3958,6 +3976,79 @@ async function runWorkersAiFallback(
   return null;
 }
 
+// Translate legacy generateContent payloads (contents/system_instruction/
+// generationConfig) into the Interactions API v1 shape. response_format stays
+// top-level; the API key is never placed in the URL.
+function toInteractionsPayload(payloadObj: Record<string, unknown>): Record<string, unknown> {
+  const {
+    contents,
+    system_instruction,
+    generationConfig,
+    generation_config,
+    response_format: legacyResponseFormat,
+  } = payloadObj;
+
+  const system =
+    system_instruction ??
+    (generationConfig as { systemInstruction?: unknown } | undefined)?.systemInstruction ??
+    (generation_config as { systemInstruction?: unknown } | undefined)?.systemInstruction;
+
+  const inputParts: GeminiInputPart[] = [];
+  if (Array.isArray(contents)) {
+    for (const item of contents) {
+      if (typeof item === 'string') {
+        inputParts.push({ type: 'text', text: item });
+        continue;
+      }
+      if (!item || typeof item !== 'object') continue;
+      const content = item as { parts?: unknown };
+      if (!Array.isArray(content.parts)) continue;
+      for (const part of content.parts) {
+        if (!part || typeof part !== 'object') continue;
+        const p = part as Record<string, unknown>;
+        if (typeof p.text === 'string') {
+          inputParts.push({ type: 'text', text: p.text });
+          continue;
+        }
+        const inline = (p.inline_data ?? p.inlineData) as
+          | { mime_type?: string; data?: string }
+          | undefined;
+        if (inline?.data) {
+          inputParts.push({
+            type: 'image',
+            data: inline.data,
+            mime_type: inline.mime_type || 'image/jpeg',
+          });
+        }
+      }
+    }
+  }
+
+  const legacyGen = (generationConfig || generation_config || {}) as Record<string, unknown>;
+  const generationConfigOut: Record<string, unknown> = {};
+    if (typeof legacyGen.temperature === 'number') generationConfigOut.temperature = legacyGen.temperature;
+    if (typeof legacyGen.topP === 'number') generationConfigOut.top_p = legacyGen.topP;
+    if (typeof legacyGen.maxOutputTokens === 'number') {
+      generationConfigOut.max_output_tokens = legacyGen.maxOutputTokens;
+    }
+
+  const responseFormat =
+      (legacyResponseFormat as Record<string, unknown> | undefined) ??
+      (typeof legacyGen.responseMimeType === 'string'
+        ? {
+            type: 'text',
+            mime_type: legacyGen.responseMimeType,
+            ...(legacyGen.responseSchema ? { schema: legacyGen.responseSchema } : {}),
+          }
+        : undefined);
+
+  const output: Record<string, unknown> = { input: inputParts };
+  if (system !== undefined) output.system_instruction = system;
+  if (Object.keys(generationConfigOut).length > 0) output.generation_config = generationConfigOut;
+  if (responseFormat) output.response_format = responseFormat;
+  return output;
+}
+
 app.post("/api/admin/gemini", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
@@ -3978,76 +4069,34 @@ app.post("/api/admin/gemini", async (c) => {
   }
 
   const serverKey = (c.env.GEMINI_API_KEY || "").trim();
-  const payloadObj = body.payload as Record<string, unknown>;
-  const { tools: _ignoredTools, ...payloadNoTools } = payloadObj;
+    const payloadObj = body.payload as Record<string, unknown>;
+    const settings = await loadToolSettings(c.env.DB);
+    const interactionsPayload = toInteractionsPayload(payloadObj);
+    const preferredModel = (settings.ai?.model as string | undefined) || rawModel;
 
-  let lastStatus = 503;
-  let lastText = JSON.stringify({ error: "Brak skonfigurowanego GEMINI_API_KEY na serwerze." });
-  let lastContentType = "application/json; charset=utf-8";
+    let lastStatus = 503;
+    let lastText = JSON.stringify({ error: "Brak skonfigurowanego GEMINI_API_KEY na serwerze." });
+    let lastContentType = "application/json; charset=utf-8";
 
-  if (serverKey) {
-    const candidateModels = Array.from(
-      new Set([
-        rawModel,
-        "gemini-4-hydrogen",
-        "gemini-3.5-flash-lite",
-      ]),
-    );
-
-    for (const model of candidateModels) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const upstream = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": serverKey,
+    if (serverKey) {
+      const geminiRequest = { ...interactionsPayload, model: rawModel } as unknown as GeminiRequest;
+          const gemini = await callGeminiInteractions(geminiRequest, {
+          apiKey: serverKey,
+          models: [preferredModel, "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
         },
-        body: JSON.stringify(payloadObj),
-      });
+      );
 
-      if (upstream.ok) {
-        const okText = await upstream.text();
-        return new Response(okText, {
-          status: 200,
-          headers: {
-            "Content-Type": upstream.headers.get("Content-Type") || "application/json; charset=utf-8",
-            "Cache-Control": "no-store",
-          },
-        });
+      if (gemini.ok) {
+        return c.json(
+          { candidates: [{ content: { parts: [{ text: gemini.text }] } }] },
+          200,
+        );
       }
 
-      lastStatus = upstream.status;
-      lastText = await upstream.text();
-      lastContentType = upstream.headers.get("Content-Type") || "application/json; charset=utf-8";
-
-      // Retry same model without search tools if 400/429
-      if (payloadObj.tools && (upstream.status === 400 || upstream.status === 429)) {
-        const retryNoTools = await fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": serverKey,
-          },
-          body: JSON.stringify(payloadNoTools),
-        });
-        if (retryNoTools.ok) {
-          const okText = await retryNoTools.text();
-          return new Response(okText, {
-            status: 200,
-            headers: {
-              "Content-Type": retryNoTools.headers.get("Content-Type") || "application/json; charset=utf-8",
-              "Cache-Control": "no-store",
-            },
-          });
-        }
-      }
-
-      // Only continue fallback loop on quota/model-unavailable errors
-      if (upstream.status !== 429 && upstream.status !== 404 && upstream.status !== 503) {
-        break;
-      }
+      lastStatus = gemini.status || 503;
+      lastText = JSON.stringify({ error: gemini.error || "Gemini request failed" });
+      lastContentType = "application/json; charset=utf-8";
     }
-  }
 
   // Automatic Cloudflare Workers AI fallback when Gemini free-tier quota is exhausted (429) or key is missing
   if (c.env.AI && (lastStatus === 429 || lastStatus === 404 || lastStatus === 503 || !serverKey)) {
@@ -4781,6 +4830,150 @@ app.get("/command-center.html", serveCommandCenter);
 // YYYY-MM-DD in Warsaw local time (handles CET/CEST).
 function warsawDateKey(date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+interface WarsawParts {
+  dateKey: string;
+  hour: number;
+  minute: number;
+}
+
+function warsawParts(date = new Date()): WarsawParts {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Warsaw",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string): string => parts.find((p) => p.type === type)?.value ?? "00";
+  const year = Number(get("year"));
+  const month = Number(get("month"));
+  const day = Number(get("day"));
+  let hour = Number(get("hour"));
+  if (hour === 24) hour = 0;
+  const minute = Number(get("minute"));
+  return {
+    dateKey: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    hour,
+    minute,
+  };
+}
+
+interface ClockWindow {
+  start: number;
+  end: number;
+}
+
+function parseClockWindow(window: string): ClockWindow | null {
+  const m = /^\s*(\d{1,2}):(\d{2})(?:\s*-\s*(\d{1,2}):(\d{2}))?\s*$/.exec(window);
+  if (!m) return null;
+  const start = Number(m[1]) * 60 + Number(m[2]);
+  const end = m[3] ? Number(m[3]) * 60 + Number(m[4]) : start + 60;
+  return { start, end: end <= start ? end + 1440 : end };
+}
+
+function isInClockWindow(hour: number, minute: number, window: string): boolean {
+  const w = parseClockWindow(window);
+  if (!w) return false;
+  const t = hour * 60 + minute;
+  return w.start <= w.end ? t >= w.start && t < w.end : t >= w.start || t < w.end;
+}
+
+type PublishPhase = 'am' | 'pm' | 'noon';
+
+function resolvePublishPhase(settings: ToolSettingsConfig, now: Date, manual: boolean): PublishPhase | null {
+  const w = warsawParts(now);
+  const windows = settings.facebook.schedule_windows_cet;
+  if (manual) {
+    return isInClockWindow(w.hour, w.minute, windows.evening) ? 'pm' : 'am';
+  }
+  if (isInClockWindow(w.hour, w.minute, windows.morning)) return 'am';
+  if (isInClockWindow(w.hour, w.minute, windows.noon_fallback)) return 'noon';
+  if (isInClockWindow(w.hour, w.minute, windows.evening)) return 'pm';
+  return null;
+}
+
+interface CronLockResult<T> {
+  ran: boolean;
+  result?: T;
+  reason?: 'locked' | 'error';
+}
+
+async function ensureCronRunsTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS cron_runs (
+        job TEXT NOT NULL,
+        run_key TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        finished_at INTEGER,
+        status TEXT NOT NULL,
+        details TEXT,
+        PRIMARY KEY (job, run_key)
+      )`,
+    )
+    .run();
+}
+
+async function claimCronRun(db: D1Database, job: string, runKey: string, details?: string | null): Promise<boolean> {
+  await ensureCronRunsTable(db);
+  const res = await db
+    .prepare(
+      `INSERT OR IGNORE INTO cron_runs (job, run_key, started_at, status, details)
+       VALUES (?, ?, ?, 'running', ?)`,
+    )
+    .bind(job, runKey, Date.now(), details ?? null)
+    .run();
+  return (res.meta?.changes ?? 0) === 1;
+}
+
+async function finishCronRun(
+  db: D1Database,
+  job: string,
+  runKey: string,
+  status: 'success' | 'failed',
+  details?: string | null,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE cron_runs
+         SET status = ?, finished_at = ?, details = COALESCE(?, details)
+       WHERE job = ? AND run_key = ?`,
+    )
+    .bind(status, Date.now(), details ?? null, job, runKey)
+    .run();
+}
+
+export async function withCronLock<T>(
+  db: D1Database,
+  job: string,
+  runKey: string,
+  fn: () => Promise<T>,
+  details?: string | null,
+): Promise<CronLockResult<T>> {
+  await ensureCronRunsTable(db);
+  const inserted = await db
+    .prepare(
+      `INSERT OR IGNORE INTO cron_runs (job, run_key, started_at, status, details)
+       VALUES (?, ?, ?, 'running', ?)`,
+    )
+    .bind(job, runKey, Date.now(), details ?? null)
+    .run();
+  if ((inserted.meta?.changes ?? 0) !== 1) {
+    return { ran: false, reason: 'locked' };
+  }
+  try {
+    const result = await fn();
+    await finishCronRun(db, job, runKey, 'success');
+    return { ran: true, result };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await finishCronRun(db, job, runKey, 'failed', message.slice(0, 2000)).catch(() => {});
+    throw err;
+  }
 }
 
 // ============================================================================
@@ -5627,41 +5820,195 @@ function cycle5Key(date = new Date()): string {
   return `cycle5-${cycle}`;
 }
 
-// ---- Cron handler (06:00 CET scan, 07:30/19:30 CET publish) ----
+async function emitCronFailure(
+  env: AppEnv,
+  job: string,
+  err: unknown,
+  severity: 'warn' | 'critical' = 'critical',
+): Promise<void> {
+  try {
+    await emitAdminAlert(env.DB, {
+      alertType: 'OPS_FAILURE',
+      severity,
+      sourceCode: 'cron',
+      refId: `${job}:${warsawDateKey()}`,
+      title: `Cron job ${job} failed`,
+      payload: {
+        job,
+        error: err instanceof Error ? err.message : String(err),
+        at: new Date().toISOString(),
+      },
+    });
+  } catch (alertErr) {
+    console.error(`[Cron ${job}] failed to emit alert:`, alertErr);
+  }
+}
+
+async function checkD1UsageAndAlert(
+  env: AppEnv,
+  settings: ToolSettingsConfig,
+  dateKey: string,
+): Promise<void> {
+  try {
+    const pageCountRes = await env.DB.prepare("PRAGMA page_count").all<{ page_count: number }>();
+    const pageSizeRes = await env.DB.prepare("PRAGMA page_size").all<{ page_size: number }>();
+    const pageCount = Number(pageCountRes.results?.[0]?.page_count ?? 0);
+    const pageSize = Number(pageSizeRes.results?.[0]?.page_size ?? 0);
+    if (!pageCount || !pageSize) return;
+
+    const usedBytes = pageCount * pageSize;
+    const limitBytes = 500 * 1024 * 1024;
+    const pct = (usedBytes / limitBytes) * 100;
+    if (pct >= settings.alerts.d1_usage_warn_pct) {
+      await emitAdminAlert(env.DB, {
+        alertType: 'OPS_FAILURE',
+        severity: 'warn',
+        sourceCode: 'd1-maintenance',
+        refId: `d1-quota-${dateKey}`,
+        title: 'D1 gần chạm ngưỡng Free Tier 500MB',
+        payload: {
+          used_mb: Math.round(usedBytes / 1024 / 1024),
+          pct: Math.round(pct * 10) / 10,
+          limit_mb: 500,
+        },
+      });
+    }
+  } catch (err) {
+    console.warn('[Maintenance] D1 usage check skipped:', err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function runMaintenance(env: AppEnv, settings: ToolSettingsConfig): Promise<void> {
+  const db = env.DB;
+  const now = Date.now();
+  const dateKey = warsawDateKey(new Date(now));
+
+  await cleanupOldAlerts(db, settings.alerts.alerts_retention_days);
+
+  const cutoff30dMs = now - 30 * 24 * 60 * 60 * 1000;
+    const auditCutoffSec = Math.floor((now - settings.alerts.audit_retention_days * 86400 * 1000) / 1000);
+  const jobs: Array<{ table: string; where: string; params: unknown[] }> = [
+    {
+      table: 'hot_hit_cache',
+      where: `fetched_at < datetime('now','-14 days') AND status != 'Đã đăng'`,
+      params: [],
+    },
+    { table: 'admin_audit_log', where: 'created_at < ?', params: [auditCutoffSec] },
+    {
+      table: 'sync_queue',
+      where: `status IN ('POSTED','FAILED','REJECTED','DONE','ERROR') AND updated_at < ?`,
+      params: [cutoff30dMs],
+    },
+    {
+      table: 'daily_proposals',
+      where: `status IN ('POSTED','FAILED','REJECTED','DONE','ERROR') AND updated_at < ?`,
+      params: [cutoff30dMs],
+    },
+    {
+      table: 'fb_post_queue',
+      where: `status IN ('POSTED','FAILED','REJECTED','DONE','ERROR') AND updated_at < ?`,
+      params: [cutoff30dMs],
+    },
+    {
+      table: 'fb_delayed_comments',
+      where: `status IN ('POSTED','FAILED','DONE','ERROR') AND created_at < ?`,
+      params: [cutoff30dMs],
+    },
+    { table: 'cron_runs', where: 'started_at < ?', params: [cutoff30dMs] },
+  ];
+
+  for (const job of jobs) {
+    try {
+      let total = 0;
+      for (let pass = 0; pass < 20; pass += 1) {
+        const res = await db
+          .prepare(
+            `DELETE FROM ${job.table}
+              WHERE rowid IN (SELECT rowid FROM ${job.table} WHERE ${job.where} LIMIT 500)`,
+          )
+          .bind(...job.params)
+          .run();
+        const changes = res.meta?.changes ?? 0;
+        total += changes;
+        if (changes < 500) break;
+      }
+      if (total > 0) console.log(`[Maintenance] ${job.table}: removed ${total}`);
+    } catch (err) {
+      console.warn(`[Maintenance] ${job.table} cleanup failed:`, err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  try {
+    await db.prepare("PRAGMA optimize").run();
+  } catch (err) {
+    console.warn('[Maintenance] PRAGMA optimize skipped:', err instanceof Error ? err.message : String(err));
+  }
+
+  await checkD1UsageAndAlert(env, settings, dateKey);
+}
+
+// ---- Cron handler: Warsaw-hour scan, windowed publish, hourly maintenance ----
 export async function scheduled(controller: ScheduledController, env: AppEnv, ctx: ExecutionContext): Promise<void> {
   const cron = controller?.cron || "";
   const now = new Date();
-  const warsawNow = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Warsaw" }));
-  const h = warsawNow.getHours();
-  const m = warsawNow.getMinutes();
+  const warsaw = warsawParts(now);
 
   ctx.waitUntil((async () => {
+    const settings = await loadToolSettings(env.DB);
+
     try {
-      // Chạy tất cả skill theo lịch Cron (độc lập, lỗi không làm sập)
-            await runScheduledSkills({ cron }, env, ctx);
-
-            // Mỗi giờ: dọn cảnh báo info/resolved cũ (lô <= 200, không chặn cron)
-            if (cron === "0 * * * *") {
-              await cleanupOldAlerts(env.DB);
-            }
-
-      // 06:00 CET: quét trend & tạo proposal → sync_queue (D1)
-      if (h === 6 && m === 0) {
-        await scanAndSyncProducts(env, ctx);
-      }
-      // 07:30 CET và 19:30 CET: tự động đăng bài từ hàng đợi D1 (proposals + fb_post_queue)
-      if ((h === 7 && m === 30) || (h === 19 && m === 30)) {
-        await publishScheduledPosts(env, ctx);
-      }
+      await runScheduledSkills({ cron }, env, ctx, settings);
     } catch (err) {
-      console.error(`Cron ${cron} failed:`, err instanceof Error ? err.message : String(err));
+      await emitCronFailure(env, 'skills', err, 'warn');
+    }
+
+    if (cron === "0 * * * *") {
+      try {
+        await withCronLock(env.DB, 'maintenance', `maintenance:${warsaw.dateKey}`, async () =>
+          runMaintenance(env, settings),
+        );
+      } catch (err) {
+        await emitCronFailure(env, 'maintenance', err, 'critical');
+      }
+    }
+
+    if (warsaw.hour === 6 && settings.scraper.enabled) {
+      try {
+        await withCronLock(env.DB, 'scan', `scan:${warsaw.dateKey}`, async () =>
+          scanAndSyncProducts(env, ctx, settings),
+        );
+      } catch (err) {
+        await emitCronFailure(env, 'scan', err, 'critical');
+      }
+    }
+
+    const morning = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.morning);
+    const evening = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.evening);
+    if (morning || evening) {
+      try {
+        const phase: PublishPhase = morning ? 'am' : 'pm';
+        await withCronLock(env.DB, 'publish', `publish:${warsaw.dateKey}:${phase}`, async () =>
+          publishScheduledPosts(env, ctx, settings, { phase, auto: true }),
+        );
+      } catch (err) {
+        await emitCronFailure(env, 'publish', err, 'critical');
+      }
     }
   })());
 }
 
 // ---- Quét wolka-centrum.eu & đẩy sản phẩm mới vào sync_queue (D1, single source of truth) ----
-async function scanAndSyncProducts(env: AppEnv, _ctx: ExecutionContext): Promise<void> {
+async function scanAndSyncProducts(
+  env: AppEnv,
+  _ctx: ExecutionContext,
+  settings?: ToolSettingsConfig,
+  options?: { manual?: boolean },
+): Promise<void> {
   const db = env.DB;
+  if (!options?.manual && settings && !settings.scraper.enabled) {
+    console.log('[Cron] Scraper disabled by tool_settings — skip scan.');
+    return;
+  }
   const now = Date.now();
 
   // SKU hiện có trong D1 products (single source of truth, không dùng local JSON)
@@ -5781,9 +6128,11 @@ async function processFbPostQueue(
   pageId: string,
   pageToken: string,
   today: string,
-  now: number
-): Promise<void> {
+  now: number,
+  maxNewPosts = 2,
+): Promise<number> {
   const db = env.DB;
+  let postedNew = 0;
 
   // 1) Hoàn tất các bài đang chờ thả bình luận đầu tiên (WAIT_COMMENT) từ lần chạy trước
   let waitingRows: FbPostQueueRow[] = [];
@@ -5794,13 +6143,13 @@ async function processFbPostQueue(
          FROM fb_post_queue
          WHERE status = 'WAIT_COMMENT' AND fb_post_id IS NOT NULL
          ORDER BY posted_at ASC
-         LIMIT 10`
+         LIMIT 10`,
       )
       .all<FbPostQueueRow>();
     waitingRows = waitingRes.results || [];
   } catch {
     // Bảng fb_post_queue chưa được tạo — bỏ qua an toàn
-    return;
+    return 0;
   }
 
   for (const row of waitingRows) {
@@ -5813,20 +6162,22 @@ async function processFbPostQueue(
       .run();
   }
 
-  // 2) Lấy tối đa 2 bài QUEUED đã đến giờ đăng
+  // 2) Lấy tối đa maxNewPosts bài QUEUED đã đến giờ đăng
   const dueRes = await db
     .prepare(
       `SELECT id, sku, name_pl, category, image_url, caption_pl, first_comment_pl, status, scheduled_at, posted_at, fb_post_id
        FROM fb_post_queue
        WHERE status = 'QUEUED' AND scheduled_at <= ?
        ORDER BY scheduled_at ASC
-       LIMIT 2`
+       LIMIT ?`,
     )
-    .bind(now)
+    .bind(now, maxNewPosts)
     .all<FbPostQueueRow>();
 
   const dueRows = dueRes.results || [];
   for (const row of dueRows) {
+    if (postedNew >= maxNewPosts) break;
+
     const fiveDaysAgo = now - 5 * 24 * 60 * 60 * 1000;
     const cycleCount = await db
       .prepare(`SELECT COUNT(*) as cnt FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?`)
@@ -5850,7 +6201,7 @@ async function processFbPostQueue(
         productSku: row.sku,
         productCategory: row.category,
       },
-      { deferComment: true }
+      { deferComment: true },
     );
 
     const ts = Date.now();
@@ -5867,7 +6218,7 @@ async function processFbPostQueue(
     const hasComment = Boolean((row.first_comment_pl || "").trim());
     await db
       .prepare(
-        `UPDATE fb_post_queue SET status = ?, fb_post_id = ?, posted_at = ?, updated_at = ? WHERE id = ?`
+        `UPDATE fb_post_queue SET status = ?, fb_post_id = ?, posted_at = ?, updated_at = ? WHERE id = ?`,
       )
       .bind(hasComment ? "WAIT_COMMENT" : "POSTED", result.postId, ts, ts, row.id)
       .run();
@@ -5875,14 +6226,14 @@ async function processFbPostQueue(
     await db
       .prepare(
         `INSERT OR IGNORE INTO post_history (id, date, sku, name_pl, category, pack_size, badge, hook_type, hook_text, status, fb_post_id, fb_post_url, posted_at, image_file, caption_pl, first_comment_pl, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, 'PUBLISHED', ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, 'PUBLISHED', ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         `ph_${row.id}`,
-        today,
-        row.sku,
-        row.name_pl,
-        row.category,
+                today,
+                row.sku,
+                row.name_pl,
+                row.category,
         result.postId,
         `https://facebook.com/${pageId}/posts/${result.postId}`,
         ts,
@@ -5890,7 +6241,7 @@ async function processFbPostQueue(
         row.caption_pl || row.name_pl,
         row.first_comment_pl || "",
         ts,
-        ts
+        ts,
       )
       .run();
 
@@ -5904,15 +6255,45 @@ async function processFbPostQueue(
         .run();
     }
 
+    postedNew += 1;
     console.log(`[Cron Queue] Auto-posted ${row.sku} → FB post ${result.postId}`);
   }
-}
 
-// ---- Đăng timed posts từ hàng đợi D1 (07:30 & 19:30 CET) ----
-async function publishScheduledPosts(env: AppEnv, _ctx: ExecutionContext): Promise<void> {
+  return postedNew;
+}
+async function publishScheduledPosts(
+  env: AppEnv,
+  _ctx: ExecutionContext,
+  settings?: ToolSettingsConfig,
+  options?: { phase?: PublishPhase; auto?: boolean; manual?: boolean },
+): Promise<void> {
   const db = env.DB;
+  const settingsResolved = settings ?? (await loadToolSettings(env.DB));
   const today = warsawDateKey();
   const now = Date.now();
+  const manual = options?.manual ?? false;
+  const phase = options?.phase ?? resolvePublishPhase(settingsResolved, new Date(now), manual);
+  if (!phase && !manual) {
+    console.log(`[Cron ${today}] Ngoài cửa sổ đăng bài — skip.`);
+    return;
+  }
+  const effectivePhase: PublishPhase = phase ?? 'am';
+
+  const maxPosts = Math.max(1, settingsResolved.facebook.max_posts_per_day);
+  const startOfDayMs = new Date(`${today}T00:00:00Z`).getTime();
+  const postedRow = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM post_history WHERE date = ? AND status = 'PUBLISHED') +
+         (SELECT COUNT(*) FROM fb_post_queue WHERE status = 'POSTED' AND posted_at >= ?) AS cnt`,
+    )
+    .bind(today, startOfDayMs)
+    .first<{ cnt: number }>();
+  let postedToday = Number(postedRow?.cnt ?? 0);
+  if (postedToday >= maxPosts) {
+    console.log(`[Cron ${today}] Đã đạt giới hạn ${maxPosts} bài/ngày — skip.`);
+    return;
+  }
 
   // Lấy token FB từ Worker Secrets (env.FB_PAGE_TOKEN), KHÔNG đọc D1.
   const { pageId, pageToken } = resolveFbCredentials(env);
@@ -5925,7 +6306,17 @@ async function publishScheduledPosts(env: AppEnv, _ctx: ExecutionContext): Promi
   }
 
   // Xử lý hàng đợi fb_post_queue (WAIT_COMMENT & QUEUED) trước
-  await processFbPostQueue(env, pageId, pageToken, today, now);
+  const queuePosted = await processFbPostQueue(
+    env,
+    pageId,
+    pageToken,
+    today,
+    now,
+    Math.max(0, maxPosts - postedToday),
+  );
+  postedToday += queuePosted;
+  if (postedToday >= maxPosts) return;
+  console.log(`[Cron ${today}] phase=${effectivePhase} limit=${maxPosts}/day posted=${postedToday}`);
 
   const proposals = await db
     .prepare(
@@ -5934,7 +6325,8 @@ async function publishScheduledPosts(env: AppEnv, _ctx: ExecutionContext): Promi
     .all<DailyProposalRow>();
 
   for (const proposal of proposals.results || []) {
-    // Khóa trùng danh mục trong ngày (xoay 5 hook, không cùng danh mục 2 bài liên tiếp)
+      if (postedToday >= maxPosts) break;
+      // Khóa trùng danh mục trong ngày (xoay 5 hook, không cùng danh mục 2 bài liên tiếp)
     const recentCat = await db
       .prepare(
         `SELECT 1 AS ok FROM post_history WHERE date = ? AND category = ? LIMIT 1`
@@ -6029,8 +6421,9 @@ async function publishScheduledPosts(env: AppEnv, _ctx: ExecutionContext): Promi
         )
         .run();
 
-      console.log(`[Cron] Auto-posted ${proposal.sku} → FB post ${result.postId}`);
-    } else {
+      postedToday += 1;
+            console.log(`[Cron] Auto-posted ${proposal.sku} → FB post ${result.postId}`);
+          } else {
       await db
         .prepare("UPDATE daily_proposals SET status = 'FAILED', updated_at = ? WHERE id = ?")
         .bind(now, proposal.id)
@@ -6144,9 +6537,10 @@ async function autoPostFbAlbum(
 // POST /api/admin/sync/scan — quét wolka-centrum.eu, đối chiếu D1 products, đẩy mới vào sync_queue
 app.post("/api/admin/sync/scan", async (c) => {
   const denied = await requireAdmin(c);
-  if (denied) return denied;
-  await scanAndSyncProducts(c.env, { waitUntil: (p: Promise<unknown>) => p } as unknown as ExecutionContext);
-  return c.json({ ok: true, message: "Đã quét wolka-centrum.eu và đẩy sản phẩm mới vào sync_queue (D1)." });
+    if (denied) return denied;
+    const settings = await loadToolSettings(c.env.DB);
+    await scanAndSyncProducts(c.env, { waitUntil: (p: Promise<unknown>) => p } as unknown as ExecutionContext, settings, { manual: true });
+    return c.json({ ok: true, message: "Đã quét wolka-centrum.eu và đẩy sản phẩm mới vào sync_queue (D1)." });
 });
 
 // POST /api/admin/sync/approve — duyệt sync_queue vào D1 products (admin panel)

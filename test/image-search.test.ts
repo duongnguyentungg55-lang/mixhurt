@@ -112,15 +112,25 @@ describe("AI Image Search", () => {
     expect(bigRes.status).toBe(413);
   });
 
-  it("uses Google Gemini Vision API when geminiApiKey is provided without needing Cloudflare AI", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          candidates: [
-            {
-              content: {
-                parts: [
+  it("uses Google Gemini Interactions API when geminiApiKey is provided without needing Cloudflare AI", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        expect(url).toBe("https://generativelanguage.googleapis.com/v1/interactions");
+        const headers = init?.headers as Record<string, string> | undefined;
+        expect(headers?.["x-goog-api-key"]).toBe("test-gemini-key");
+        const body = JSON.parse(String(init?.body));
+        expect(body.response_format).toEqual({ type: "text", mime_type: "application/json" });
+        expect(body.input.some((part: { type: string }) => part.type === "image")).toBe(true);
+
+        return new Response(
+          JSON.stringify({
+            steps: [
+              {
+                type: "model_output",
+                content: [
                   {
+                    type: "text",
                     text: JSON.stringify({
                       summary: "Perfumy damskie flakon 100ml",
                       category: "Perfumy, Kosmetyki i Zapachy",
@@ -133,26 +143,25 @@ describe("AI Image Search", () => {
                   },
                 ],
               },
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-
-    try {
-      const analysis = await analyzeImageForSearch({
-        geminiApiKey: "test-gemini-key",
-        imageDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
-        categories: ["Odzież", "Perfumy, Kosmetyki i Zapachy"],
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
       });
-      expect(analysis.aiUsed).toBe(true);
-      expect(analysis.model).toBe("gemini-3.5-flash-lite");
-      expect(analysis.category).toBe("Perfumy, Kosmetyki i Zapachy");
-      expect(analysis.productType).toBe("perfumy");
-      expect(analysis.keywords).toContain("perfumy");
-    } finally {
-      fetchSpy.mockRestore();
-    }
-  });
+
+      try {
+        const analysis = await analyzeImageForSearch({
+          geminiApiKey: "test-gemini-key",
+          imageDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+          categories: ["Odzież", "Perfumy, Kosmetyki i Zapachy"],
+        });
+        expect(analysis.aiUsed).toBe(true);
+        expect(analysis.model).toBe("gemini-4-hydrogen");
+        expect(analysis.category).toBe("Perfumy, Kosmetyki i Zapachy");
+        expect(analysis.productType).toBe("perfumy");
+        expect(analysis.keywords).toContain("perfumy");
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    });
 });
