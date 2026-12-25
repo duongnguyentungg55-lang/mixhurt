@@ -507,15 +507,15 @@
         <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3.5 items-stretch"></div>
 
         <div id="productTableWrap" class="hidden bg-white rounded-3xl border border-line shadow-xs overflow-x-auto">
-            <table class="w-full text-left border-collapse min-w-[820px]">
+            <table class="w-full text-left border-collapse min-w-[760px] lg:min-w-0 lg:table-fixed">
                 <thead>
                     <tr class="bg-surface border-b border-line text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        <th class="py-4 px-5" data-i18n="th_product">Produkt / SKU</th>
-                        <th class="py-4 px-3" data-i18n="th_variant">Rozmiary / Wariant</th>
-                        <th class="py-4 px-3 text-center" data-i18n="th_pack">Pakiet</th>
-                        <th id="thPriceMain" class="py-4 px-3 text-right">Cena netto (paczka)</th>
-                        <th id="thPriceCalc" class="py-4 px-3 text-right" data-i18n="th_price_calc">Przeliczenie (szt. × pak.)</th>
-                        <th class="py-4 px-5 text-right" data-i18n="th_quick_add">Szybkie dodawanie</th>
+                        <th class="py-3.5 px-3 lg:w-[32%]" data-i18n="th_product">Produkt / SKU</th>
+                        <th class="py-3.5 px-2 lg:w-[15%]" data-i18n="th_variant">Rozmiary / Wariant</th>
+                        <th class="py-3.5 px-2 text-center lg:w-[9%]" data-i18n="th_pack">Pakiet</th>
+                        <th id="thPriceMain" class="py-3.5 px-2 text-right lg:w-[13%]">Cena netto (paczka)</th>
+                        <th id="thPriceCalc" class="py-3.5 px-2 text-right lg:w-[16%]" data-i18n="th_price_calc">Przeliczenie (szt. × pak.)</th>
+                        <th class="py-3.5 px-3 text-right lg:w-[15%]" data-i18n="th_quick_add">Szybkie dodawanie</th>
                     </tr>
                 </thead>
                 <tbody id="productTableBody" class="divide-y divide-line text-sm"></tbody>
@@ -617,7 +617,7 @@
                             <span class="px-2.5 py-1 rounded-lg bg-muted border border-soft text-[11px] font-bold">DPD</span>
                             <span class="px-2.5 py-1 rounded-lg bg-muted border border-soft text-[11px] font-bold">InPost</span>
                             <span class="px-2.5 py-1 rounded-lg bg-muted border border-soft text-[11px] font-bold">COD</span>
-                            <span class="px-2.5 py-1 rounded-lg btn-cta text-[11px] font-bold text-white">Palety UE</span>
+                            <span class="px-2.5 py-1 rounded-lg btn-cta text-[11px] font-bold text-white" data-i18n="footer_pallets_eu">Palety UE</span>
                         </li>
                     </ul>
                 </div>
@@ -625,10 +625,10 @@
                 <div>
                     <h4 class="font-display font-bold text-sm uppercase tracking-wider mb-3" data-i18n="footer_contact">Szybki kontakt</h4>
                     <div class="space-y-2">
-                        <a id="footerWaLink" href="https://wa.me/48880659992" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00B871] hover:opacity-95 text-xs sm:text-sm text-white font-bold transition">
+                        <a id="footerWaLink" href="https://wa.me/48880659992" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00B871] hover:opacity-95 text-xs sm:text-sm text-white font-bold transition" data-i18n="footer_wa_btn">
                             WhatsApp Hurtownia
                         </a>
-                        <a id="footerMsgLink" href="https://m.me/61597170003642" target="_blank" rel="noopener" class="btn-sec flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm text-white font-bold transition">
+                        <a id="footerMsgLink" href="https://m.me/61597170003642" target="_blank" rel="noopener" class="btn-sec flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm text-white font-bold transition" data-i18n="footer_msg_btn">
                             Messenger Hurtownia
                         </a>
                         <button type="button" data-action="open-admin-entry" class="w-full py-2 rounded-xl bg-muted hover:opacity-85 border border-soft text-xs font-semibold transition cursor-pointer" data-i18n="footer_admin">

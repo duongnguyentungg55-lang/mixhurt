@@ -7400,6 +7400,9 @@ app.post("/api/broker/orders/evaluate", async (c) => {
 
 // Fallback for non-API routes -> delegate to Static Assets (SPA handling + dynamic SEO across ~15,000+ products)
 app.all("*", async (c) => {
+  if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
+    return c.json({ error: "Not found" }, 404);
+  }
   const assetRes = await c.env.ASSETS.fetch(c.req.raw);
   const contentType = assetRes.headers.get("content-type") || "";
   if (!contentType.includes("text/html") || c.req.path !== "/") {

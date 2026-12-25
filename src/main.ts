@@ -1411,21 +1411,21 @@ function renderCatalog() {
         const imgSrc = safeImageSrc(p.imageUrl);
         return `
           <tr data-quick-view="${escapeHtml(p.id)}" class="hover:bg-surface/70 transition cursor-pointer">
-            <td class="py-3.5 px-5">
-              <div class="flex items-center gap-3.5">
-                <div class="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line relative group/thumb flex items-center justify-center">
+            <td class="py-3 px-3">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line relative group/thumb flex items-center justify-center">
                   <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
                     getDisplayProductName(p),
-                  )}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" loading="lazy" decoding="async" class="js-prod-img hd-product-img w-full h-full object-contain cursor-zoom-in">
-                  <span class="pointer-events-none absolute bottom-1 right-1 px-1 py-0.5 rounded bg-navy-900/75 text-white text-[9px] font-bold opacity-85 group-hover/thumb:opacity-100">🔍</span>
+                  )}" data-hd-zoom="${escapeHtml(p.id)}" title="${escapeHtml(t("lb_zoom_in"))}" loading="lazy" decoding="async" class="js-prod-img hd-product-img w-full h-full object-contain cursor-zoom-in">
+                  <span class="pointer-events-none absolute bottom-0.5 right-0.5 px-1 py-0.5 rounded bg-navy-900/75 text-white text-[9px] font-bold opacity-85 group-hover/thumb:opacity-100">🔍</span>
                 </div>
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <p data-quick-view="${escapeHtml(
                     p.id,
-                  )}" class="font-bold text-navy-900 hover:text-amberbrand-600 cursor-pointer truncate max-w-xs">${escapeHtml(
+                  )}" class="font-bold text-navy-900 hover:text-amberbrand-600 cursor-pointer line-clamp-2 text-xs sm:text-sm leading-snug">${escapeHtml(
                     getDisplayProductName(p),
                   )}</p>
-                  <p class="text-[11px] font-mono text-slate-400">${
+                  <p class="text-[11px] font-mono text-slate-400 truncate">${
                     state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
                   }${escapeHtml(
                     translateCategory(p.category),
@@ -1433,32 +1433,32 @@ function renderCatalog() {
                 </div>
               </div>
             </td>
-            <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
-            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</td>
-            <td class="py-3.5 px-3 text-right font-display font-extrabold whitespace-nowrap">${
+            <td class="py-3 px-2 text-xs text-slate-600 truncate">${escapeHtml(p.variant || "—")}</td>
+            <td class="py-3 px-2 text-center text-xs font-bold text-navy-900 whitespace-nowrap">${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</td>
+            <td class="py-3 px-2 text-right font-display font-extrabold whitespace-nowrap text-xs sm:text-sm">${
               Number.isFinite(p.packPrice) && p.packPrice > 0
                 ? formatDisplayPLN(p.packPrice)
                 : `<span class="text-amberbrand-600 text-xs">${escapeHtml(t("price_on_request_short"))}</span>`
             }</td>
-            <td class="py-3.5 px-3 text-right whitespace-nowrap">${
+            <td class="py-3 px-2 text-right text-xs leading-tight">${
               Number.isFinite(p.packPrice) && p.packPrice > 0
                 ? formatPackBreakdownHtml(p)
                 : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
             }</td>
-            <td class="py-3.5 px-5">
-              <div class="flex items-center justify-end gap-2">
-                <div class="flex items-center border border-line rounded-xl bg-white">
+            <td class="py-3 px-3">
+              <div class="flex items-center justify-end gap-1.5">
+                <div class="flex items-center border border-line rounded-xl bg-white shrink-0">
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-7 h-8 font-bold text-slate-500 cursor-pointer">−</button>
-                  <span id="tqty-${escapeHtml(p.id)}" class="w-6 text-center text-xs font-bold">${qty}</span>
+                  } class="w-6 h-8 font-bold text-slate-500 cursor-pointer">−</button>
+                  <span id="tqty-${escapeHtml(p.id)}" class="w-5 text-center text-xs font-bold">${qty}</span>
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-7 h-8 font-bold text-slate-500 cursor-pointer">+</button>
+                  } class="w-6 h-8 font-bold text-slate-500 cursor-pointer">+</button>
                 </div>
                 <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                   isSoldOut ? "disabled" : ""
-                } class="px-3.5 py-2 ${
+                } class="px-2.5 py-2 whitespace-nowrap shrink-0 ${
                   isSoldOut
                     ? "bg-slate-200 text-slate-400"
                     : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
@@ -1619,10 +1619,10 @@ function renderPagination(totalItems: number) {
   // Direct Jump-to-Page control for fast browsing of 15,000+ products
   html += `
     <form id="paginationJumpForm" class="inline-flex items-center gap-1.5 ml-2 pl-2 border-l border-line">
-      <label for="paginationJumpInput" class="text-[11px] font-semibold text-slate-500">Strona</label>
+      <label for="paginationJumpInput" class="text-[11px] font-semibold text-slate-500">${escapeHtml(t("pagination_page"))}</label>
       <input id="paginationJumpInput" type="number" min="1" max="${totalPages}" value="${current}" class="w-16 px-2 py-1 rounded-xl border border-line bg-white text-xs font-bold text-navy-900 text-center focus:outline-none focus:border-navy-900">
       <span class="text-[11px] font-semibold text-slate-400">/ ${formatPlNumber(totalPages)}</span>
-      <button type="submit" class="px-2.5 py-1 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-bold transition cursor-pointer">Idź</button>
+      <button type="submit" class="px-2.5 py-1 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-bold transition cursor-pointer">${escapeHtml(t("pagination_go"))}</button>
     </form>
   `;
 

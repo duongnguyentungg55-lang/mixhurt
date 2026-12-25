@@ -257,6 +257,11 @@ const DICT = {
     nav_admin_title: "Panel Admina",
     wa_float_aria: "Kontakt przez WhatsApp",
     wa_float_title: "Napisz do nas na WhatsApp",
+    pagination_page: "Strona",
+    pagination_go: "Idź",
+    footer_pallets_eu: "Palety UE",
+    footer_wa_btn: "WhatsApp Hurtownia",
+    footer_msg_btn: "Messenger Hurtownia",
   },
   vi: {
     brand_sub: "KHO SỈ ĐA NGÀNH B2B",
@@ -503,6 +508,11 @@ const DICT = {
     nav_admin_title: "Trang quản trị",
     wa_float_aria: "Liên hệ qua WhatsApp",
     wa_float_title: "Nhắn tin WhatsApp cho chúng tôi",
+    pagination_page: "Trang",
+    pagination_go: "Đi",
+    footer_pallets_eu: "Pallet EU",
+    footer_wa_btn: "WhatsApp Kho sỉ",
+    footer_msg_btn: "Messenger Kho sỉ",
   },
   zh: {
     brand_sub: "综合批发中心 B2B",
@@ -746,6 +756,11 @@ const DICT = {
     nav_admin_title: "管理后台",
     wa_float_aria: "联系 WhatsApp",
     wa_float_title: "通过 WhatsApp 联系我们",
+    pagination_page: "页码",
+    pagination_go: "跳转",
+    footer_pallets_eu: "欧盟托盘",
+    footer_wa_btn: "WhatsApp 批发客服",
+    footer_msg_btn: "Messenger 批发客服",
   },
 } as const;
 

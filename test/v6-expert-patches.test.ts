@@ -288,5 +288,9 @@ describe("Expert v6.1 security, alerts, queue-clear, pick-route, and export patc
     expect(getText).toContain('"default_scope":"published"');
     expect(getText).not.toContain("test-admin-password-123");
     expect(getText).not.toContain("test-bot-token-secret");
+
+    const missingApi = await SELF.fetch("https://mixhurtwolka.shop/api/does-not-exist");
+    expect(missingApi.status).toBe(404);
+    expect(missingApi.headers.get("Content-Type") || "").toContain("application/json");
   });
 });
