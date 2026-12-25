@@ -215,4 +215,78 @@ describe("Expert v6.1 security, alerts, queue-clear, pick-route, and export patc
     expect(jsonData.count).toBeGreaterThanOrEqual(18);
     expect(jsonData.columns.length).toBe(38);
   });
+
+  it("persists Command Center v3.0 tool settings in D1 while enforcing hard invariants and auth", async () => {
+    const unauth = await SELF.fetch("https://mixhurtwolka.shop/api/admin/tools/settings");
+    expect(unauth.status).toBe(401);
+
+    const cookie = await loginAdmin();
+    const putRes = await SELF.fetch("https://mixhurtwolka.shop/api/admin/tools/settings", {
+      method: "PUT",
+      headers: {
+        Cookie: cookie,
+        Origin: "https://mixhurtwolka.shop",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        settings: {
+          pricing: { markup_percent: 25, price_rounding: 9 },
+          scraper: {
+            enabled: true,
+            slow_mode_delay_min_sec: 1,
+            slow_mode_delay_max_sec: 10,
+            max_items_per_shift: 40,
+            enabled_sources: ["ik", "hw", "invalid_src"],
+          },
+          ai: { model: "gemini-2.5-flash", fallback_model: "gemini-3.5-flash-lite", d1_media_max_kb: 9999 },
+          facebook: {
+            max_posts_per_day: 9,
+            min_gap_hours: 1,
+            album_max_images: 50,
+            block_prices_on_fb: false,
+            block_links_in_main_post: false,
+          },
+          broker: { wdt_enabled: true, merkandi_block_price_tags: false },
+          export: { baseline_since_date: "2026-12-24", default_scope: "published" },
+        },
+      }),
+    });
+    expect(putRes.status).toBe(200);
+    const saved = (await putRes.json()) as {
+      ok: boolean;
+      settings: {
+        pricing: { markup_percent: number; price_rounding: number };
+        scraper: { slow_mode_delay_min_sec: number; max_items_per_shift: number; enabled_sources: string[] };
+        ai: { model: string; d1_media_max_kb: number };
+        facebook: { max_posts_per_day: number; min_gap_hours: number; album_max_images: number; block_prices_on_fb: boolean; block_links_in_main_post: boolean };
+        broker: { wdt_enabled: boolean; merkandi_block_price_tags: boolean };
+        export: { baseline_since_date: string; default_scope: string };
+      };
+    };
+    expect(saved.ok).toBe(true);
+    expect(saved.settings.pricing.markup_percent).toBe(0);
+    expect(saved.settings.pricing.price_rounding).toBe(0);
+    expect(saved.settings.scraper.slow_mode_delay_min_sec).toBe(5);
+    expect(saved.settings.scraper.max_items_per_shift).toBe(40);
+    expect(saved.settings.scraper.enabled_sources).toEqual(["ik", "hw"]);
+    expect(saved.settings.ai.model).toBe("gemini-4-hydrogen");
+    expect(saved.settings.ai.d1_media_max_kb).toBe(720);
+    expect(saved.settings.facebook.max_posts_per_day).toBe(2);
+    expect(saved.settings.facebook.min_gap_hours).toBe(6);
+    expect(saved.settings.facebook.album_max_images).toBe(20);
+    expect(saved.settings.facebook.block_prices_on_fb).toBe(true);
+    expect(saved.settings.facebook.block_links_in_main_post).toBe(true);
+    expect(saved.settings.broker.wdt_enabled).toBe(false);
+    expect(saved.settings.broker.merkandi_block_price_tags).toBe(true);
+    expect(saved.settings.export.baseline_since_date).toBe("2026-12-24");
+
+    const getRes = await SELF.fetch("https://mixhurtwolka.shop/api/admin/tools/settings", {
+      headers: { Cookie: cookie },
+    });
+    expect(getRes.status).toBe(200);
+    const getText = await getRes.text();
+    expect(getText).toContain('"default_scope":"published"');
+    expect(getText).not.toContain("test-admin-password-123");
+    expect(getText).not.toContain("test-bot-token-secret");
+  });
 });

@@ -1611,6 +1611,380 @@ app.get("/api/admin/ops/status", async (c) => {
   });
 });
 
+const ALL_WHOLESALE_SOURCE_CODES = [
+  "ik", "hw", "wc", "w24", "wh", "wht", "wk",
+  "eh", "ch", "gd", "e24", "asg3", "hz", "hp",
+] as const;
+
+interface ToolSettingsConfig {
+  pricing: {
+    markup_percent: 0;
+    price_rounding: 0;
+    vat_rate: number;
+    currency: "PLN";
+  };
+  scraper: {
+    enabled: boolean;
+    slow_mode_delay_min_sec: number;
+    slow_mode_delay_max_sec: number;
+    max_items_per_shift: number;
+    auto_pause_on_antibot: boolean;
+    shift_hours_cet: string[];
+    enabled_sources: string[];
+  };
+  ai: {
+    model: string;
+    fallback_model: string;
+    hot_hit_cycle_days: number;
+    hot_hit_max_per_cycle: number;
+    vision_min_confidence: number;
+    media_target_px: number;
+    d1_media_max_kb: number;
+  };
+  facebook: {
+    graph_version: string;
+    max_posts_per_day: number;
+    min_gap_hours: number;
+    album_max_images: number;
+    dedup_sku_days: number;
+    first_comment_delay_sec: number;
+    block_prices_on_fb: true;
+    block_links_in_main_post: true;
+    schedule_windows_cet: {
+      morning: string;
+      noon_fallback: string;
+      evening: string;
+    };
+  };
+  alerts: {
+    poll_interval_sec: number;
+    alerts_retention_days: number;
+    audit_retention_days: number;
+    alert_on_antibot: boolean;
+    alert_on_fb_error: boolean;
+    d1_usage_warn_pct: number;
+  };
+  broker: {
+    zones: Array<{ name: string; opens_cet: string }>;
+    merkandi_block_price_tags: true;
+    wdt_enabled: false;
+  };
+  export: {
+    default_scope: "all" | "published" | "unpublished" | "hothit";
+    include_static_catalog: boolean;
+    include_utf8_bom: boolean;
+    baseline_since_date: string;
+    auto_backup_hour_cet: string;
+    backup_retention_days: number;
+  };
+}
+
+const DEFAULT_TOOL_SETTINGS: ToolSettingsConfig = {
+  pricing: { markup_percent: 0, price_rounding: 0, vat_rate: 23, currency: "PLN" },
+  scraper: {
+    enabled: true,
+    slow_mode_delay_min_sec: 5,
+    slow_mode_delay_max_sec: 12,
+    max_items_per_shift: 50,
+    auto_pause_on_antibot: true,
+    shift_hours_cet: ["06:00", "13:00"],
+    enabled_sources: [...ALL_WHOLESALE_SOURCE_CODES],
+  },
+  ai: {
+    model: "gemini-4-hydrogen",
+    fallback_model: "gemini-3.5-flash-lite",
+    hot_hit_cycle_days: 5,
+    hot_hit_max_per_cycle: 50,
+    vision_min_confidence: 0.72,
+    media_target_px: 1920,
+    d1_media_max_kb: 720,
+  },
+  facebook: {
+    graph_version: "v26.0",
+    max_posts_per_day: 2,
+    min_gap_hours: 6,
+    album_max_images: 20,
+    dedup_sku_days: 14,
+    first_comment_delay_sec: 45,
+    block_prices_on_fb: true,
+    block_links_in_main_post: true,
+    schedule_windows_cet: {
+      morning: "07:30-08:30",
+      noon_fallback: "12:00-13:00",
+      evening: "19:30-20:30",
+    },
+  },
+  alerts: {
+    poll_interval_sec: 90,
+    alerts_retention_days: 30,
+    audit_retention_days: 90,
+    alert_on_antibot: true,
+    alert_on_fb_error: true,
+    d1_usage_warn_pct: 80,
+  },
+  broker: {
+    zones: [
+      { name: "Chợ đêm / PCH", opens_cet: "03:00" },
+      { name: "EACC", opens_cet: "05:00" },
+      { name: "GD1–GD6", opens_cet: "07:00" },
+      { name: "ASG", opens_cet: "08:00" },
+      { name: "EUROPEAN", opens_cet: "08:30" },
+    ],
+    merkandi_block_price_tags: true,
+    wdt_enabled: false,
+  },
+  export: {
+    default_scope: "all",
+    include_static_catalog: true,
+    include_utf8_bom: true,
+    baseline_since_date: "2026-12-24",
+    auto_backup_hour_cet: "03:00",
+    backup_retention_days: 30,
+  },
+};
+
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function clampFloat(value: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n * 100) / 100));
+}
+
+function sanitizeTimeStr(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const s = value.trim().slice(0, 16);
+  return /^\d{2}:\d{2}(\s*-\s*\d{2}:\d{2})?$/.test(s) ? s : fallback;
+}
+
+function sanitizeModelId(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const s = value.trim();
+  return /^[a-zA-Z0-9._-]{3,64}$/.test(s) && !/^gemini-(2\.5|2\.0|1\.5)-|^gemini-4-argon$/i.test(s) ? s : fallback;
+}
+
+function normalizeToolSettings(raw: unknown): ToolSettingsConfig {
+  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const sc = obj.scraper && typeof obj.scraper === "object" ? (obj.scraper as Record<string, unknown>) : {};
+  const ai = obj.ai && typeof obj.ai === "object" ? (obj.ai as Record<string, unknown>) : {};
+  const fb = obj.facebook && typeof obj.facebook === "object" ? (obj.facebook as Record<string, unknown>) : {};
+  const fbw = fb.schedule_windows_cet && typeof fb.schedule_windows_cet === "object" ? (fb.schedule_windows_cet as Record<string, unknown>) : {};
+  const al = obj.alerts && typeof obj.alerts === "object" ? (obj.alerts as Record<string, unknown>) : {};
+  const br = obj.broker && typeof obj.broker === "object" ? (obj.broker as Record<string, unknown>) : {};
+  const ex = obj.export && typeof obj.export === "object" ? (obj.export as Record<string, unknown>) : {};
+
+  const delayMin = clampInt(sc.slow_mode_delay_min_sec, DEFAULT_TOOL_SETTINGS.scraper.slow_mode_delay_min_sec, 5, 60);
+  const delayMax = Math.max(delayMin, clampInt(sc.slow_mode_delay_max_sec, DEFAULT_TOOL_SETTINGS.scraper.slow_mode_delay_max_sec, 5, 120));
+
+  const validSourceSet = new Set<string>(ALL_WHOLESALE_SOURCE_CODES);
+  const enabledSources = Array.isArray(sc.enabled_sources)
+    ? Array.from(new Set(sc.enabled_sources.map((x) => String(x || "").toLowerCase()).filter((x) => validSourceSet.has(x))))
+    : [...DEFAULT_TOOL_SETTINGS.scraper.enabled_sources];
+
+  const shiftHours = Array.isArray(sc.shift_hours_cet)
+    ? sc.shift_hours_cet.map((x) => sanitizeTimeStr(x, "")).filter((x) => /^\d{2}:\d{2}$/.test(x)).slice(0, 6)
+    : [...DEFAULT_TOOL_SETTINGS.scraper.shift_hours_cet];
+
+  const zones = Array.isArray(br.zones) && br.zones.length > 0
+    ? br.zones.slice(0, 12).map((z, idx) => {
+        const zObj = z && typeof z === "object" ? (z as Record<string, unknown>) : {};
+        const fallbackZone = DEFAULT_TOOL_SETTINGS.broker.zones[idx] || { name: `Zone ${idx + 1}`, opens_cet: "07:00" };
+        const name = typeof zObj.name === "string" && zObj.name.trim() ? zObj.name.trim().slice(0, 48) : fallbackZone.name;
+        return { name, opens_cet: sanitizeTimeStr(zObj.opens_cet, fallbackZone.opens_cet) };
+      })
+    : DEFAULT_TOOL_SETTINGS.broker.zones.map((z) => ({ ...z }));
+
+  const scopeRaw = String(ex.default_scope || DEFAULT_TOOL_SETTINGS.export.default_scope);
+  const defaultScope: ToolSettingsConfig["export"]["default_scope"] =
+    scopeRaw === "published" || scopeRaw === "unpublished" || scopeRaw === "hothit" ? scopeRaw : "all";
+
+  const baselineRaw = typeof ex.baseline_since_date === "string" ? ex.baseline_since_date.trim() : "";
+  const baselineSince = /^\d{4}-\d{2}-\d{2}$/.test(baselineRaw)
+    ? baselineRaw
+    : DEFAULT_TOOL_SETTINGS.export.baseline_since_date;
+
+  return {
+    // Hard invariants preserved regardless of client input
+    pricing: { markup_percent: 0, price_rounding: 0, vat_rate: 23, currency: "PLN" },
+    scraper: {
+      enabled: typeof sc.enabled === "boolean" ? sc.enabled : DEFAULT_TOOL_SETTINGS.scraper.enabled,
+      slow_mode_delay_min_sec: delayMin,
+      slow_mode_delay_max_sec: delayMax,
+      max_items_per_shift: clampInt(sc.max_items_per_shift, DEFAULT_TOOL_SETTINGS.scraper.max_items_per_shift, 1, 200),
+      auto_pause_on_antibot: typeof sc.auto_pause_on_antibot === "boolean" ? sc.auto_pause_on_antibot : true,
+      shift_hours_cet: shiftHours.length > 0 ? shiftHours : ["06:00", "13:00"],
+      enabled_sources: enabledSources,
+    },
+    ai: {
+      model: sanitizeModelId(ai.model, DEFAULT_TOOL_SETTINGS.ai.model),
+      fallback_model: sanitizeModelId(ai.fallback_model, DEFAULT_TOOL_SETTINGS.ai.fallback_model),
+      hot_hit_cycle_days: clampInt(ai.hot_hit_cycle_days, DEFAULT_TOOL_SETTINGS.ai.hot_hit_cycle_days, 1, 30),
+      hot_hit_max_per_cycle: clampInt(ai.hot_hit_max_per_cycle, DEFAULT_TOOL_SETTINGS.ai.hot_hit_max_per_cycle, 5, 200),
+      vision_min_confidence: clampFloat(ai.vision_min_confidence, DEFAULT_TOOL_SETTINGS.ai.vision_min_confidence, 0.3, 0.99),
+      media_target_px: clampInt(ai.media_target_px, DEFAULT_TOOL_SETTINGS.ai.media_target_px, 1280, 1920),
+      d1_media_max_kb: clampInt(ai.d1_media_max_kb, DEFAULT_TOOL_SETTINGS.ai.d1_media_max_kb, 120, 720),
+    },
+    facebook: {
+      graph_version: FB_GRAPH_VER,
+      max_posts_per_day: clampInt(fb.max_posts_per_day, DEFAULT_TOOL_SETTINGS.facebook.max_posts_per_day, 1, 2),
+      min_gap_hours: clampInt(fb.min_gap_hours, DEFAULT_TOOL_SETTINGS.facebook.min_gap_hours, 6, 24),
+      album_max_images: clampInt(fb.album_max_images, DEFAULT_TOOL_SETTINGS.facebook.album_max_images, 1, 20),
+      dedup_sku_days: clampInt(fb.dedup_sku_days, DEFAULT_TOOL_SETTINGS.facebook.dedup_sku_days, 7, 90),
+      first_comment_delay_sec: clampInt(fb.first_comment_delay_sec, DEFAULT_TOOL_SETTINGS.facebook.first_comment_delay_sec, 30, 180),
+      block_prices_on_fb: true,
+      block_links_in_main_post: true,
+      schedule_windows_cet: {
+        morning: sanitizeTimeStr(fbw.morning, DEFAULT_TOOL_SETTINGS.facebook.schedule_windows_cet.morning),
+        noon_fallback: sanitizeTimeStr(fbw.noon_fallback, DEFAULT_TOOL_SETTINGS.facebook.schedule_windows_cet.noon_fallback),
+        evening: sanitizeTimeStr(fbw.evening, DEFAULT_TOOL_SETTINGS.facebook.schedule_windows_cet.evening),
+      },
+    },
+    alerts: {
+      poll_interval_sec: clampInt(al.poll_interval_sec, DEFAULT_TOOL_SETTINGS.alerts.poll_interval_sec, 30, 300),
+      alerts_retention_days: clampInt(al.alerts_retention_days, DEFAULT_TOOL_SETTINGS.alerts.alerts_retention_days, 7, 180),
+      audit_retention_days: clampInt(al.audit_retention_days, DEFAULT_TOOL_SETTINGS.alerts.audit_retention_days, 14, 365),
+      alert_on_antibot: typeof al.alert_on_antibot === "boolean" ? al.alert_on_antibot : true,
+      alert_on_fb_error: typeof al.alert_on_fb_error === "boolean" ? al.alert_on_fb_error : true,
+      d1_usage_warn_pct: clampInt(al.d1_usage_warn_pct, DEFAULT_TOOL_SETTINGS.alerts.d1_usage_warn_pct, 50, 95),
+    },
+    broker: {
+      zones,
+      merkandi_block_price_tags: true,
+      wdt_enabled: false,
+    },
+    export: {
+      default_scope: defaultScope,
+      include_static_catalog: typeof ex.include_static_catalog === "boolean" ? ex.include_static_catalog : true,
+      include_utf8_bom: typeof ex.include_utf8_bom === "boolean" ? ex.include_utf8_bom : true,
+      baseline_since_date: baselineSince,
+      auto_backup_hour_cet: sanitizeTimeStr(ex.auto_backup_hour_cet, DEFAULT_TOOL_SETTINGS.export.auto_backup_hour_cet),
+      backup_retention_days: clampInt(ex.backup_retention_days, DEFAULT_TOOL_SETTINGS.export.backup_retention_days, 7, 90),
+    },
+  };
+}
+
+async function ensureToolSettingsTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS tool_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        settings_json TEXT NOT NULL,
+        updated_by TEXT,
+        updated_at INTEGER NOT NULL
+      )`,
+    )
+    .run();
+}
+
+// GET /api/admin/tools/settings — Full persistent tool settings + storefront public settings + baseline marker
+app.get("/api/admin/tools/settings", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const db = c.env.DB;
+  let savedRow: { settings_json?: string; updated_by?: string; updated_at?: number } | null = null;
+  try {
+    await ensureToolSettingsTable(db);
+    savedRow = await db
+      .prepare("SELECT settings_json, updated_by, updated_at FROM tool_settings WHERE id = 1")
+      .first<{ settings_json?: string; updated_by?: string; updated_at?: number }>();
+  } catch {
+    savedRow = null;
+  }
+
+  let parsed: unknown = null;
+  if (savedRow?.settings_json) {
+    try {
+      parsed = JSON.parse(savedRow.settings_json);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  let baselineMarker: { since_date?: string; created_at?: number } | null = null;
+  try {
+    const markerRow = await db
+      .prepare("SELECT details_json, created_at FROM admin_audit_log WHERE action = 'QUEUE_BASELINE_RESET' ORDER BY created_at DESC LIMIT 1")
+      .first<{ details_json?: string; created_at?: number }>();
+    if (markerRow?.details_json) {
+      const det = JSON.parse(markerRow.details_json) as Record<string, unknown>;
+      baselineMarker = {
+        since_date: typeof det.since_date === "string" ? det.since_date : "2026-12-24",
+        created_at: markerRow.created_at,
+      };
+    }
+  } catch {
+    baselineMarker = null;
+  }
+
+  const storeRow = await getSettingsRow(db);
+  const { pageId, pageToken } = resolveFbCredentials(c.env);
+  const fbSaved = await getFbConfigRow(db);
+
+  return c.json({
+    ok: true,
+    settings: normalizeToolSettings(parsed),
+    updatedAt: savedRow?.updated_at ?? 0,
+    updatedBy: savedRow?.updated_by ?? null,
+    baselineMarker,
+    store: serializePublicSettings(storeRow),
+    facebook: {
+      pageId: pageId || fbSaved?.page_id || DEFAULT_FB_PAGE_ID,
+      pageName: fbSaved?.page_name || "",
+      hasToken: Boolean(pageToken.trim()),
+      maskedToken: maskFbToken(pageToken.trim()),
+      graphApiVersion: FB_GRAPH_VER,
+    },
+  });
+});
+
+// PUT /api/admin/tools/settings — Validate & persist settings for all 6 tools inside D1
+app.put("/api/admin/tools/settings", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+
+  const payload = body && typeof body === "object" && "settings" in (body as Record<string, unknown>)
+    ? (body as Record<string, unknown>).settings
+    : body;
+
+  const normalized = normalizeToolSettings(payload);
+  const now = Math.floor(Date.now() / 1000);
+  const db = c.env.DB;
+  await ensureToolSettingsTable(db);
+  await db
+    .prepare(
+      `INSERT INTO tool_settings (id, settings_json, updated_by, updated_at)
+       VALUES (1, ?, 'admin', ?)
+       ON CONFLICT(id) DO UPDATE SET
+         settings_json = excluded.settings_json,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(JSON.stringify(normalized), now)
+    .run();
+
+  await writeAdminAuditLog(db, "TOOLS_SETTINGS_UPDATE", {
+    model: normalized.ai.model,
+    scraper_enabled: normalized.scraper.enabled,
+    enabled_sources_count: normalized.scraper.enabled_sources.length,
+    fb_max_posts_per_day: normalized.facebook.max_posts_per_day,
+    baseline_since_date: normalized.export.baseline_since_date,
+  });
+
+  return c.json({ ok: true, settings: normalized, updatedAt: now });
+});
+
 // GET /api/admin/scraper/status — Scraper checkpoints & recent runs for Command Center Bot 1 panel
 app.get("/api/admin/scraper/status", async (c) => {
   if (!(await isAuthenticatedAdmin(c))) {
@@ -3595,7 +3969,7 @@ app.post("/api/admin/gemini", async (c) => {
     return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
   }
 
-  const rawModel = typeof body.model === "string" ? body.model.trim() : "gemini-3-flash-preview";
+  const rawModel = typeof body.model === "string" ? body.model.trim() : "gemini-4-hydrogen";
   if (!/^[a-zA-Z0-9._-]{3,80}$/.test(rawModel)) {
     return c.json({ error: "Nieprawidłowa nazwa modelu Gemini." }, 400);
   }
@@ -3615,8 +3989,7 @@ app.post("/api/admin/gemini", async (c) => {
     const candidateModels = Array.from(
       new Set([
         rawModel,
-        "gemini-3-flash-preview",
-        "gemini-3.6-flash",
+        "gemini-4-hydrogen",
         "gemini-3.5-flash-lite",
       ]),
     );
