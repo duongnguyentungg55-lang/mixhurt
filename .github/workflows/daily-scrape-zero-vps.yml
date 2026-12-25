@@ -38,6 +38,7 @@ jobs:
 
       - name: Probe 14 sources (+ alias)
         working-directory: scraper-engine
+        continue-on-error: true
         run: python -m scraper_engine.cli --mode probe
 
       - name: Ingest delta (if present)
@@ -48,3 +49,13 @@ jobs:
           SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
           SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Pipeline summary
+        working-directory: scraper-engine
+        run: |
+          if [ -f out/offers.jsonl ]; then
+            echo "Delta offers: $(wc -l < out/offers.jsonl) records — ingest step ran."
+          else
+            echo "No scraper-engine/out/offers.jsonl: ingest skipped."
+            echo "This workflow currently probes sources only; a producer/crawler step is required to create new offers before ingest."
+          fi
