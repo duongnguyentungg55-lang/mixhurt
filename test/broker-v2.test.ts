@@ -55,7 +55,6 @@ describe("Bot 5 — order guard", () => {
       items: [{ productId: "p1", cartons: 2 }],
       products,
       existingOrderCodes: new Set(),
-      wdtProof: "proof",
     });
     expect(r.ok).toBe(false);
     expect(r.errors[0]?.code).toBe("BELOW_MIN_FLOOR_PRICE");
@@ -68,24 +67,11 @@ describe("Bot 5 — order guard", () => {
       items: [{ productId: "p2", cartons: 1 }],
       products,
       existingOrderCodes: new Set(["MW-1"]),
-      wdtProof: "proof",
     });
     expect(r.errors.some((e) => e.code === "DUPLICATE_ORDER_CODE")).toBe(true);
   });
 
-  it("requires WDT proof before confirmation", () => {
-    const r = evaluateBrokerOrder({
-      orderCode: "MW-2",
-      items: [{ productId: "p2", cartons: 3 }],
-      products,
-      existingOrderCodes: new Set(),
-      wdtProof: "pending",
-    });
-    expect(r.wdtStatus).toBe("WDT_PENDING_PROOF");
-    expect(r.errors.some((e) => e.code === "WDT_PENDING_PROOF")).toBe(true);
-  });
-
-  it("passes a valid order and returns WDT_0", () => {
+  it("passes a valid order with zero tax/WDT fields", () => {
     const r = evaluateBrokerOrder({
       orderCode: "MW-3",
       items: [
@@ -94,10 +80,9 @@ describe("Bot 5 — order guard", () => {
       ],
       products,
       existingOrderCodes: new Set(),
-      wdtProof: "proof",
     });
     expect(r.ok).toBe(true);
-    expect(r.wdtStatus).toBe("WDT_0");
     expect(r.totalCartons).toBe(3);
+    expect("wdtStatus" in r).toBe(false);
   });
 });

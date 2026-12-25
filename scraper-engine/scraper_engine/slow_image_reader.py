@@ -10,10 +10,12 @@ Rules:
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import sqlite3
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 MIN_BYTES = 10_240
 MAX_JPG_BYTES = 3_800_000
@@ -26,6 +28,23 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 class ImageRejected(ValueError):
     pass
+
+
+def validate_public_image_url(url: str) -> str:
+    """Reject non-HTTP(S) schemes, localhost, and private/link-local IP targets (SSRF guard)."""
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme not in {"http", "https"}:
+        raise ImageRejected(f"IMAGE_URL_SCHEME_FORBIDDEN:{parsed.scheme or 'none'}")
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in {"localhost", "metadata.google.internal"} or host.endswith(".local"):
+        raise ImageRejected(f"IMAGE_URL_HOST_FORBIDDEN:{host or 'empty'}")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return parsed.geturl()
+    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+        raise ImageRejected(f"IMAGE_URL_IP_FORBIDDEN:{host}")
+    return parsed.geturl()
 
 
 def sha256_bytes(data: bytes) -> str:

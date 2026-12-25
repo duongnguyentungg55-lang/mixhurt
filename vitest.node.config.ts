@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
-// Node-only run for pure-function tests (no workerd/miniflare), used when the
-// Cloudflare pool cannot start on this host. `npm test` still uses the full D1 suite.
+// Node-only run for pure-function tests (no workerd/miniflare), safe on Windows
+// and fast CI checks. Run `npm run test:cf` on Linux/CI for the full D1 suite.
 export default defineConfig({
   test: {
     environment: "node",

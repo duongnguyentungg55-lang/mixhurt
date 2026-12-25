@@ -237,6 +237,10 @@
                     <i data-lucide="bell-alert" class="w-4 h-4"></i>
                     <span>Cảnh báo & Điều khiển</span>
                   </button>
+                  <button onclick="UI.switchTab('tools')" id="tab-tools" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+                    <i data-lucide="wrench" class="w-4 h-4"></i>
+                    <span>Điều hành Tool &amp; Excel/Sheet</span>
+                  </button>
                 </nav>
     </div>
   </header>
@@ -1021,10 +1025,16 @@
         <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-extrabold text-white">Cảnh báo hệ thống</h2>
+              <h2 class="text-sm font-extrabold text-white">Cảnh báo hệ thống (Bot 4 — Thay thế Telegram)</h2>
               <p class="text-[11px] text-mhw-muted">Nguồn: /api/admin/alerts (admin session, no-store, tối đa 50 dòng). Polling 90s, tự dừng khi tab ẩn.</p>
             </div>
             <div class="flex items-center gap-2">
+              <select id="alertsFilterStatus" onchange="AlertsPanel.load()" class="px-2.5 py-1.5 rounded-lg bg-mhw-bg border border-mhw-border text-xs text-white">
+                <option value="open">Đang mở (open)</option>
+                <option value="ack">Đã nhận (ack)</option>
+                <option value="resolved">Đã xử lý (resolved)</option>
+                <option value="all">Tất cả (all)</option>
+              </select>
               <span id="alertsStatus" class="text-[11px] font-mono text-mhw-muted">Đang tải...</span>
               <button type="button" id="btnAlertsRefresh" onclick="AlertsPanel.load()" class="px-3 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Làm mới</button>
             </div>
@@ -1045,7 +1055,189 @@
               <tbody id="alertsBody" class="font-mono"></tbody>
             </table>
           </div>
-          <div id="alertsEmpty" class="hidden text-center py-6 text-mhw-muted">Không có cảnh báo mở.</div>
+          <div id="alertsEmpty" class="hidden text-center py-6 text-mhw-muted">Không có cảnh báo phù hợp.</div>
+        </div>
+      </section>
+
+  <!-- ==================== TAB 7: ĐIỀU HÀNH TỪNG BỘ TOOL & XUẤT EXCEL / GOOGLE SHEET ==================== -->
+      <section id="view-tools" class="hidden space-y-5">
+        <!-- Ops Overview -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-white">Trung tâm điều hành từng bộ Tool riêng lẻ (v6.1 Zero-VPS / No-Telegram)</h2>
+              <p class="text-[11px] text-mhw-muted">Tất cả API đều bảo vệ bằng phiên Admin + CSRF + Timing-Safe X-API-Key. Không lộ secret ra trình duyệt.</p>
+            </div>
+            <button type="button" onclick="ToolsHub.refreshAll()" class="px-3 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Làm mới toàn bộ</button>
+          </div>
+          <div id="opsSummaryGrid" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs"></div>
+          <div id="opsSecretsRow" class="flex flex-wrap gap-1.5 pt-1 text-[11px] font-mono"></div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+          <!-- BOT 6: Full Catalog Export (Excel / Google Sheets) -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 6 — Xuất Excel / Google Sheet đầy đủ tất cả sản phẩm</h3>
+                <p class="text-[11px] text-mhw-muted">Xuất toàn bộ 38 cột (Netto/Brutto +23%, giá sàn, kho, zone/quầy, mô tả, ảnh Full HD, ghi chú bot). CSV có UTF-8 BOM mở thẳng Excel giữ đủ dấu Ba Lan &amp; Việt.</p>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-mhw-limeDim text-mhw-lime text-[10px] font-mono font-bold">38 cột</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label class="text-[11px] text-mhw-muted space-y-1">
+                <span>Phạm vi sản phẩm</span>
+                <select id="exportScope" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-xs text-white">
+                  <option value="all">Tất cả (D1 + Static Catalog)</option>
+                  <option value="published">Chỉ đang hiển thị (is_published=1)</option>
+                  <option value="unpublished">Chỉ chưa đăng (is_published=0)</option>
+                  <option value="hothit">Chỉ Hot Hit / Bestseller</option>
+                </select>
+              </label>
+              <label class="text-[11px] text-mhw-muted flex items-end gap-2 pb-2">
+                <input type="checkbox" id="exportIncludeStatic" checked class="accent-lime-400" />
+                <span>Gộp catalog tĩnh (9.137+ SP)</span>
+              </label>
+              <div class="text-[11px] font-mono text-mhw-muted flex items-end justify-end pb-2" id="exportStatus">Sẵn sàng xuất</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="ToolsHub.downloadExport('csv')" class="px-3 py-2 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Tải Excel (.csv UTF-8 BOM)</button>
+              <button type="button" onclick="ToolsHub.downloadExport('tsv')" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-white text-xs font-bold">Tải Google Sheet (.tsv)</button>
+              <button type="button" onclick="ToolsHub.downloadExport('json')" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-white text-xs font-bold">Tải JSON đầy đủ</button>
+              <button type="button" onclick="ToolsHub.copySheetsTsv()" class="px-3 py-2 rounded-lg bg-sky-600/20 border border-sky-500/40 text-sky-300 text-xs font-bold">Copy dán thẳng Google Sheet</button>
+            </div>
+            <div class="rounded-xl bg-mhw-bg border border-mhw-border p-3 text-[11px] font-mono text-mhw-muted space-y-1">
+              <div class="text-white font-bold">Endpoint đồng bộ Google Apps Script 2 chiều (Bearer SHEETS_SYNC_SECRET):</div>
+              <div>GET /api/internal/sheets/products?offset=0&amp;limit=500&amp;published=all</div>
+              <div>POST /api/internal/sheets/products/batch (tối đa 200 dòng/lần)</div>
+            </div>
+          </div>
+
+          <!-- BOT 3: Pending Unpublished Queue & Clear Images -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 3 — Facebook Album 20 ảnh &amp; Hàng chờ chưa đăng (v26.0)</h3>
+                <p class="text-[11px] text-mhw-muted">0 giá trên FB • Bearer Header • Deep link từng ảnh • First Comment +45s. Xóa hàng chờ không chạm sản phẩm đang live hay đơn hàng.</p>
+              </div>
+              <button type="button" onclick="ToolsHub.loadQueue()" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-white font-bold">Tải hàng chờ</button>
+            </div>
+            <div id="queueSummaryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <label class="flex items-center gap-1.5 text-[11px] text-amber-300">
+                <input type="checkbox" id="chkClearUnpublishedProductImgs" class="accent-rose-500" />
+                <span>Xóa cả ảnh liên kết của SP nháp chưa đăng (is_published=0)</span>
+              </label>
+              <button type="button" onclick="ToolsHub.clearPendingQueue()" class="px-3 py-2 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/50 text-rose-200 text-xs font-bold">Xóa hết ảnh &amp; danh sách chờ chưa đăng</button>
+            </div>
+            <div id="queueActionStatus" class="text-[11px] font-mono text-mhw-muted"></div>
+            <div class="max-h-48 overflow-y-auto border border-mhw-border rounded-xl">
+              <table class="w-full text-[11px] font-mono">
+                <thead class="bg-mhw-bg text-mhw-muted">
+                  <tr class="text-left">
+                    <th class="p-2">Nguồn</th>
+                    <th class="p-2">SKU</th>
+                    <th class="p-2">Tên / Nội dung</th>
+                    <th class="p-2">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody id="fbQueueBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- BOT 1: Scraper Engine & 14 Wholesale Sources -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 1 — Scraper Engine (14 nguồn sỉ &amp; Slow Mode)</h3>
+                <p class="text-[11px] text-mhw-muted">1 luồng/nguồn • nghỉ 5–12s/trang • dừng ngay HTTP 401/403/429/503/CAPTCHA • quản lý cờ paused_antibot.</p>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="ToolsHub.loadScraper()" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-white font-bold">Làm mới</button>
+                <button type="button" onclick="ToolsHub.triggerSyncScan()" class="px-2.5 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Chạy quét nhanh</button>
+              </div>
+            </div>
+            <div id="scraperStatusMsg" class="text-[11px] font-mono text-mhw-muted"></div>
+            <div class="max-h-56 overflow-y-auto border border-mhw-border rounded-xl">
+              <table class="w-full text-[11px] font-mono">
+                <thead class="bg-mhw-bg text-mhw-muted">
+                  <tr class="text-left">
+                    <th class="p-2">Mã</th>
+                    <th class="p-2">Nguồn</th>
+                    <th class="p-2">Tầng</th>
+                    <th class="p-2">Checkpoint</th>
+                    <th class="p-2">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="scraperSourcesBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- BOT 5: Broker & Pick Route (03:00 -> 08:30+) -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 5 — Tuyến nhặt hàng Wólka &amp; Công cụ Broker (0 WDT)</h3>
+                <p class="text-[11px] text-mhw-muted">Chợ đêm 03:00 → EACC 05:00 → GD1–GD6 07:00 → ASG 08:00 → EUROPEAN 08:30+ (lấy từ DB nhà cung cấp &amp; ghi chú đơn).</p>
+              </div>
+              <button type="button" onclick="ToolsHub.loadPickRoute()" class="px-2.5 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Tải tuyến nhặt</button>
+            </div>
+            <div id="pickRouteStatus" class="text-[11px] font-mono text-mhw-muted"></div>
+            <div class="max-h-44 overflow-y-auto border border-mhw-border rounded-xl">
+              <table class="w-full text-[11px] font-mono">
+                <thead class="bg-mhw-bg text-mhw-muted">
+                  <tr class="text-left">
+                    <th class="p-2">Giờ</th>
+                    <th class="p-2">Khu/Quầy</th>
+                    <th class="p-2">Đơn</th>
+                    <th class="p-2">SKU</th>
+                    <th class="p-2">SL</th>
+                  </tr>
+                </thead>
+                <tbody id="pickRouteBody"></tbody>
+              </table>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <div class="space-y-1">
+                <div class="text-[11px] font-bold text-white">Kiểm tra XML Merkandi (chặn thẻ giá)</div>
+                <textarea id="merkandiXmlInput" rows="2" class="w-full p-2 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] font-mono text-white" placeholder="<item><sku>MHW-1</sku><name>Test</name><image>https://cdn.test/a.jpg</image></item>"></textarea>
+                <button type="button" onclick="ToolsHub.testMerkandi()" class="px-2.5 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">Kiểm tra XML</button>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[11px] font-bold text-white">Điều khiển Bot 2 (AI / Vision) &amp; Kiểm toán</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" onclick="UI.switchTab('vision')" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">Mở AI Vision</button>
+                  <button type="button" onclick="UI.switchTab('hothit')" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">Mở Hot Hit</button>
+                  <button type="button" onclick="UI.switchTab('alerts')" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">Mở Alerts</button>
+                  <button type="button" onclick="ToolsHub.loadAuditLog()" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-mhw-lime font-bold">Tải Audit Log</button>
+                </div>
+                <div id="merkandiResult" class="text-[11px] font-mono text-mhw-muted pt-1"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audit Log Table -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-white">Nhật ký thao tác quản trị (admin_audit_log)</h3>
+            <button type="button" onclick="ToolsHub.loadAuditLog()" class="px-2.5 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-white font-bold">Làm mới</button>
+          </div>
+          <div class="max-h-48 overflow-y-auto border border-mhw-border rounded-xl">
+            <table class="w-full text-[11px] font-mono">
+              <thead class="bg-mhw-bg text-mhw-muted">
+                <tr class="text-left">
+                  <th class="p-2">Thời gian</th>
+                  <th class="p-2">Hành động</th>
+                  <th class="p-2">Người thực hiện</th>
+                  <th class="p-2">Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="auditLogBody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -2999,15 +3191,19 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
      */
     const UI = (() => {
       const switchTab = (tabName) => {
-        ['workspace', 'trends', 'vision', 'autopilot', 'hothit', 'alerts'].forEach(t => {
-          document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
+        ['workspace', 'trends', 'vision', 'autopilot', 'hothit', 'alerts', 'tools'].forEach(t => {
+          const view = document.getElementById(`view-${t}`);
+          if (view) view.classList.toggle('hidden', t !== tabName);
           const btn = document.getElementById(`tab-${t}`);
-          btn.className = t === tabName
-            ? 'tab-active px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition'
-            : 'tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition';
+          if (btn) {
+            btn.className = t === tabName
+              ? 'tab-active px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0'
+              : 'tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0';
+          }
         });
         if (tabName === 'alerts') AlertsPanel.load();
         if (tabName === 'autopilot') AutoPilot.syncUI();
+        if (tabName === 'tools') ToolsHub.refreshAll();
       };
 
       const openModal = (id) => document.getElementById(id).classList.remove('hidden');
@@ -4047,23 +4243,36 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             return res.json();
           };
 
-          const el = (tag, props, text) => {
+          const el = (tag, props, content) => {
             const node = document.createElement(tag);
             if (props) Object.assign(node, props);
-            if (text !== undefined && text !== null) node.textContent = String(text);
+            if (Array.isArray(content)) {
+              for (const child of content) {
+                if (child instanceof Node) node.appendChild(child);
+                else if (child !== undefined && child !== null) node.appendChild(document.createTextNode(String(child)));
+              }
+            } else if (content instanceof Node) {
+              node.appendChild(content);
+            } else if (content !== undefined && content !== null) {
+              node.textContent = String(content);
+            }
             return node;
           };
 
           const actionButton = (id, label, next) => {
             const btn = el('button', {
               type: 'button',
-              className: 'px-2 py-1 rounded border border-mhw-border text-[10px] font-bold',
+              className: 'px-2 py-1 rounded border border-mhw-border hover:border-mhw-lime text-[10px] font-bold',
               textContent: label,
             });
             btn.addEventListener('click', async () => {
               btn.disabled = true;
               try {
-                const res = await fetch(`/api/admin/alerts/${id}/${next}`, { method: 'POST', credentials: 'same-origin' });
+                const res = await fetch(`/api/admin/alerts/${encodeURIComponent(String(id))}/${next}`, {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 await load();
               } catch (err) {
@@ -4087,6 +4296,10 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             if (empty) empty.classList.add('hidden');
             for (const alert of alerts) {
               const tr = el('tr', { className: 'border-b border-mhw-border/60 align-top' });
+              const actions = el('div', { className: 'flex gap-1' }, [
+                actionButton(alert.id, 'ACK', 'ack'),
+                actionButton(alert.id, 'RESOLVE', 'resolve'),
+              ]);
               tr.append(
                 el('td', { className: 'py-1.5 pr-2 text-amber-300' }, alert.severity),
                 el('td', { className: 'py-1.5 pr-2' }, alert.event_type),
@@ -4094,10 +4307,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
                 el('td', { className: 'py-1.5 pr-2 text-mhw-lime' }, alert.occurrence_count),
                 el('td', { className: 'py-1.5 pr-2' }, alert.status),
                 el('td', { className: 'py-1.5 pr-2 text-mhw-muted' }, new Date(Number(alert.created_at)).toLocaleString()),
-                el('td', {}, el('div', { className: 'flex gap-1' }, [
-                  actionButton(alert.id, 'ACK', 'ack'),
-                  actionButton(alert.id, 'RESOLVE', 'resolve'),
-                ])),
+                el('td', {}, actions),
               );
               body.appendChild(tr);
             }
@@ -4105,11 +4315,13 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
 
           const load = async () => {
             const status = document.getElementById('alertsStatus');
+            const filterEl = document.getElementById('alertsFilterStatus');
+            const filterStatus = filterEl ? filterEl.value : 'open';
             try {
-              const data = await apiGet('/api/admin/alerts?status=open&limit=50');
+              const data = await apiGet(`/api/admin/alerts?status=${encodeURIComponent(filterStatus)}&limit=50`);
               const alerts = Array.isArray(data.alerts) ? data.alerts : [];
               render(alerts);
-              if (status) status.textContent = `${alerts.length} cảnh báo mở · ${new Date().toLocaleTimeString()}`;
+              if (status) status.textContent = `${alerts.length} cảnh báo (${filterStatus}) · ${new Date().toLocaleTimeString()}`;
             } catch (err) {
               if (status) status.textContent = 'Lỗi tải cảnh báo: ' + err.message;
             }
@@ -4129,6 +4341,322 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           });
 
           return { load, start, stop };
+        })();
+
+        /**
+         * 15. TOOLS HUB — Điều hành từng bộ Tool riêng lẻ (textContent-only, zero innerHTML)
+         */
+        const ToolsHub = (() => {
+          const mk = (tag, className, text) => {
+            const n = document.createElement(tag);
+            if (className) n.className = className;
+            if (text !== undefined && text !== null) n.textContent = String(text);
+            return n;
+          };
+
+          const apiFetch = async (url, opts = {}) => {
+            const { headers: extraHeaders, ...rest } = opts;
+            const res = await fetch(url, {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              ...rest,
+              headers: { 'X-Requested-With': 'XMLHttpRequest', ...(extraHeaders || {}) },
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            return data;
+          };
+
+          const renderKpiCard = (container, label, value, tone = 'text-white') => {
+            const card = mk('div', 'rounded-xl bg-mhw-bg border border-mhw-border px-3 py-2');
+            card.append(mk('div', 'text-[10px] text-mhw-muted uppercase', label));
+            card.append(mk('div', `text-base font-extrabold font-mono ${tone}`, value));
+            container.appendChild(card);
+          };
+
+          const loadOps = async () => {
+            const grid = document.getElementById('opsSummaryGrid');
+            const secRow = document.getElementById('opsSecretsRow');
+            if (!grid || !secRow) return;
+            try {
+              const d = await apiFetch('/api/admin/ops/status');
+              grid.textContent = '';
+              const c = d.counts || {};
+              renderKpiCard(grid, 'SP D1 tổng', c.productsTotal ?? 0, 'text-white');
+              renderKpiCard(grid, 'Đang hiển thị', c.productsPublished ?? 0, 'text-mhw-lime');
+              renderKpiCard(grid, 'SP nháp', c.productsUnpublished ?? 0, 'text-amber-300');
+              renderKpiCard(grid, 'Đơn chờ nhặt', c.ordersPending ?? 0, 'text-sky-300');
+              renderKpiCard(grid, 'Hàng chờ FB', (c.fbQueued ?? 0) + (c.proposalsPending ?? 0) + (c.hotHitCachePending ?? 0), 'text-rose-300');
+              renderKpiCard(grid, 'Cảnh báo mở', c.alertsOpen ?? 0, c.alertsOpen > 0 ? 'text-amber-300' : 'text-mhw-lime');
+
+              secRow.textContent = '';
+              secRow.appendChild(mk('span', 'px-2 py-0.5 rounded bg-mhw-bg border border-mhw-border text-mhw-lime', `Graph ${d.graphApiVersion || 'v26.0'}`));
+              const secs = d.secretsConfigured || {};
+              for (const [k, ok] of Object.entries(secs)) {
+                secRow.appendChild(mk(
+                  'span',
+                  ok ? 'px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/60 text-emerald-300' : 'px-2 py-0.5 rounded bg-rose-950/50 border border-rose-800/60 text-rose-300',
+                  `${ok ? 'OK' : 'THIẾU'}: ${k}`,
+                ));
+              }
+            } catch (err) {
+              grid.textContent = 'Lỗi tải trạng thái Ops: ' + err.message;
+            }
+          };
+
+          const loadQueue = async () => {
+            const sumGrid = document.getElementById('queueSummaryGrid');
+            const body = document.getElementById('fbQueueBody');
+            const status = document.getElementById('queueActionStatus');
+            if (!sumGrid || !body) return;
+            try {
+              const [sum, list] = await Promise.all([
+                apiFetch('/api/admin/queue/summary'),
+                apiFetch('/api/admin/fb/queue'),
+              ]);
+              const q = sum.queues || {};
+              sumGrid.textContent = '';
+              renderKpiCard(sumGrid, 'Hot Hit chờ đăng', q.hot_hit_cache ?? 0, q.hot_hit_cache ? 'text-rose-300' : 'text-mhw-lime');
+              renderKpiCard(sumGrid, 'FB Post Queue', q.fb_post_queue ?? 0, q.fb_post_queue ? 'text-amber-300' : 'text-mhw-lime');
+              renderKpiCard(sumGrid, 'Daily Proposals', q.daily_proposals ?? 0, q.daily_proposals ? 'text-amber-300' : 'text-mhw-lime');
+              renderKpiCard(sumGrid, 'Sync Queue', q.sync_queue ?? 0, q.sync_queue ? 'text-amber-300' : 'text-mhw-lime');
+
+              body.textContent = '';
+              const rows = [];
+              for (const r of (list.fbPostQueue || [])) rows.push({ src: 'fb_post_queue', sku: r.sku, text: r.name_pl || r.image_url || '', st: r.status });
+              for (const r of (list.dailyProposals || [])) rows.push({ src: 'daily_proposals', sku: r.sku, text: r.name_pl || '', st: r.status });
+              for (const r of (list.delayedComments || [])) rows.push({ src: 'delayed_comment', sku: r.fb_post_id || '', text: 'First Comment +45s', st: r.status });
+
+              if (!rows.length) {
+                const tr = mk('tr');
+                const td = mk('td', 'p-3 text-center text-mhw-muted', 'Danh sách chờ trống (0 mục).');
+                td.colSpan = 4;
+                tr.appendChild(td);
+                body.appendChild(tr);
+              } else {
+                for (const item of rows.slice(0, 60)) {
+                  const tr = mk('tr', 'border-t border-mhw-border/60');
+                  tr.append(
+                    mk('td', 'p-2 text-mhw-muted', item.src),
+                    mk('td', 'p-2 text-white', item.sku || '—'),
+                    mk('td', 'p-2 truncate max-w-[200px]', item.text || '—'),
+                    mk('td', 'p-2 text-amber-300', item.st || '—'),
+                  );
+                  body.appendChild(tr);
+                }
+              }
+              if (status) status.textContent = `Tổng mục chờ chưa đăng: ${q.total_pending ?? 0}`;
+            } catch (err) {
+              if (status) status.textContent = 'Lỗi tải hàng chờ: ' + err.message;
+            }
+          };
+
+          const clearPendingQueue = async () => {
+            const status = document.getElementById('queueActionStatus');
+            const chk = document.getElementById('chkClearUnpublishedProductImgs');
+            const includeUnpub = Boolean(chk && chk.checked);
+            const msg = includeUnpub
+              ? 'Xóa TOÀN BỘ hàng chờ chưa đăng (hot_hit_cache "Chưa đăng", fb_post_queue, daily_proposals, sync_queue, fb_delayed_comments) VÀ ảnh của SP nháp (is_published=0)? Sản phẩm đang live và đơn hàng được giữ nguyên.'
+              : 'Xóa TOÀN BỘ ảnh & danh sách chờ chưa đăng (hot_hit_cache "Chưa đăng", fb_post_queue, daily_proposals, sync_queue, fb_delayed_comments)? Sản phẩm đang live và đơn hàng được giữ nguyên.';
+            if (!window.confirm(msg)) return;
+            try {
+              const res = await apiFetch('/api/admin/queue/clear', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ confirm: true, includeUnpublishedProducts: includeUnpub }),
+              });
+              if (status) status.textContent = `Đã xóa ${res.totalDeleted ?? 0} mục: ${JSON.stringify(res.deleted || {})}`;
+              await Promise.all([loadQueue(), loadOps(), loadAuditLog()]);
+            } catch (err) {
+              if (status) status.textContent = 'Lỗi xóa hàng chờ: ' + err.message;
+            }
+          };
+
+          const loadScraper = async () => {
+            const body = document.getElementById('scraperSourcesBody');
+            const msg = document.getElementById('scraperStatusMsg');
+            if (!body) return;
+            try {
+              const [srcData, stData] = await Promise.all([
+                apiFetch('/api/admin/sources'),
+                apiFetch('/api/admin/scraper/status'),
+              ]);
+              const cpMap = new Map();
+              for (const cp of (stData.checkpoints || [])) cpMap.set(String(cp.domain || '').toLowerCase(), cp);
+              body.textContent = '';
+              for (const s of (srcData.sources || [])) {
+                const cp = cpMap.get(String(s.code || '').toLowerCase());
+                const paused = Boolean(cp && Number(cp.paused_antibot) === 1);
+                const tr = mk('tr', 'border-t border-mhw-border/60');
+                const btn = mk('button', paused ? 'px-2 py-0.5 rounded bg-emerald-700/40 text-emerald-200 text-[10px] font-bold' : 'px-2 py-0.5 rounded bg-amber-700/40 text-amber-200 text-[10px] font-bold', paused ? 'Mở lại' : 'Tạm dừng');
+                btn.type = 'button';
+                btn.addEventListener('click', async () => {
+                  try {
+                    await apiFetch(`/api/admin/scraper/checkpoint/${encodeURIComponent(s.code)}`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                      body: JSON.stringify({ last_sku: cp?.last_sku || '', last_page: cp?.last_page || 1, paused_antibot: paused ? 0 : 1 }),
+                    });
+                    await loadScraper();
+                  } catch (err) {
+                    if (msg) msg.textContent = 'Lỗi cập nhật checkpoint: ' + err.message;
+                  }
+                });
+                const tdAct = mk('td', 'p-2');
+                tdAct.appendChild(btn);
+                tr.append(
+                  mk('td', 'p-2 text-mhw-lime', s.code),
+                  mk('td', 'p-2 text-white', s.name),
+                  mk('td', 'p-2 text-mhw-muted', s.tier),
+                  mk('td', paused ? 'p-2 text-rose-300' : 'p-2 text-emerald-300', paused ? 'paused_antibot' : (cp?.last_sku ? `p.${cp.last_page} (${cp.last_sku})` : 'sẵn sàng')),
+                  tdAct,
+                );
+                body.appendChild(tr);
+              }
+              if (msg) msg.textContent = `${(srcData.sources || []).length} nguồn sỉ • ${(stData.runs || []).length} phiên chạy gần nhất`;
+            } catch (err) {
+              if (msg) msg.textContent = 'Lỗi tải Scraper: ' + err.message;
+            }
+          };
+
+          const triggerSyncScan = async () => {
+            const msg = document.getElementById('scraperStatusMsg');
+            try {
+              const res = await apiFetch('/api/admin/sync/scan', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+              if (msg) msg.textContent = res.message || 'Đã kích hoạt quét nhanh.';
+              await Promise.all([loadQueue(), loadScraper()]);
+            } catch (err) {
+              if (msg) msg.textContent = 'Lỗi quét: ' + err.message;
+            }
+          };
+
+          const loadPickRoute = async () => {
+            const body = document.getElementById('pickRouteBody');
+            const st = document.getElementById('pickRouteStatus');
+            if (!body) return;
+            try {
+              const d = await apiFetch('/api/broker/pick-route');
+              body.textContent = '';
+              const items = d.route || [];
+              if (!items.length) {
+                const tr = mk('tr');
+                const td = mk('td', 'p-3 text-center text-mhw-muted', 'Chưa có đơn chờ nhặt.');
+                td.colSpan = 5;
+                tr.appendChild(td);
+                body.appendChild(tr);
+              } else {
+                for (const it of items) {
+                  const tr = mk('tr', 'border-t border-mhw-border/60');
+                  tr.append(
+                    mk('td', 'p-2 text-mhw-lime', it.time_slot),
+                    mk('td', 'p-2 text-white', `${it.zone}${it.booth ? ' / ' + it.booth : ''}`),
+                    mk('td', 'p-2 text-mhw-muted', it.order_code),
+                    mk('td', 'p-2', it.sku),
+                    mk('td', 'p-2', it.cartons),
+                  );
+                  body.appendChild(tr);
+                }
+              }
+              if (st) st.textContent = `${d.count ?? 0} dòng chờ nhặt • chưa gán khu: ${d.unassigned_count ?? 0}`;
+            } catch (err) {
+              if (st) st.textContent = 'Lỗi tải tuyến nhặt: ' + err.message;
+            }
+          };
+
+          const testMerkandi = async () => {
+            const input = document.getElementById('merkandiXmlInput');
+            const out = document.getElementById('merkandiResult');
+            if (!input || !out) return;
+            try {
+              const d = await apiFetch('/api/broker/merkandi', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ xml: input.value }),
+              });
+              out.textContent = `OK: ${d.count} SP • bỏ qua thẻ giá: ${d.ignoredPriceTags} • bỏ ảnh lỗi: ${d.ignoredImageCount}`;
+            } catch (err) {
+              out.textContent = 'Lỗi XML: ' + err.message;
+            }
+          };
+
+          const loadAuditLog = async () => {
+            const body = document.getElementById('auditLogBody');
+            if (!body) return;
+            try {
+              const d = await apiFetch('/api/admin/audit-log');
+              body.textContent = '';
+              const entries = d.entries || [];
+              if (!entries.length) {
+                const tr = mk('tr');
+                const td = mk('td', 'p-3 text-center text-mhw-muted', 'Chưa có nhật ký.');
+                td.colSpan = 4;
+                tr.appendChild(td);
+                body.appendChild(tr);
+                return;
+              }
+              for (const row of entries) {
+                const tr = mk('tr', 'border-t border-mhw-border/60');
+                const ts = Number(row.created_at) > 1e12 ? Number(row.created_at) : Number(row.created_at) * 1000;
+                tr.append(
+                  mk('td', 'p-2 text-mhw-muted whitespace-nowrap', new Date(ts).toLocaleString()),
+                  mk('td', 'p-2 text-mhw-lime', row.action),
+                  mk('td', 'p-2 text-white', row.performed_by || 'admin'),
+                  mk('td', 'p-2 text-mhw-muted truncate max-w-[380px]', row.details_json || ''),
+                );
+                body.appendChild(tr);
+              }
+            } catch (err) {
+              body.textContent = 'Lỗi tải Audit Log: ' + err.message;
+            }
+          };
+
+          const exportUrl = (format) => {
+            const scopeEl = document.getElementById('exportScope');
+            const staticEl = document.getElementById('exportIncludeStatic');
+            const scope = scopeEl ? scopeEl.value : 'all';
+            const inc = staticEl && !staticEl.checked ? '0' : '1';
+            return `/api/admin/export/products?format=${encodeURIComponent(format)}&scope=${encodeURIComponent(scope)}&includeStatic=${inc}`;
+          };
+
+          const downloadExport = async (format) => {
+            const st = document.getElementById('exportStatus');
+            if (st) st.textContent = `Đang tạo file ${format.toUpperCase()}...`;
+            try {
+              const res = await fetch(exportUrl(format), { credentials: 'same-origin', cache: 'no-store' });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `mixhurtwolka-products-${new Date().toISOString().slice(0, 10)}.${format}`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              URL.revokeObjectURL(url);
+              if (st) st.textContent = `Đã tải xong ${format.toUpperCase()} (${(blob.size / 1024).toFixed(1)} KB)`;
+            } catch (err) {
+              if (st) st.textContent = 'Lỗi xuất file: ' + err.message;
+            }
+          };
+
+          const copySheetsTsv = async () => {
+            const st = document.getElementById('exportStatus');
+            if (st) st.textContent = 'Đang lấy TSV cho Google Sheet...';
+            try {
+              const res = await fetch(exportUrl('tsv'), { credentials: 'same-origin', cache: 'no-store' });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const text = await res.text();
+              await navigator.clipboard.writeText(text);
+              const rows = text.split('\n').length - 1;
+              if (st) st.textContent = `Đã copy ${rows} SP (TSV) — dán thẳng vào Google Sheet ô A1!`;
+            } catch (err) {
+              if (st) st.textContent = 'Không copy được (thử tải .tsv): ' + err.message;
+            }
+          };
+
+          const refreshAll = () => Promise.all([loadOps(), loadQueue(), loadScraper(), loadPickRoute(), loadAuditLog()]);
+
+          return { refreshAll, loadOps, loadQueue, clearPendingQueue, loadScraper, triggerSyncScan, loadPickRoute, testMerkandi, loadAuditLog, downloadExport, copySheetsTsv };
         })();
 
         /**

@@ -205,7 +205,7 @@ def _post_json(url: str, token: str, payload: dict[str, Any]) -> dict[str, Any]:
 
     response = requests.post(
         url,
-        params={"access_token": token},
+        headers={"Authorization": f"Bearer {token}"},
         json=payload,
         timeout=30,
     )
@@ -219,13 +219,31 @@ def _post_multipart(url: str, token: str, fields: dict[str, Any], file_field: st
     with open(file_path, "rb") as handle:
         response = requests.post(
             url,
-            params={"access_token": token},
+            headers={"Authorization": f"Bearer {token}"},
             data=fields,
             files={file_field: handle},
             timeout=60,
         )
     response.raise_for_status()
     return response.json()
+
+
+def _resolve_media_paths(album: dict[str, Any], manifest_dir: Path) -> dict[str, Any]:
+    photos = album.get("photos")
+    if not isinstance(photos, list):
+        return album
+    resolved_photos = []
+    for photo in photos:
+        if not isinstance(photo, dict):
+            resolved_photos.append(photo)
+            continue
+        raw_file = str(photo.get("file") or "")
+        if raw_file and not Path(raw_file).is_absolute():
+            candidate = (manifest_dir / raw_file).resolve()
+            resolved_photos.append({**photo, "file": str(candidate)})
+        else:
+            resolved_photos.append(photo)
+    return {**album, "photos": resolved_photos}
 
 
 def publish_album(album: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
@@ -291,17 +309,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="fb-album-poster.poster")
     parser.add_argument("--manifest", required=True, help="JSON album manifest")
     parser.add_argument("--out", help="Write the plan JSON here (dry-run default)")
-    parser.add_argument("--live", action="store_true", help="Post via Graph API v26.0 (needs secrets)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Validate only without Graph API calls (default)")
+    mode.add_argument("--live", action="store_true", help="Post via Graph API v26.0 (needs secrets)")
     parser.add_argument("--sleep-45", action="store_true", help="Sleep 45s before First Comment in live mode")
     args = parser.parse_args(argv)
 
-    manifest_path = Path(args.manifest)
+    manifest_path = Path(args.manifest).resolve()
     if not manifest_path.is_file():
         print(f"manifest not found: {manifest_path}", file=sys.stderr)
         return 2
 
+    album = _resolve_media_paths(_load_manifest(manifest_path), manifest_path.parent)
     try:
-        plan = build_plan(_load_manifest(manifest_path))
+        plan = build_plan(album)
     except AlbumValidationError as exc:
         for error in exc.errors:
             print(f"VALIDATION_ERROR: {error}", file=sys.stderr)
@@ -310,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.live:
         if args.sleep_45:
             time.sleep(FIRST_COMMENT_DELAY_S)
-        result = publish_album(_load_manifest(manifest_path), dry_run=False)
+        result = publish_album(album, dry_run=False)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 

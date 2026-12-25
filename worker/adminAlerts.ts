@@ -92,11 +92,16 @@ export function createAdminAlertsRouter<E extends { Bindings: { DB: D1Database }
     return c.json({ ok: true, alerts: results ?? [] });
   });
 
-  async function transition(c: any, id: number, nextStatus: AlertStatus, action: string) {
-    if (!Number.isInteger(id) || id <= 0) {
+  const ALERT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+  async function transition(c: any, rawId: string, nextStatus: AlertStatus, action: string) {
+    const id = (rawId || '').trim();
+    if (!ALERT_ID_RE.test(id)) {
       return c.json({ ok: false, error: 'INVALID_ALERT_ID' }, 400);
     }
     const now = Date.now();
+    const auditId = `aud_${now}_${crypto.randomUUID().slice(0, 8)}`;
+    const detailsJson = JSON.stringify({ target_type: 'admin_alerts', target_id: id, to: nextStatus, at: now });
     const [updateRes] = await c.env.DB.batch([
       c.env.DB.prepare(
         `UPDATE admin_alerts
@@ -104,21 +109,21 @@ export function createAdminAlertsRouter<E extends { Bindings: { DB: D1Database }
           WHERE id = ?`
       ).bind(nextStatus, now, nextStatus, now, id),
       c.env.DB.prepare(
-        `INSERT INTO admin_audit_log (actor, action, target_type, target_id, detail_json)
-         VALUES ('admin', ?, 'admin_alerts', ?, ?)`
-      ).bind(action, String(id), JSON.stringify({ to: nextStatus, at: now })),
+        `INSERT INTO admin_audit_log (id, action, details_json, performed_by, created_at)
+         VALUES (?, ?, ?, 'admin', ?)`
+      ).bind(auditId, action, detailsJson, Math.floor(now / 1000)),
     ]);
-    return c.json({ ok: true, changes: updateRes.meta.changes ?? 0 });
+    return c.json({ ok: true, id, status: nextStatus, changes: updateRes.meta.changes ?? 0 });
   }
 
   app.post('/:id/ack', async (c) => {
     noStore(c);
-    return transition(c, Number(c.req.param('id')), 'ack', 'ALERT_ACK');
+    return transition(c, c.req.param('id'), 'ack', 'ALERT_ACK');
   });
 
   app.post('/:id/resolve', async (c) => {
     noStore(c);
-    return transition(c, Number(c.req.param('id')), 'resolved', 'ALERT_RESOLVE');
+    return transition(c, c.req.param('id'), 'resolved', 'ALERT_RESOLVE');
   });
 
   return app;
