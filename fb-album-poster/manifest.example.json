@@ -1,0 +1,17 @@
+{
+  "album_title": "Mix Hurt Wolka — Nowa Dostawa B2B (Demo Dry-Run)",
+  "main_post": "Nowa dostawa hurtowa prosto z Wólki Kosowskiej dla sklepów, butików oraz sprzedawców internetowych w całej Polsce i Unii Europejskiej. Przygotowaliśmy wyselekcjonowane modele odzieży, obuwia, akcesoriów, zabawek oraz artykułów codziennego użytku dostępnych w pełnych paczkach i kartonach. Szybka wysyłka realizowana jest w ciągu 24 godzin, a zamówienia pakujemy bezpiecznie i starannie według indywidualnej listy klienta. Sprawdź zdjęcia w albumie, wybierz produkty dopasowane do swojego asortymentu i napisz wiadomość, aby otrzymać ofertę hurtową dopasowaną do wielkości zamówienia. 📦 🚚 🏷️ #MixHurtWolka #WolkaKosowska #HurtB2B #OdziezHurtowa",
+  "photos": [
+    {
+      "sku": "MHW-DEMO-001",
+      "file": "fixtures/photo-1.jpg",
+      "caption": "📦 Produkt hurtowy Mix Hurt Wolka (Demo 1)\n• Kod: MHW-DEMO-001 | Pakiet: 12 szt.\n• Wysyłka 24h PL & UE • Zapytaj o ofertę hurtową\n👉 Link do produktu: https://mixhurtwolka.shop/?produkt=MHW-DEMO-001"
+    },
+    {
+      "sku": "MHW-DEMO-002",
+      "file": "fixtures/photo-2.png",
+      "caption": "📦 Produkt hurtowy Mix Hurt Wolka (Demo 2)\n• Kod: MHW-DEMO-002 | Pakiet: 24 szt.\n• Wysyłka 24h PL & UE • Zapytaj o ofertę hurtową\n👉 Link do produktu: https://mixhurtwolka.shop/?produkt=MHW-DEMO-002"
+    }
+  ],
+  "first_comment": "MHW-DEMO-001\nhttps://mixhurtwolka.shop\nhttps://wa.me/48880659992\nhttps://m.me/61597170003642\nul. Nadrzeczna 16, Wólka Kosowska (Pn-Sb 07:00-16:00)"
+}

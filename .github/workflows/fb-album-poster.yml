@@ -36,8 +36,13 @@ jobs:
 
       - name: Validate album (dry-run, always)
         run: |
+          MANIFEST="fb-album-poster/manifest.json"
+          if [ ! -f "$MANIFEST" ]; then
+            MANIFEST="fb-album-poster/manifest.example.json"
+          fi
           python fb-album-poster/poster.py \
-            --manifest fb-album-poster/manifest.json \
+            --manifest "$MANIFEST" \
+            --dry-run \
             --out fb-album-poster/out/plan.json
 
       - name: Upload plan artifact
@@ -54,6 +59,7 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_OUTBOX: fb-album-poster/out/first_comments.jsonl
         run: |
+          test -f fb-album-poster/manifest.json
           python fb-album-poster/poster.py \
             --manifest fb-album-poster/manifest.json \
             --live \

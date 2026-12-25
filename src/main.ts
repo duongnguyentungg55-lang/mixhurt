@@ -1,6 +1,6 @@
 import "./styles.css";
 import { getTaxMode } from "./theme";
-import { t, translateBadge, translateCategory, translateStock } from "./i18n";
+import { t, translateBadge, translateCategory, translateGroup, translateStock } from "./i18n";
 
 type LogoPosition =
   | "bottom-right"
@@ -552,7 +552,7 @@ async function copyText(text: string, successMsg?: string): Promise<boolean> {
     if (successMsg) showToast(successMsg);
     return true;
   } catch {
-    showToast("Nie udało się skopiować tekstu", "error");
+    showToast(t("copy_fail"), "error");
     return false;
   } finally {
     document.body.removeChild(ta);
@@ -621,7 +621,15 @@ function renderBrandLogos() {
   const logoSrc = safeImageSrc(state.settings.customLogoUrl);
   document.querySelectorAll<HTMLElement>(".brand-logo-slot").forEach((slot) => {
     if (logoSrc) {
-      slot.innerHTML = `<img src="${escapeHtml(logoSrc)}" alt="Mix Hurt Wolka Logo" class="w-full h-full object-contain rounded-lg">`;
+      const img = document.createElement("img");
+      img.src = logoSrc;
+      img.alt = "Mix Hurt Wolka Logo";
+      img.className = "w-full h-full object-contain rounded-lg";
+      img.addEventListener("error", () => {
+        slot.innerHTML = OFFICIAL_LOGO_SVG;
+      }, { once: true });
+      slot.innerHTML = "";
+      slot.appendChild(img);
     } else {
       slot.innerHTML = OFFICIAL_LOGO_SVG;
     }
@@ -644,8 +652,10 @@ function updateContactLinks() {
   if (fMsg) fMsg.href = `https://m.me/${encodeURIComponent(msg)}`;
 
   const ann = document.getElementById("announcementText");
-  if (ann && state.settings.announcementText) {
-    ann.textContent = state.settings.announcementText;
+  const defaultAnnPl = "Wysyłka 24h PL & UE • DPD / InPost / COD • Wólka Kosowska • Kartony i Palety";
+  if (ann) {
+    const rawAnn = (state.settings.announcementText || "").trim();
+    ann.textContent = !rawAnn || rawAnn === defaultAnnPl ? t("top_announcement") : rawAnn;
   }
 }
 
@@ -989,7 +999,7 @@ function renderCategoryPills() {
   const clearBtn = document.getElementById("btnClearCatFilters");
   const heroCatalogCount = document.getElementById("heroCatalogCount");
   if (heroCatalogCount && validProducts.length > 0) {
-    heroCatalogCount.textContent = `✓ ${formatPlNumber(validProducts.length)} produktów w ofercie`;
+    heroCatalogCount.textContent = `${t("hero_count_prefix")} ${formatPlNumber(validProducts.length)} ${t("hero_count_suffix")}`;
   }
 
   const activeCategories = CATEGORY_LIST.map((cat) => {
@@ -1085,7 +1095,7 @@ function renderCategoryPills() {
         (g) =>
           `<option value="${escapeHtml(g.group)}" ${
             state.productGroup === g.group ? "selected" : ""
-          }>${escapeHtml(g.group)} (${formatPlNumber(g.count)})</option>`,
+          }>${escapeHtml(translateGroup(g.group))} (${formatPlNumber(g.count)})</option>`,
       ),
     ].join("");
   }
@@ -1099,7 +1109,7 @@ function renderCategoryPills() {
             ? "bg-navy-900 text-white"
             : "text-navy-900 hover:bg-surface"
         }">
-          <span class="truncate">${escapeHtml(cat.label)}</span>
+          <span class="truncate">${escapeHtml(cat.id === "Wszystkie" ? t("all_categories_opt") : translateCategory(cat.label))}</span>
           <span class="text-[10px] px-1.5 py-0.5 rounded-full ${
             state.category === cat.id ? "bg-amberbrand-500 text-navy-900" : "bg-surface text-slate-500"
           }">${formatPlNumber(cat.count)}</span>
@@ -1119,7 +1129,7 @@ function renderCategoryPills() {
             ? "bg-amberbrand-50 text-amberbrand-600 font-bold"
             : "text-slate-700 hover:bg-surface hover:text-navy-900"
         }">
-          <span class="truncate">${escapeHtml(g.group)}</span>
+          <span class="truncate">${escapeHtml(translateGroup(g.group))}</span>
           <span class="text-[10px] text-slate-400 font-bold ml-2 shrink-0">${formatPlNumber(g.count)}</span>
         </a>
       `,
@@ -1167,7 +1177,7 @@ function renderCategoryAccordion() {
             class="flex items-center justify-between px-3 py-2.5 cursor-pointer hover:bg-surface transition"
           >
             <span class="flex items-center gap-2 text-xs font-bold text-navy-900">
-              ${escapeHtml(cat.label)}
+              ${escapeHtml(cat.id === "Wszystkie" ? t("all_categories_opt") : translateCategory(cat.label))}
               <span class="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-amberbrand-50 text-amberbrand-600 font-bold">${formatPlNumber(cat.count)}</span>
             </span>
             <span class="text-[10px] ${
@@ -1190,7 +1200,7 @@ function renderCategoryAccordion() {
                       data-select-group="${escapeHtml(g.group)}"
                       class="block px-3 py-1.5 text-xs text-slate-600 hover:bg-surface hover:text-navy-900 transition rounded-lg ${state.productGroup === g.group ? "bg-amberbrand-50 text-amberbrand-600 font-bold" : ""}"
                     >
-                      <span class="truncate">${escapeHtml(g.group)}</span>
+                      <span class="truncate">${escapeHtml(translateGroup(g.group))}</span>
                       <span class="text-[10px] text-slate-400 font-bold ml-2 shrink-0">${formatPlNumber(g.count)}</span>
                     </a>
                   `
@@ -1230,7 +1240,7 @@ function renderCatalog() {
   if (!grid || !tableWrap || !tableBody || !empty || !countText) return;
 
   const groupNote =
-    state.productGroup !== "Wszystkie" ? ` • ${state.productGroup}` : "";
+    state.productGroup !== "Wszystkie" ? ` • ${translateGroup(state.productGroup)}` : "";
   const exactMatchesCount = state.imageSearch.active
     ? fullList.filter((p) => Boolean(state.imageSearch.scoreById[p.id]?.isExact)).length
     : 0;
@@ -1238,17 +1248,17 @@ function renderCatalog() {
   const rangeEnd = Math.min(fullList.length, start + list.length);
   countText.textContent = state.imageSearch.active
     ? exactMatchesCount > 0
-      ? `Dokładne dopasowanie AI (100%): ${formatPlNumber(exactMatchesCount)} + ${formatPlNumber(Math.max(0, fullList.length - exactMatchesCount))} podobnych${groupNote} • Ceny netto i brutto (+23% VAT)`
-      : `Produkty podobne (AI — brak 100% identycznego): ${formatPlNumber(fullList.length)} produktów${groupNote} • Ceny netto i brutto (+23% VAT)`
+      ? `${t("catalog_exact_ai")}: ${formatPlNumber(exactMatchesCount)} + ${formatPlNumber(Math.max(0, fullList.length - exactMatchesCount))} ${t("catalog_similar")}${groupNote} • ${t("catalog_prices_both")}`
+      : `${t("catalog_similar_only")}: ${formatPlNumber(fullList.length)} ${t("catalog_products")}${groupNote} • ${t("catalog_prices_both")}`
     : fullList.length > 0
-      ? `Wyświetlono ${formatPlNumber(rangeStart)}–${formatPlNumber(rangeEnd)} z ${formatPlNumber(fullList.length)} produktów (Strona ${formatPlNumber(state.currentPage)} z ${formatPlNumber(totalPages)})${groupNote} • Ceny netto (bez VAT) i brutto (+23% VAT)`
-      : `Wyświetlono 0 produktów${groupNote}`;
+      ? `${t("catalog_showing")} ${formatPlNumber(rangeStart)}–${formatPlNumber(rangeEnd)} ${t("catalog_of")} ${formatPlNumber(fullList.length)} ${t("catalog_products")} (${t("catalog_page")} ${formatPlNumber(state.currentPage)} ${t("catalog_of")} ${formatPlNumber(totalPages)})${groupNote} • ${t("catalog_prices_both_full")}`
+      : `${t("catalog_zero")}${groupNote}`;
 
   if (loadMoreWrap) {
     const remaining = Math.max(0, fullList.length - (start + list.length));
     loadMoreWrap.classList.toggle("hidden", remaining <= 0);
     if (loadMoreMeta && remaining > 0) {
-      loadMoreMeta.textContent = `Pokazano ${formatPlNumber(rangeStart)}–${formatPlNumber(rangeEnd)} z ${formatPlNumber(fullList.length)} (pozostało ${formatPlNumber(remaining)})`;
+      loadMoreMeta.textContent = `${t("catalog_shown")} ${formatPlNumber(rangeStart)}–${formatPlNumber(rangeEnd)} ${t("catalog_of")} ${formatPlNumber(fullList.length)} (${t("catalog_remaining")} ${formatPlNumber(remaining)})`;
     }
   }
 
@@ -1306,7 +1316,7 @@ function renderCatalog() {
                 }
               </div>
               <div class="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
-                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD (do 500%)" class="px-2 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
+                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="${escapeHtml(t("lb_zoom_in"))}" class="px-2 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
                 <span class="hidden sm:inline-block px-2 py-1 rounded-full bg-white/95 backdrop-blur-md text-navy-900 text-[10px] font-bold shadow-sm truncate">${escapeHtml(t("quick_view"))}</span>
               </div>
             </div>
@@ -1401,21 +1411,21 @@ function renderCatalog() {
         const imgSrc = safeImageSrc(p.imageUrl);
         return `
           <tr data-quick-view="${escapeHtml(p.id)}" class="hover:bg-surface/70 transition cursor-pointer">
-            <td class="py-3.5 px-5">
-              <div class="flex items-center gap-3.5">
-                <div class="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line relative group/thumb flex items-center justify-center">
+            <td class="py-3 px-3">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line relative group/thumb flex items-center justify-center">
                   <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
                     getDisplayProductName(p),
-                  )}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" loading="lazy" decoding="async" class="js-prod-img hd-product-img w-full h-full object-contain cursor-zoom-in">
-                  <span class="pointer-events-none absolute bottom-1 right-1 px-1 py-0.5 rounded bg-navy-900/75 text-white text-[9px] font-bold opacity-85 group-hover/thumb:opacity-100">🔍</span>
+                  )}" data-hd-zoom="${escapeHtml(p.id)}" title="${escapeHtml(t("lb_zoom_in"))}" loading="lazy" decoding="async" class="js-prod-img hd-product-img w-full h-full object-contain cursor-zoom-in">
+                  <span class="pointer-events-none absolute bottom-0.5 right-0.5 px-1 py-0.5 rounded bg-navy-900/75 text-white text-[9px] font-bold opacity-85 group-hover/thumb:opacity-100">🔍</span>
                 </div>
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <p data-quick-view="${escapeHtml(
                     p.id,
-                  )}" class="font-bold text-navy-900 hover:text-amberbrand-600 cursor-pointer truncate max-w-xs">${escapeHtml(
+                  )}" class="font-bold text-navy-900 hover:text-amberbrand-600 cursor-pointer line-clamp-2 text-xs sm:text-sm leading-snug">${escapeHtml(
                     getDisplayProductName(p),
                   )}</p>
-                  <p class="text-[11px] font-mono text-slate-400">${
+                  <p class="text-[11px] font-mono text-slate-400 truncate">${
                     state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
                   }${escapeHtml(
                     translateCategory(p.category),
@@ -1423,32 +1433,32 @@ function renderCatalog() {
                 </div>
               </div>
             </td>
-            <td class="py-3.5 px-3 text-xs text-slate-600">${escapeHtml(p.variant || "—")}</td>
-            <td class="py-3.5 px-3 text-center text-xs font-bold text-navy-900">${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</td>
-            <td class="py-3.5 px-3 text-right font-display font-extrabold whitespace-nowrap">${
+            <td class="py-3 px-2 text-xs text-slate-600 truncate">${escapeHtml(p.variant || "—")}</td>
+            <td class="py-3 px-2 text-center text-xs font-bold text-navy-900 whitespace-nowrap">${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</td>
+            <td class="py-3 px-2 text-right font-display font-extrabold whitespace-nowrap text-xs sm:text-sm">${
               Number.isFinite(p.packPrice) && p.packPrice > 0
                 ? formatDisplayPLN(p.packPrice)
                 : `<span class="text-amberbrand-600 text-xs">${escapeHtml(t("price_on_request_short"))}</span>`
             }</td>
-            <td class="py-3.5 px-3 text-right whitespace-nowrap">${
+            <td class="py-3 px-2 text-right text-xs leading-tight">${
               Number.isFinite(p.packPrice) && p.packPrice > 0
                 ? formatPackBreakdownHtml(p)
                 : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
             }</td>
-            <td class="py-3.5 px-5">
-              <div class="flex items-center justify-end gap-2">
-                <div class="flex items-center border border-line rounded-xl bg-white">
+            <td class="py-3 px-3">
+              <div class="flex items-center justify-end gap-1.5">
+                <div class="flex items-center border border-line rounded-xl bg-white shrink-0">
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-7 h-8 font-bold text-slate-500 cursor-pointer">−</button>
-                  <span id="tqty-${escapeHtml(p.id)}" class="w-6 text-center text-xs font-bold">${qty}</span>
+                  } class="w-6 h-8 font-bold text-slate-500 cursor-pointer">−</button>
+                  <span id="tqty-${escapeHtml(p.id)}" class="w-5 text-center text-xs font-bold">${qty}</span>
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-7 h-8 font-bold text-slate-500 cursor-pointer">+</button>
+                  } class="w-6 h-8 font-bold text-slate-500 cursor-pointer">+</button>
                 </div>
                 <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                   isSoldOut ? "disabled" : ""
-                } class="px-3.5 py-2 ${
+                } class="px-2.5 py-2 whitespace-nowrap shrink-0 ${
                   isSoldOut
                     ? "bg-slate-200 text-slate-400"
                     : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
@@ -1502,7 +1512,7 @@ function renderBestseller() {
                 <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(translateBadge(p.badge))}</span>
               </div>
               <div class="absolute bottom-2 right-2 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition">
-                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="Powiększ zdjęcie Full HD" class="px-2 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
+                <button type="button" data-hd-zoom="${escapeHtml(p.id)}" title="${escapeHtml(t("lb_zoom_in"))}" class="px-2 py-1 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-[10px] font-bold shadow-sm transition cursor-pointer">${escapeHtml(t("full_hd"))}</button>
               </div>
             </div>
             <div class="p-3 flex-1 flex flex-col min-w-0">
@@ -1609,10 +1619,10 @@ function renderPagination(totalItems: number) {
   // Direct Jump-to-Page control for fast browsing of 15,000+ products
   html += `
     <form id="paginationJumpForm" class="inline-flex items-center gap-1.5 ml-2 pl-2 border-l border-line">
-      <label for="paginationJumpInput" class="text-[11px] font-semibold text-slate-500">Strona</label>
+      <label for="paginationJumpInput" class="text-[11px] font-semibold text-slate-500">${escapeHtml(t("pagination_page"))}</label>
       <input id="paginationJumpInput" type="number" min="1" max="${totalPages}" value="${current}" class="w-16 px-2 py-1 rounded-xl border border-line bg-white text-xs font-bold text-navy-900 text-center focus:outline-none focus:border-navy-900">
       <span class="text-[11px] font-semibold text-slate-400">/ ${formatPlNumber(totalPages)}</span>
-      <button type="submit" class="px-2.5 py-1 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-bold transition cursor-pointer">Idź</button>
+      <button type="submit" class="px-2.5 py-1 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-bold transition cursor-pointer">${escapeHtml(t("pagination_go"))}</button>
     </form>
   `;
 
@@ -2132,20 +2142,20 @@ function openQuickView(id: string) {
           p.badge
             ? `<span class="absolute top-4 left-4 px-3 py-1 rounded-full text-xs font-extrabold ${getBadgeStyle(
                 p.badge,
-              )}">${escapeHtml(p.badge)}</span>`
+              )}">${escapeHtml(translateBadge(p.badge))}</span>`
             : ""
         }
         <span id="qvImageResBadge" class="hidden absolute top-4 right-14 md:right-4 px-2.5 py-1 rounded-full text-[10px] font-mono font-extrabold shadow-xs"></span>
         <div class="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 pointer-events-none">
           ${
             imgSrc
-              ? `<a href="${escapeHtml(imgSrc)}" target="_blank" rel="noopener noreferrer" download title="Otwórz / pobierz oryginał zdjęcia" class="pointer-events-auto px-3 py-1.5 rounded-full bg-white/95 hover:bg-surface border border-line text-navy-900 text-xs font-bold shadow-sm flex items-center gap-1 transition"><span>⬇</span><span class="hidden sm:inline">Oryginał</span></a>`
+              ? `<a href="${escapeHtml(imgSrc)}" target="_blank" rel="noopener noreferrer" download title="${escapeHtml(t("lb_download"))}" class="pointer-events-auto px-3 py-1.5 rounded-full bg-white/95 hover:bg-surface border border-line text-navy-900 text-xs font-bold shadow-sm flex items-center gap-1 transition"><span>⬇</span><span class="hidden sm:inline">${escapeHtml(t("qv_original"))}</span></a>`
               : `<span></span>`
           }
           <button
             type="button"
             data-hd-zoom="${escapeHtml(p.id)}"
-            title="Otwórz pełny ekran Full HD (zoom do 500%)"
+            title="${escapeHtml(t("qv_open_hd"))}"
             class="pointer-events-auto px-3.5 py-1.5 rounded-full bg-navy-900/90 hover:bg-navy-900 backdrop-blur-md text-white text-xs font-bold shadow-md flex items-center gap-1.5 transition cursor-pointer"
           >
             <span>🔍</span>
@@ -2157,7 +2167,7 @@ function openQuickView(id: string) {
         <div class="space-y-3">
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <span class="px-2.5 py-1 rounded-full font-bold bg-amberbrand-50 text-amberbrand-600">${escapeHtml(
-              p.category,
+              translateCategory(p.category),
             )}</span>
             ${
               state.isAdmin
@@ -2638,9 +2648,14 @@ function updateCartBadges() {
   if (total) total.textContent = totalLabel;
 
   const floatBar = document.getElementById("mobileFloatingCart");
+  const floatWa = document.getElementById("floatingWaLink");
   if (floatBar) {
     if (c.totalCartons > 0) {
       floatBar.classList.remove("hidden");
+      if (floatWa) {
+        floatWa.classList.remove("bottom-4");
+        floatWa.classList.add("bottom-24");
+      }
       const cnt = document.getElementById("mobileFloatCount");
       const pcs = document.getElementById("mobileFloatPieces");
       const tot = document.getElementById("mobileFloatTotal");
@@ -2649,6 +2664,10 @@ function updateCartBadges() {
       if (tot) tot.textContent = totalLabel;
     } else {
       floatBar.classList.add("hidden");
+      if (floatWa) {
+        floatWa.classList.remove("bottom-24");
+        floatWa.classList.add("bottom-4");
+      }
     }
   }
 }
@@ -2656,7 +2675,7 @@ function updateCartBadges() {
 function renderCartDrawer() {
   const c = calcCart();
   const meta = document.getElementById("drawerCartMeta");
-  if (meta) meta.textContent = `${c.totalCartons} kart. • ${c.totalPieces} ${t("unit_szt")}`;
+  if (meta) meta.textContent = `${c.totalCartons} ${t("cart_meta_cartons")} • ${c.totalPieces} ${t("unit_szt")}`;
   document.getElementById("messengerCopiedBanner")?.classList.add("hidden");
 
   const pct = Math.min(100, Math.round((c.totalCartons / 10) * 100));
@@ -2857,7 +2876,7 @@ async function sendOrderWhatsApp() {
   showToast(
     code
       ? `Zapisano ${code} i otwarto WhatsApp!`
-      : "Otwieranie WhatsApp z gotowym zamówieniem...",
+      : t("cart_opening_wa"),
   );
 }
 
@@ -2880,19 +2899,19 @@ async function sendOrderDirect() {
   const custPhone = (document.getElementById("custPhone") as HTMLInputElement | null)?.value.trim() || "";
   const custName = (document.getElementById("custName") as HTMLInputElement | null)?.value.trim() || "";
   if (!custName && !custPhone) {
-    showToast("Podaj imię/nazwę sklepu lub telefon do kontaktu.", "error");
+    showToast(t("cart_err_contact"), "error");
     return;
   }
   const code = await submitOrderToServer("direct");
   if (code) {
-    showToast(`Złożono zamówienie ${code}!`);
+    showToast(`${t("cart_order_done")} ${code}!`);
     state.cart = [];
     state.promoCode = null;
     saveCartStorage();
     updateCartBadges();
     renderCartDrawer();
   } else {
-    showToast("Nie udało się zapisać zamówienia. Spróbuj przez WhatsApp.", "error");
+    showToast(t("cart_err_save"), "error");
   }
 }
 
@@ -2906,7 +2925,7 @@ function addToCart(productId: string, cartons = 1) {
   saveCartStorage();
   updateCartBadges();
   renderCartDrawer();
-  showToast(`Dodano ${cartons} × ${p.name}`);
+  showToast(`${t("cart_added_toast")} ${cartons} × ${p.name}`);
 }
 
 function openCartDrawer() {
@@ -2934,7 +2953,7 @@ function applyPromo() {
     updateCartBadges();
     msg.textContent = `✓ Aktywowano kod ${code} (-${pct}%)!`;
     msg.classList.add("text-emerald-600", "font-bold");
-    showToast(`Zastosowano kod rabatowy: ${code}`);
+    showToast(`${t("cart_promo_ok")} ${code}`);
   } else {
     msg.textContent = "✕ Nieprawidłowy kod. Użyj: HURT5 lub SWIETA";
     msg.classList.add("text-rose-600", "font-semibold");
@@ -2974,7 +2993,7 @@ async function handleAdminLogin(e: SubmitEvent) {
     updateAdminUI();
     closeAdminLogin();
     await openAdminPanel();
-    showToast("Zalogowano do Panelu Admina");
+    showToast(t("admin_logged_in"));
   } catch (err) {
     if (errEl) {
       errEl.textContent = err instanceof Error ? err.message : "Błąd logowania.";
@@ -2995,7 +3014,7 @@ async function logoutAdmin() {
   state.orders = [];
   updateAdminUI();
   closeAdminPanel();
-  showToast("Wylogowano z Panelu Admina");
+  showToast(t("admin_logged_out"));
 }
 
 async function openAdminPanel() {
@@ -4146,7 +4165,7 @@ function renderImageSearchBanner() {
     if (hasExact && exactId) {
       thumb.dataset.searchPick = exactId;
       thumb.classList.add("cursor-pointer", "hover:opacity-90", "transition");
-      thumb.title = "Kliknij, aby otworzyć dokładny produkt (100%)";
+      thumb.title = t("img_search_open_exact_title");
     } else {
       delete thumb.dataset.searchPick;
       thumb.classList.remove("cursor-pointer", "hover:opacity-90", "transition");
@@ -4156,25 +4175,25 @@ function renderImageSearchBanner() {
   if (countEl) {
     const n = state.imageSearch.matches.length;
     if (hasExact) {
-      countEl.textContent = "✓ 100% Identyczny produkt";
+      countEl.textContent = t("img_search_exact_badge");
       countEl.className =
         "px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold border border-emerald-200";
     } else {
       countEl.textContent =
-        n > 0 ? `≈ Produkty zbliżone (${n})` : "Brak dopasowań";
+        n > 0 ? `${t("img_search_similar_prefix")} (${n})` : t("img_search_no_match");
       countEl.className =
         "px-2.5 py-0.5 rounded-full bg-amberbrand-50 text-amberbrand-700 text-[11px] font-extrabold border border-amberbrand-200";
     }
   }
   if (summaryEl) {
-    const baseSummary = a.summary || a.productType || "Wyniki wyszukiwania zdjęciem";
+    const baseSummary = a.summary || a.productType || t("img_search_default_summary");
     summaryEl.textContent = hasExact
       ? baseSummary
-      : `${baseSummary} — brak 100% identycznego produktu, pokazano najbardziej podobne`;
+      : `${baseSummary} — ${t("img_search_similar_note")}`;
     if (hasExact && exactId) {
       summaryEl.dataset.searchPick = exactId;
       summaryEl.classList.add("cursor-pointer", "hover:text-amberbrand-600", "transition");
-      summaryEl.title = "Kliknij, aby otworzyć dokładny produkt (100%)";
+      summaryEl.title = t("img_search_open_exact_title");
     } else {
       delete summaryEl.dataset.searchPick;
       summaryEl.classList.remove("cursor-pointer", "hover:text-amberbrand-600", "transition");
@@ -4183,15 +4202,15 @@ function renderImageSearchBanner() {
   }
   if (tagsEl) {
     const chips = [
-      a.category ? `Kat: ${a.category}` : "",
+      a.category ? `${t("img_search_cat_prefix")}: ${translateCategory(a.category)}` : "",
       state.isAdmin && a.detectedSku ? `SKU: ${a.detectedSku}` : "",
       ...a.colors.slice(0, 2),
       ...a.keywords.slice(0, 4),
     ].filter(Boolean);
     const openExactBtn =
       hasExact && exactId
-        ? `<button type="button" data-search-pick="${escapeHtml(exactId)}" class="px-2.5 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold transition cursor-pointer">✓ Otwórz dokładny produkt →</button>`
-        : `<span class="px-2.5 py-0.5 rounded-lg bg-amberbrand-50 border border-amberbrand-200 text-amberbrand-700 text-[10px] font-bold">Tylko produkty podobne</span>`;
+        ? `<button type="button" data-search-pick="${escapeHtml(exactId)}" class="px-2.5 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold transition cursor-pointer">${escapeHtml(t("img_search_open_exact"))}</button>`
+        : `<span class="px-2.5 py-0.5 rounded-lg bg-amberbrand-50 border border-amberbrand-200 text-amberbrand-700 text-[10px] font-bold">${escapeHtml(t("img_search_only_similar"))}</span>`;
     tagsEl.innerHTML =
       openExactBtn +
       chips
@@ -5392,7 +5411,7 @@ async function init() {
     state.settings = { ...state.settings, ...(bootstrapRes.settings || {}) };
     state.isAdmin = Boolean(bootstrapRes.authenticated);
   } else if (state.products.length === 0) {
-    showToast("Nie udało się połączyć z bazą produktów.", "error");
+    showToast(t("connect_fail"), "error");
   }
 
   const params = new URLSearchParams(window.location.search);
@@ -5451,9 +5470,13 @@ async function init() {
 
 function refreshLocalizedAndTaxViews() {
   syncStaticI18nAndTaxLabels();
+  updateContactLinks();
   renderCategoryPills();
   renderBestseller();
   renderCatalog();
+  if (state.imageSearch.active) {
+    renderImageSearchBanner();
+  }
   updateCartBadges();
   const cartOverlay = document.getElementById("cartDrawerOverlay");
   if (cartOverlay && !cartOverlay.classList.contains("hidden")) {

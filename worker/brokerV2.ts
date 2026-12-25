@@ -1,12 +1,11 @@
 /**
  * Bot 5 — Broker V2 helpers: Merkandi feed (zero-price) and order guard.
  *
- * Rules:
+ * Rules (v6.1 — zero Tax/KSeF/WDT):
  *  - Merkandi XML must NOT carry <price>; only JPEG/PNG images >= 500px (dimension
  *    check happens in Bot 1/ingest, here we keep URL + extension filters).
  *  - Floor price is a hard floor: HTTP 422 BELOW_MIN_FLOOR_PRICE.
  *  - Duplicate order_code: HTTP 409 DUPLICATE_ORDER_CODE.
- *  - WDT: pending proof -> WDT_PENDING_PROOF, otherwise WDT_0.
  */
 
 export const MERKANDI_MAX_IMAGES = 7;
@@ -102,20 +101,17 @@ export type BrokerErrorCode =
   | "DUPLICATE_ORDER_CODE"
   | "PRODUCT_NOT_FOUND"
   | "INVALID_QUANTITY"
-  | "TOO_MANY_LINES"
-  | "WDT_PENDING_PROOF";
+  | "TOO_MANY_LINES";
 
 export interface BrokerOrderInput {
   orderCode: string;
   items: BrokerOrderItem[];
   products: BrokerProduct[];
   existingOrderCodes: Set<string>;
-  wdtProof?: "pending" | "proof" | null;
 }
 
 export interface BrokerOrderEvaluation {
   ok: boolean;
-  wdtStatus: "WDT_0" | "WDT_PENDING_PROOF";
   totalCartons: number;
   errors: Array<{ code: BrokerErrorCode; message: string; productId?: string }>;
 }
@@ -161,10 +157,5 @@ export function evaluateBrokerOrder(input: BrokerOrderInput): BrokerOrderEvaluat
     }
   }
 
-  const wdtStatus = input.wdtProof === "pending" ? "WDT_PENDING_PROOF" : "WDT_0";
-  if (wdtStatus === "WDT_PENDING_PROOF") {
-    errors.push({ code: "WDT_PENDING_PROOF", message: "Wymagane dowód WDT przed potwierdzeniem." });
-  }
-
-  return { ok: errors.length === 0, wdtStatus, totalCartons, errors };
+  return { ok: errors.length === 0, totalCartons, errors };
 }

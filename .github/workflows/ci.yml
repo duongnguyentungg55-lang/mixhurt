@@ -52,8 +52,11 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Run tests
+      - name: Run tests (Node)
         run: npm test
+
+      - name: Run tests (Cloudflare D1 / workerd)
+        run: npm run test:cf
 
       - name: Build production bundle
         run: npm run build

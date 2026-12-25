@@ -103,8 +103,8 @@
     html.light .shadow-xl { box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -6px rgba(15, 23, 42, 0.05); }
 
     @media (max-width: 640px) {
-      input, select, textarea { font-size: 14px !important; }
-      button, [role="button"] { min-height: 38px; }
+      input:not([type="checkbox"]), select, textarea { font-size: 16px !important; }
+      button, [role="button"] { min-height: 40px; }
     }
     @keyframes pulseLime {
       0%, 100% { box-shadow: 0 0 0 0 rgba(156, 212, 0, 0.45); }
@@ -119,8 +119,8 @@
   <div id="adminAuthGate" class="fixed inset-0 z-[100] bg-mhw-bg/98 backdrop-blur-md flex items-center justify-center p-4">
     <div class="w-full max-w-md bg-mhw-surface border border-mhw-border rounded-2xl p-6 shadow-2xl space-y-5">
       <div class="flex items-center gap-3">
-        <div class="w-11 h-11 rounded-xl bg-mhw-lime text-mhw-bg font-extrabold text-lg flex items-center justify-center shadow-lg shadow-mhw-lime/20">
-          MHW
+        <div class="w-11 h-11 shrink-0 rounded-xl bg-white p-1 flex items-center justify-center shadow-lg border border-mhw-lime/40">
+          <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full" role="img" aria-label="Mix Hurt Wolka"><path d="M40 43 V27 C40 16 55 16 55 27 V36" stroke="#18102D" stroke-width="5.2" stroke-linecap="round"/><path d="M58 23 C63 23 66 26 66 32" stroke="#FF7A00" stroke-width="4.5" stroke-linecap="round"/><polygon points="18,45 60,25 102,45 60,65" fill="#FFFFFF" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><polygon points="34,37.4 45,32.1 76,47.2 65,52.5" fill="#FFB800"/><polygon points="18,45 60,65 60,104 18,84" fill="#18102D" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><polygon points="33,52.2 44,57.5 44,71.5 33,66.2" fill="#FF7A00"/><line x1="25" y1="74" x2="38" y2="80.2" stroke="#FFB800" stroke-width="3.6" stroke-linecap="round"/><line x1="25" y1="81" x2="34" y2="85.3" stroke="#FF7A00" stroke-width="3.6" stroke-linecap="round"/><path d="M56 49 V31 C56 18 75 18 75 31 V46" stroke="#18102D" stroke-width="5.2" stroke-linecap="round"/><circle cx="75" cy="46.5" r="3" fill="#FF7A00"/><path d="M58 66 L82 50 L106 66 V104 H58 V66 Z" fill="#FFFFFF" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><rect x="66" y="74" width="32" height="30" rx="2" fill="#18102D"/><rect x="70" y="78" width="24" height="5" rx="1" fill="#FFB800"/><rect x="70" y="92" width="10" height="10" rx="1" fill="#FF7A00"/><rect x="83" y="86" width="11" height="16" rx="1" fill="#FFB800"/></svg>
         </div>
         <div>
           <h1 class="font-extrabold text-lg text-white">MIX HURT WOLKA</h1>
@@ -161,8 +161,8 @@
     <div class="max-w-[1640px] mx-auto flex flex-wrap items-center justify-between gap-2.5 lg:gap-3">
       <!-- Brand Identity -->
       <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-        <div class="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-mhw-lime flex items-center justify-center text-mhw-bg font-extrabold text-base sm:text-lg shadow-lg shadow-mhw-lime/20">
-          MHW
+        <div class="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-white p-1 flex items-center justify-center shadow-lg border border-mhw-lime/40">
+          <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full" role="img" aria-label="Mix Hurt Wolka"><path d="M40 43 V27 C40 16 55 16 55 27 V36" stroke="#18102D" stroke-width="5.2" stroke-linecap="round"/><path d="M58 23 C63 23 66 26 66 32" stroke="#FF7A00" stroke-width="4.5" stroke-linecap="round"/><polygon points="18,45 60,25 102,45 60,65" fill="#FFFFFF" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><polygon points="34,37.4 45,32.1 76,47.2 65,52.5" fill="#FFB800"/><polygon points="18,45 60,65 60,104 18,84" fill="#18102D" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><polygon points="33,52.2 44,57.5 44,71.5 33,66.2" fill="#FF7A00"/><line x1="25" y1="74" x2="38" y2="80.2" stroke="#FFB800" stroke-width="3.6" stroke-linecap="round"/><line x1="25" y1="81" x2="34" y2="85.3" stroke="#FF7A00" stroke-width="3.6" stroke-linecap="round"/><path d="M56 49 V31 C56 18 75 18 75 31 V46" stroke="#18102D" stroke-width="5.2" stroke-linecap="round"/><circle cx="75" cy="46.5" r="3" fill="#FF7A00"/><path d="M58 66 L82 50 L106 66 V104 H58 V66 Z" fill="#FFFFFF" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><rect x="66" y="74" width="32" height="30" rx="2" fill="#18102D"/><rect x="70" y="78" width="24" height="5" rx="1" fill="#FFB800"/><rect x="70" y="92" width="10" height="10" rx="1" fill="#FF7A00"/><rect x="83" y="86" width="11" height="16" rx="1" fill="#FFB800"/></svg>
         </div>
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 sm:gap-2">
@@ -175,7 +175,7 @@
             <span class="hidden sm:inline">Wólka Kosowska • +48 880 659 992</span>
             <span class="inline-flex items-center gap-1 text-mhw-lime">
               <span class="w-2 h-2 rounded-full bg-mhw-lime live-dot"></span>
-              <span id="activeModelBadge" class="font-mono text-[10px] sm:text-[11px]">gemini-3-flash-preview</span>
+              <span id="activeModelBadge" class="font-mono text-[10px] sm:text-[11px]">gemini-4-hydrogen</span>
             </span>
           </p>
         </div>
@@ -236,6 +236,14 @@
                   <button onclick="UI.switchTab('alerts')" id="tab-alerts" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
                     <i data-lucide="bell-alert" class="w-4 h-4"></i>
                     <span>Cảnh báo & Điều khiển</span>
+                  </button>
+                  <button onclick="UI.switchTab('tools')" id="tab-tools" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+                    <i data-lucide="wrench" class="w-4 h-4"></i>
+                    <span>Bộ Tool &amp; Excel/Sheet</span>
+                  </button>
+                  <button onclick="UI.switchTab('settings')" id="tab-settings" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+                    <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                    <span>Cài đặt Tool</span>
                   </button>
                 </nav>
     </div>
@@ -463,14 +471,6 @@
           <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <!-- Editor Side (7 cols) -->
             <div class="xl:col-span-7 space-y-3">
-              <div>
-                <div class="flex items-center justify-between mb-1">
-                  <span class="text-xs font-medium text-mhw-muted">Nội dung bài đăng (100% Język Polski):</span>
-                  <span id="fbCharCount" class="text-[11px] font-mono text-mhw-muted">0 ký tự</span>
-                </div>
-                <textarea id="fbPostText" rows="10" oninput="FBComposer.updatePreview()" placeholder="Treść posta po polsku pojawi się tutaj..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-mhw-lime"></textarea>
-              </div>
-
               <!-- Quick Snippets -->
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" onclick="FBComposer.insertSnippet('\n💬 Napisz do nas na Messengerze lub WhatsApp — zapytaj o cenę hurtową!\n📞 Telefon: +48 880 659 992')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-mhw-lime border border-mhw-border">
@@ -482,8 +482,8 @@
                 <button type="button" onclick="FBComposer.insertSnippet('\n🚚 Wysyłka w 24h na terenie Polski i UE (DPD, InPost, COD).')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-gray-300 border border-mhw-border">
                   + Ship 24h PL & UE
                 </button>
-                <button type="button" onclick="FBComposer.insertSnippet('\n🌐 Katalog online: https://mixhurtwolka.shop\n#WólkaKosowska #MixHurtWolka #HurtowniaWielobranżowa #SprzedażHurtowa')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-gray-300 border border-mhw-border">
-                  + Web & Hashtags
+                <button type="button" onclick="FBComposer.insertSnippet('\n#WólkaKosowska #MixHurtWolka #HurtowniaWielobranżowa #SprzedażHurtowa')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-gray-300 border border-mhw-border">
+                  + Hashtags (0 link)
                 </button>
               </div>
 
@@ -558,8 +558,8 @@
                 </div>
                 <div class="bg-[#242526] border border-[#3E4042] rounded-xl overflow-hidden text-[#E4E6EB] shadow-lg">
                   <div class="p-3 flex items-center gap-2.5">
-                    <div class="w-9 h-9 rounded-full bg-mhw-lime text-mhw-bg font-extrabold text-xs flex items-center justify-center shrink-0">
-                      MHW
+                    <div class="w-9 h-9 rounded-full bg-white p-1 flex items-center justify-center shrink-0 border border-mhw-lime/40">
+                      <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full" role="img" aria-label="Mix Hurt Wolka"><path d="M40 43 V27 C40 16 55 16 55 27 V36" stroke="#18102D" stroke-width="5.2" stroke-linecap="round"/><path d="M58 23 C63 23 66 26 66 32" stroke="#FF7A00" stroke-width="4.5" stroke-linecap="round"/><polygon points="18,45 60,25 102,45 60,65" fill="#FFFFFF" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><polygon points="34,37.4 45,32.1 76,47.2 65,52.5" fill="#FFB800"/><polygon points="18,45 60,65 60,104 18,84" fill="#18102D" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><polygon points="33,52.2 44,57.5 44,71.5 33,66.2" fill="#FF7A00"/><line x1="25" y1="74" x2="38" y2="80.2" stroke="#FFB800" stroke-width="3.6" stroke-linecap="round"/><line x1="25" y1="81" x2="34" y2="85.3" stroke="#FF7A00" stroke-width="3.6" stroke-linecap="round"/><path d="M56 49 V31 C56 18 75 18 75 31 V46" stroke="#18102D" stroke-width="5.2" stroke-linecap="round"/><circle cx="75" cy="46.5" r="3" fill="#FF7A00"/><path d="M58 66 L82 50 L106 66 V104 H58 V66 Z" fill="#FFFFFF" stroke="#18102D" stroke-width="5" stroke-linejoin="round"/><rect x="66" y="74" width="32" height="30" rx="2" fill="#18102D"/><rect x="70" y="78" width="24" height="5" rx="1" fill="#FFB800"/><rect x="70" y="92" width="10" height="10" rx="1" fill="#FF7A00"/><rect x="83" y="86" width="11" height="16" rx="1" fill="#FFB800"/></svg>
                     </div>
                     <div class="min-w-0">
                       <div class="font-bold text-xs text-white flex items-center gap-1">
@@ -1021,10 +1021,16 @@
         <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-extrabold text-white">Cảnh báo hệ thống</h2>
+              <h2 class="text-sm font-extrabold text-white">Cảnh báo hệ thống (Bot 4 — Thay thế Telegram)</h2>
               <p class="text-[11px] text-mhw-muted">Nguồn: /api/admin/alerts (admin session, no-store, tối đa 50 dòng). Polling 90s, tự dừng khi tab ẩn.</p>
             </div>
             <div class="flex items-center gap-2">
+              <select id="alertsFilterStatus" onchange="AlertsPanel.load()" class="px-2.5 py-1.5 rounded-lg bg-mhw-bg border border-mhw-border text-xs text-white">
+                <option value="open">Đang mở (open)</option>
+                <option value="ack">Đã nhận (ack)</option>
+                <option value="resolved">Đã xử lý (resolved)</option>
+                <option value="all">Tất cả (all)</option>
+              </select>
               <span id="alertsStatus" class="text-[11px] font-mono text-mhw-muted">Đang tải...</span>
               <button type="button" id="btnAlertsRefresh" onclick="AlertsPanel.load()" class="px-3 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Làm mới</button>
             </div>
@@ -1045,7 +1051,484 @@
               <tbody id="alertsBody" class="font-mono"></tbody>
             </table>
           </div>
-          <div id="alertsEmpty" class="hidden text-center py-6 text-mhw-muted">Không có cảnh báo mở.</div>
+          <div id="alertsEmpty" class="hidden text-center py-6 text-mhw-muted">Không có cảnh báo phù hợp.</div>
+        </div>
+      </section>
+
+  <!-- ==================== TAB 7: ĐIỀU HÀNH TỪNG BỘ TOOL & XUẤT EXCEL / GOOGLE SHEET ==================== -->
+      <section id="view-tools" class="hidden space-y-5">
+        <!-- Ops Overview -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-white">Trung tâm điều hành từng bộ Tool riêng lẻ (v6.1 Zero-VPS / No-Telegram)</h2>
+              <p class="text-[11px] text-mhw-muted">Tất cả API đều bảo vệ bằng phiên Admin + CSRF + Timing-Safe X-API-Key. Không lộ secret ra trình duyệt.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="opsBaselineBadge" class="px-2.5 py-1 rounded-lg bg-sky-950/60 border border-sky-700/60 text-sky-300 text-[11px] font-mono">Mốc hàng chờ: —</span>
+              <button type="button" onclick="UI.switchTab('settings')" class="px-3 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-white text-xs font-bold">Cài đặt toàn bộ Tool</button>
+              <button type="button" onclick="ToolsHub.refreshAll()" class="px-3 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Làm mới toàn bộ</button>
+            </div>
+          </div>
+          <div id="opsSummaryGrid" class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs"></div>
+          <div id="opsSecretsRow" class="flex flex-wrap gap-1.5 pt-1 text-[11px] font-mono"></div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
+          <!-- BOT 6: Full Catalog Export (Excel / Google Sheets) -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 6 — Xuất Excel / Google Sheet đầy đủ tất cả sản phẩm</h3>
+                <p class="text-[11px] text-mhw-muted">Xuất toàn bộ 38 cột (Netto/Brutto +23%, giá sàn, kho, zone/quầy, mô tả, ảnh Full HD, ghi chú bot). CSV có UTF-8 BOM mở thẳng Excel giữ đủ dấu Ba Lan &amp; Việt.</p>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-mhw-limeDim text-mhw-lime text-[10px] font-mono font-bold">38 cột</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label class="text-[11px] text-mhw-muted space-y-1">
+                <span>Phạm vi sản phẩm</span>
+                <select id="exportScope" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-xs text-white">
+                  <option value="all">Tất cả (D1 + Static Catalog)</option>
+                  <option value="published">Chỉ đang hiển thị (is_published=1)</option>
+                  <option value="unpublished">Chỉ chưa đăng (is_published=0)</option>
+                  <option value="hothit">Chỉ Hot Hit / Bestseller</option>
+                </select>
+              </label>
+              <label class="text-[11px] text-mhw-muted flex items-end gap-2 pb-2">
+                <input type="checkbox" id="exportIncludeStatic" checked class="accent-lime-400" />
+                <span>Gộp catalog tĩnh (9.137+ SP)</span>
+              </label>
+              <div class="text-[11px] font-mono text-mhw-muted flex items-end justify-end pb-2" id="exportStatus">Sẵn sàng xuất</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="ToolsHub.downloadExport('csv')" class="px-3 py-2 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Tải Excel (.csv UTF-8 BOM)</button>
+              <button type="button" onclick="ToolsHub.downloadExport('tsv')" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-white text-xs font-bold">Tải Google Sheet (.tsv)</button>
+              <button type="button" onclick="ToolsHub.downloadExport('json')" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-white text-xs font-bold">Tải JSON đầy đủ</button>
+              <button type="button" onclick="ToolsHub.copySheetsTsv()" class="px-3 py-2 rounded-lg bg-sky-600/20 border border-sky-500/40 text-sky-300 text-xs font-bold">Copy dán thẳng Google Sheet</button>
+            </div>
+            <div class="rounded-xl bg-mhw-bg border border-mhw-border p-3 text-[11px] font-mono text-mhw-muted space-y-1">
+              <div class="text-white font-bold">Endpoint đồng bộ Google Apps Script 2 chiều (Bearer SHEETS_SYNC_SECRET):</div>
+              <div>GET /api/internal/sheets/products?offset=0&amp;limit=500&amp;published=all</div>
+              <div>POST /api/internal/sheets/products/batch (tối đa 200 dòng/lần)</div>
+            </div>
+          </div>
+
+          <!-- BOT 3: Pending Unpublished Queue & Clear Images -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 3 — Facebook Album 20 ảnh &amp; Hàng chờ chưa đăng (v26.0)</h3>
+                <p class="text-[11px] text-mhw-muted">0 giá trên FB • Bearer Header • Deep link từng ảnh • First Comment +45s. Xóa hàng chờ không chạm sản phẩm đang live hay đơn hàng.</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="ToolsHub.testFbApi()" class="px-2.5 py-1.5 rounded-lg bg-sky-950/60 border border-sky-700/60 text-xs text-sky-200 font-bold">Kiểm tra FB API</button>
+                <button type="button" onclick="ToolsHub.previewFbAlbum()" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-mhw-lime font-bold">Dry-Run Album</button>
+                <button type="button" onclick="ToolsHub.loadQueue()" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-white font-bold">Tải hàng chờ</button>
+              </div>
+            </div>
+            <div id="queueSummaryGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <label class="flex items-center gap-1.5 text-[11px] text-amber-300">
+                <input type="checkbox" id="chkClearUnpublishedProductImgs" class="accent-rose-500" />
+                <span>Xóa cả ảnh liên kết của SP nháp chưa đăng (is_published=0)</span>
+              </label>
+              <button type="button" onclick="ToolsHub.clearPendingQueue()" class="px-3 py-2 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/50 text-rose-200 text-xs font-bold">Xóa hết ảnh &amp; danh sách chờ chưa đăng</button>
+            </div>
+            <div id="queueActionStatus" class="text-[11px] font-mono text-mhw-muted"></div>
+            <div class="max-h-48 overflow-y-auto border border-mhw-border rounded-xl">
+              <table class="w-full text-[11px] font-mono">
+                <thead class="bg-mhw-bg text-mhw-muted">
+                  <tr class="text-left">
+                    <th class="p-2">Nguồn</th>
+                    <th class="p-2">SKU</th>
+                    <th class="p-2">Tên / Nội dung</th>
+                    <th class="p-2">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody id="fbQueueBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- BOT 1: Scraper Engine & 14 Wholesale Sources -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 1 — Scraper Engine (14 nguồn sỉ &amp; Slow Mode)</h3>
+                <p class="text-[11px] text-mhw-muted">1 luồng/nguồn • nghỉ 5–12s/trang • dừng ngay HTTP 401/403/429/503/CAPTCHA • quản lý cờ paused_antibot.</p>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="ToolsHub.loadScraper()" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-white font-bold">Làm mới</button>
+                <button type="button" onclick="ToolsHub.triggerSyncScan()" class="px-2.5 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Chạy quét nhanh</button>
+              </div>
+            </div>
+            <div id="scraperStatusMsg" class="text-[11px] font-mono text-mhw-muted"></div>
+            <div class="max-h-56 overflow-y-auto border border-mhw-border rounded-xl">
+              <table class="w-full text-[11px] font-mono">
+                <thead class="bg-mhw-bg text-mhw-muted">
+                  <tr class="text-left">
+                    <th class="p-2">Mã</th>
+                    <th class="p-2">Nguồn</th>
+                    <th class="p-2">Tầng</th>
+                    <th class="p-2">Checkpoint</th>
+                    <th class="p-2">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="scraperSourcesBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- BOT 5: Broker & Pick Route (03:00 -> 08:30+) -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold text-white">Bot 5 — Tuyến nhặt hàng Wólka &amp; Công cụ Broker (0 WDT)</h3>
+                <p class="text-[11px] text-mhw-muted">Chợ đêm 03:00 → EACC 05:00 → GD1–GD6 07:00 → ASG 08:00 → EUROPEAN 08:30+ (lấy từ DB nhà cung cấp &amp; ghi chú đơn).</p>
+              </div>
+              <button type="button" onclick="ToolsHub.loadPickRoute()" class="px-2.5 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Tải tuyến nhặt</button>
+            </div>
+            <div id="pickRouteStatus" class="text-[11px] font-mono text-mhw-muted"></div>
+            <div class="max-h-44 overflow-y-auto border border-mhw-border rounded-xl">
+              <table class="w-full text-[11px] font-mono">
+                <thead class="bg-mhw-bg text-mhw-muted">
+                  <tr class="text-left">
+                    <th class="p-2">Giờ</th>
+                    <th class="p-2">Khu/Quầy</th>
+                    <th class="p-2">Đơn</th>
+                    <th class="p-2">SKU</th>
+                    <th class="p-2">SL</th>
+                  </tr>
+                </thead>
+                <tbody id="pickRouteBody"></tbody>
+              </table>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <div class="space-y-1">
+                <div class="text-[11px] font-bold text-white">Kiểm tra XML Merkandi (chặn thẻ giá)</div>
+                <textarea id="merkandiXmlInput" rows="2" class="w-full p-2 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] font-mono text-white" placeholder="<item><sku>MHW-1</sku><name>Test</name><image>https://cdn.test/a.jpg</image></item>"></textarea>
+                <button type="button" onclick="ToolsHub.testMerkandi()" class="px-2.5 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">Kiểm tra XML</button>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[11px] font-bold text-white">Đánh giá đơn Broker &amp; điều hướng Bot 2 / Bot 4</div>
+                <div class="grid grid-cols-3 gap-1">
+                  <input id="evalOrderAmount" type="number" min="0" step="10" value="1200" placeholder="PLN" class="px-2 py-1 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] font-mono text-white" />
+                  <input id="evalOrderCartons" type="number" min="1" value="5" placeholder="Thùng" class="px-2 py-1 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] font-mono text-white" />
+                  <button type="button" onclick="ToolsHub.evaluateBrokerOrder()" class="px-2 py-1 rounded-lg bg-mhw-limeHover text-mhw-bg text-[11px] font-bold">Đánh giá</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5 pt-0.5">
+                  <button type="button" onclick="UI.switchTab('vision')" class="px-2 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">AI Vision</button>
+                  <button type="button" onclick="UI.switchTab('hothit')" class="px-2 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">Hot Hit</button>
+                  <button type="button" onclick="UI.switchTab('alerts')" class="px-2 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-white font-bold">Alerts</button>
+                  <button type="button" onclick="UI.switchTab('settings')" class="px-2 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-[11px] text-mhw-lime font-bold">Cài đặt</button>
+                </div>
+                <div id="merkandiResult" class="text-[11px] font-mono text-mhw-muted pt-1"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audit Log Table -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-white">Nhật ký thao tác quản trị (admin_audit_log)</h3>
+            <button type="button" onclick="ToolsHub.loadAuditLog()" class="px-2.5 py-1 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-white font-bold">Làm mới</button>
+          </div>
+          <div class="max-h-48 overflow-y-auto border border-mhw-border rounded-xl">
+            <table class="w-full text-[11px] font-mono">
+              <thead class="bg-mhw-bg text-mhw-muted">
+                <tr class="text-left">
+                  <th class="p-2">Thời gian</th>
+                  <th class="p-2">Hành động</th>
+                  <th class="p-2">Người thực hiện</th>
+                  <th class="p-2">Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="auditLogBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+
+  <!-- ==================== TAB 8: CÀI ĐẶT TOÀN BỘ TOOL & STOREFRONT (v3.0) ==================== -->
+      <section id="view-settings" class="hidden space-y-5">
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-extrabold text-white">Cài đặt toàn bộ bộ Tool &amp; Vận hành (Command Center v3.0)</h2>
+            <p class="text-[11px] text-mhw-muted">Đồng bộ trực tiếp với Cloudflare D1 (<span class="font-mono">tool_settings</span>, <span class="font-mono">store_settings</span>, <span class="font-mono">/api/admin/facebook/config</span>). Không lưu hoặc hiển thị secret thô trên trình duyệt.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="tsStatusBadge" class="text-[11px] font-mono text-mhw-muted">Chưa tải cấu hình</span>
+            <button type="button" onclick="ToolSettings.load()" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-xs text-white font-bold">Tải lại</button>
+            <button type="button" onclick="ToolSettings.resetDefaults()" class="px-3 py-2 rounded-lg bg-amber-950/50 border border-amber-700/60 text-xs text-amber-200 font-bold">Mặc định chuẩn</button>
+            <button type="button" id="btnSaveAllToolSettings" onclick="ToolSettings.saveAll()" class="px-4 py-2 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-extrabold">Lưu cài đặt Tool (D1)</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 text-xs">
+          <!-- Storefront & Branding -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
+              <h3 class="text-sm font-extrabold text-white">0. Storefront, Liên hệ &amp; Quy tắc Giá</h3>
+              <span class="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 text-[10px] font-mono">Zero-Markup 0% • Grosz</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Số WhatsApp</span>
+                <input id="tsWhatsapp" type="text" placeholder="48880659992" class="w-full px-3 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Messenger Page ID / Username</span>
+                <input id="tsMessenger" type="text" placeholder="mixhurtwolka" class="w-full px-3 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+            </div>
+            <label class="space-y-1 block">
+              <span class="text-mhw-muted">Thanh thông báo chạy ngang (Announcement Bar)</span>
+              <input id="tsAnnouncement" type="text" maxlength="200" class="w-full px-3 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white" />
+            </label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Đổi mật khẩu Admin (để trống = giữ nguyên)</span>
+                <input id="tsNewAdminPass" type="password" minlength="8" autocomplete="new-password" placeholder="Tối thiểu 8 ký tự" class="w-full px-3 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white" />
+              </label>
+              <div class="rounded-lg bg-mhw-bg border border-mhw-border p-2.5 flex flex-col justify-center">
+                <span class="text-[10px] text-mhw-muted uppercase">Bất biến định giá</span>
+                <span class="font-mono text-mhw-lime">markup=0% • rounding=0 • VAT=23% • PLN</span>
+              </div>
+            </div>
+            <div class="flex justify-end">
+              <button type="button" onclick="ToolSettings.saveStorefront()" class="px-3.5 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-mhw-lime font-bold">Lưu thông tin Storefront</button>
+            </div>
+          </div>
+
+          <!-- Bot 1: Scraper Engine -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
+              <h3 class="text-sm font-extrabold text-white">1. Bot 1 — Cài đặt Scraper Engine (Slow Mode)</h3>
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-mhw-lime">
+                <input id="tsScraperEnabled" type="checkbox" checked class="accent-lime-400" />
+                <span>Kích hoạt</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Nghỉ min (s)</span>
+                <input id="tsScraperMin" type="number" min="5" max="60" value="5" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Nghỉ max (s)</span>
+                <input id="tsScraperMax" type="number" min="5" max="120" value="12" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Max SP / ca</span>
+                <input id="tsScraperMaxItems" type="number" min="1" max="200" value="50" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Ca chạy (CET)</span>
+                <input id="tsScraperShifts" type="text" value="06:00, 13:00" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+            </div>
+            <label class="inline-flex items-center gap-2 text-[11px] text-amber-300">
+              <input id="tsScraperAntiBot" type="checkbox" checked class="accent-amber-400" />
+              <span>Tự động tạm dừng nguồn khi gặp HTTP 401/403/429/503 hoặc CAPTCHA</span>
+            </label>
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-bold text-mhw-muted">Bật / tắt từng nguồn trong 14 nguồn sỉ:</div>
+              <div id="tsSourcesCheckGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-1.5 font-mono text-[11px]"></div>
+            </div>
+          </div>
+
+          <!-- Bot 2: AI & Vision & Media -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
+              <h3 class="text-sm font-extrabold text-white">2. Bot 2 — Cài đặt AI Gemini, Vision &amp; Full HD Media</h3>
+              <span class="px-2 py-0.5 rounded bg-mhw-limeDim text-mhw-lime text-[10px] font-mono">object-contain</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Model AI chính</span>
+                <select id="tsAiModel" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono">
+                  <option value="gemini-4-hydrogen">gemini-4-hydrogen (Mặc định)</option>
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Nhanh / Tiết kiệm)</option>
+                  <option value="gemini-4-neon">gemini-4-neon (Pro)</option>
+                  <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ultra-light)</option>
+                </select>
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Model dự phòng (429/503)</span>
+                <select id="tsAiFallback" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono">
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                  <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+                  <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                </select>
+              </label>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Chu kỳ Hot Hit (ngày)</span>
+                <input id="tsHhDays" type="number" min="1" max="30" value="5" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Max SP / chu kỳ</span>
+                <input id="tsHhMax" type="number" min="5" max="200" value="50" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Ngưỡng Vision</span>
+                <input id="tsVisionConf" type="number" min="0.3" max="0.99" step="0.01" value="0.72" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Max ảnh D1 (KB)</span>
+                <input id="tsMediaMaxKb" type="number" min="120" max="720" value="720" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span class="text-[11px] text-mhw-muted font-mono">Độ phân giải Full HD mục tiêu: 1920px • Giới hạn cứng D1: ≤ 720 KB</span>
+              <button type="button" onclick="UI.openModal('apiModal')" class="px-3 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-mhw-lime font-bold">Mở cấu hình API Key nhanh</button>
+            </div>
+          </div>
+
+          <!-- Bot 3: Facebook Album Poster -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
+              <h3 class="text-sm font-extrabold text-white">3. Bot 3 — Cài đặt Facebook Album &amp; Anti-Shadowban</h3>
+              <span class="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-700/60 text-sky-300 text-[10px] font-mono">Graph v26.0 • 0 Giá</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Bài / ngày</span>
+                <input id="tsFbMaxDay" type="number" min="1" max="2" value="2" class="w-full px-2 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Cách nhau (giờ)</span>
+                <input id="tsFbMinGap" type="number" min="6" max="24" value="6" class="w-full px-2 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Ảnh / album</span>
+                <input id="tsFbMaxImg" type="number" min="1" max="20" value="20" class="w-full px-2 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Chặn trùng SKU (d)</span>
+                <input id="tsFbDedup" type="number" min="7" max="90" value="14" class="w-full px-2 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Trễ comment (s)</span>
+                <input id="tsFbDelay" type="number" min="30" max="180" value="45" class="w-full px-2 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Ca sáng (CET)</span>
+                <input id="tsFbWinMorning" type="text" value="07:30-08:30" class="w-full px-2 py-1.5 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Dự phòng trưa</span>
+                <input id="tsFbWinNoon" type="text" value="12:00-13:00" class="w-full px-2 py-1.5 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Ca tối (CET)</span>
+                <input id="tsFbWinEvening" type="text" value="19:30-20:30" class="w-full px-2 py-1.5 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+            </div>
+            <div class="rounded-lg bg-mhw-bg border border-mhw-border p-2.5 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-white">Trạng thái Facebook Page Token (Secret-managed)</span>
+                <span id="tsFbBadge" class="text-[10px] font-mono text-mhw-muted">—</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input id="tsFbPageId" type="text" placeholder="1487853314410075" class="px-2.5 py-1.5 rounded-lg bg-mhw-surface border border-mhw-border text-white font-mono" />
+                <button type="button" onclick="ToolsHub.testFbApi()" class="px-2.5 py-1.5 rounded-lg bg-sky-950/60 border border-sky-700/60 text-sky-200 font-bold">Kiểm tra kết nối FB API</button>
+              </div>
+              <div class="text-[10px] text-emerald-400 font-mono">Khóa cứng: 0 giá trên bài FB • 0 link trong bài chính • First Comment +45s</div>
+            </div>
+          </div>
+
+          <!-- Bot 4: Alerts & Audit -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
+              <h3 class="text-sm font-extrabold text-white">4. Bot 4 — Cài đặt Cảnh báo &amp; Lưu trữ (No-Telegram)</h3>
+              <span class="px-2 py-0.5 rounded bg-mhw-bg border border-mhw-border text-mhw-muted text-[10px] font-mono">admin_alerts</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Polling (s)</span>
+                <input id="tsAlertPoll" type="number" min="30" max="300" value="90" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Giữ Alerts (ngày)</span>
+                <input id="tsAlertRet" type="number" min="7" max="180" value="30" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Giữ Audit (ngày)</span>
+                <input id="tsAuditRet" type="number" min="14" max="365" value="90" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Cảnh báo D1 (%)</span>
+                <input id="tsD1Warn" type="number" min="50" max="95" value="80" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+            </div>
+            <div class="flex flex-wrap gap-4 pt-1 text-[11px]">
+              <label class="inline-flex items-center gap-1.5 text-white">
+                <input id="tsAlertAntibot" type="checkbox" checked class="accent-lime-400" />
+                <span>Cảnh báo khi nguồn bị Anti-bot</span>
+              </label>
+              <label class="inline-flex items-center gap-1.5 text-white">
+                <input id="tsAlertFbErr" type="checkbox" checked class="accent-lime-400" />
+                <span>Cảnh báo khi FB Graph lỗi</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Bot 5: Broker & Zones -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
+              <h3 class="text-sm font-extrabold text-white">5. Bot 5 — Cài đặt Broker &amp; Giờ mở cửa Wólka</h3>
+              <span class="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 text-[10px] font-mono">0 WDT • No Tax</span>
+            </div>
+            <div id="tsZonesEditor" class="space-y-2"></div>
+            <div class="text-[10px] text-emerald-400 font-mono">Khóa cứng: Chặn thẻ giá XML Merkandi • Không tạo chứng từ thuế/KSeF/WDT</div>
+          </div>
+
+          <!-- Bot 6: Export & Baseline -->
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3 xl:col-span-2">
+            <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
+              <h3 class="text-sm font-extrabold text-white">6. Bot 6 — Cài đặt Xuất Excel / Google Sheet, Backup &amp; Mốc ghi nhận lại</h3>
+              <span class="px-2 py-0.5 rounded bg-sky-950/60 border border-sky-700/60 text-sky-300 text-[10px] font-mono">38 cột • UTF-8 BOM</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Phạm vi xuất mặc định</span>
+                <select id="tsExpScope" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white">
+                  <option value="all">Tất cả (D1 + Static)</option>
+                  <option value="published">Chỉ đang live</option>
+                  <option value="unpublished">Chỉ chưa đăng</option>
+                  <option value="hothit">Chỉ Hot Hit</option>
+                </select>
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Mốc ghi lại danh sách chờ</span>
+                <input id="tsBaselineDate" type="date" value="2026-12-24" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Giờ backup D1 (CET)</span>
+                <input id="tsBackupHour" type="text" value="03:00" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Giữ backup (ngày)</span>
+                <input id="tsBackupDays" type="number" min="7" max="90" value="30" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <div class="flex flex-col justify-end gap-1.5 text-[11px]">
+                <label class="inline-flex items-center gap-1.5 text-white">
+                  <input id="tsExpStatic" type="checkbox" checked class="accent-lime-400" />
+                  <span>Gộp 9.137+ SP tĩnh</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5 text-white">
+                  <input id="tsExpBom" type="checkbox" checked class="accent-lime-400" />
+                  <span>UTF-8 BOM (Excel)</span>
+                </label>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1074,10 +1557,10 @@
           <div>
             <label class="block font-semibold text-white mb-1">Model AI:</label>
             <select id="cfgGeminiModel" class="w-full bg-mhw-bg border border-mhw-border rounded-lg px-2.5 py-2 text-white font-mono focus:outline-none focus:border-mhw-lime">
-              <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-              <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
               <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+              <option value="gemini-4-neon">gemini-4-neon</option>
+              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
             </select>
           </div>
         </div>
@@ -1210,7 +1693,7 @@
       let state = {
         config: {
           geminiKey: '',
-          geminiModel: 'gemini-3-flash-preview',
+          geminiModel: 'gemini-4-hydrogen',
           fbPageId: '1487853314410075',
           fbToken: ''
         },
@@ -1265,8 +1748,8 @@
           // Migrate old deprecated models if stored
           if (state.config.geminiModel === 'gemini-2.5-flash') {
             state.config.geminiModel = 'gemini-3-flash-preview';
-          } else if (state.config.geminiModel === 'gemini-3-pro-preview') {
-            state.config.geminiModel = 'gemini-3.1-pro-preview';
+          } else if (state.config.geminiModel === 'gemini-3-pro-preview' || state.config.geminiModel === 'gemini-3-flash-preview') {
+            state.config.geminiModel = 'gemini-4-hydrogen';
           } else if (state.config.geminiModel === 'gemini-2.5-pro') {
             state.config.geminiModel = 'gemini-3.8-flash';
           }
@@ -1347,7 +1830,7 @@
      * 5. GEMINI AI SERVICE (Updated to gemini-3-flash-preview + Fallback + Polish B2B Rules)
      */
     const GeminiService = (() => {
-      const FALLBACK_MODELS = ['gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3.5-flash-lite'];
+      const FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
       const SYSTEM_RULES_PL = `
 Jesteś głównym strategiem e-commerce B2B oraz copywriterem dla hurtowni Hurtownia MixHurt Wólka (Wólka Kosowska, Polska, strona główna: https://mixhurtwolka.shop, źródło zapasowe: https://wolka-centrum.eu/, telefon/WhatsApp: +48 880 659 992, Facebook: https://www.facebook.com/mixhurtwolka).
@@ -1426,7 +1909,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
         const apiKey = cfg.geminiKey.trim();
         const useServerProxy = !apiKey;
 
-        const primaryModel = cfg.geminiModel || 'gemini-3-flash-preview';
+        const primaryModel = cfg.geminiModel || 'gemini-4-hydrogen';
         const modelsToTry = [primaryModel, ...FALLBACK_MODELS.filter(m => m !== primaryModel)];
 
         let lastError = null;
@@ -1745,7 +2228,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
 
       const updatePreview = () => {
         const text = document.getElementById('fbPostText').value;
-        document.getElementById('fbCharCount').textContent = `${text.length} ký tự`;
+        const _mc = document.getElementById('fbMainCharCount'); if (_mc) _mc.textContent = `${text.length} znaków`;
         document.getElementById('fbPreviewBody').textContent = text || 'Treść posta po polsku pojawi się tutaj...';
         Store.set(s => { s.draftPost = text; });
         renderImageGrids();
@@ -2906,7 +3389,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         const keyVal = cfg.geminiKey || 'DIEN_GEMINI_API_KEY_MOI_CUA_BAN';
         const pageVal = cfg.fbPageId || '1487853314410075';
         const tokenVal = (cfg.fbToken && cfg.fbToken.startsWith('EAA')) ? cfg.fbToken : 'DIEN_PAGE_ACCESS_TOKEN_BAT_DAU_BANG_EAA';
-        const modelVal = cfg.geminiModel || 'gemini-3-flash-preview';
+        const modelVal = cfg.geminiModel || 'gemini-4-hydrogen';
 
         const code = `function autoPostMixHurtWolka() {
   // 1. THÔNG SỐ CẤU HÌNH CỦA BẠN (Chạy ngầm 24/7 trên Google Cloud)
@@ -2999,15 +3482,20 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
      */
     const UI = (() => {
       const switchTab = (tabName) => {
-        ['workspace', 'trends', 'vision', 'autopilot', 'hothit', 'alerts'].forEach(t => {
-          document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
+        ['workspace', 'trends', 'vision', 'autopilot', 'hothit', 'alerts', 'tools', 'settings'].forEach(t => {
+          const view = document.getElementById(`view-${t}`);
+          if (view) view.classList.toggle('hidden', t !== tabName);
           const btn = document.getElementById(`tab-${t}`);
-          btn.className = t === tabName
-            ? 'tab-active px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition'
-            : 'tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition';
+          if (btn) {
+            btn.className = t === tabName
+              ? 'tab-active px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0'
+              : 'tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0';
+          }
         });
         if (tabName === 'alerts') AlertsPanel.load();
         if (tabName === 'autopilot') AutoPilot.syncUI();
+        if (tabName === 'tools') ToolsHub.refreshAll();
+        if (tabName === 'settings') ToolSettings.load();
       };
 
       const openModal = (id) => document.getElementById(id).classList.remove('hidden');
@@ -3327,12 +3815,12 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
       const syncUI = () => {
         const { geminiKey, geminiModel, fbPageId, fbToken } = Store.get().config;
         document.getElementById('cfgGeminiKey').value = geminiKey || '';
-        document.getElementById('cfgGeminiModel').value = geminiModel || 'gemini-3-flash-preview';
+        document.getElementById('cfgGeminiModel').value = geminiModel || 'gemini-4-hydrogen';
         document.getElementById('cfgFbPageId').value = fbPageId || '';
         document.getElementById('cfgFbToken').value = fbToken || '';
 
         const badge = document.getElementById('activeModelBadge');
-        if (badge) badge.textContent = geminiModel || 'gemini-3-flash-preview';
+        if (badge) badge.textContent = geminiModel || 'gemini-4-hydrogen';
 
         const dot = document.getElementById('geminiStatusDot');
         dot.className = geminiKey
@@ -3606,9 +4094,12 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         document.getElementById('adminAuthGate')?.classList.add('hidden');
         StoreCatalog.load(false);
         ConfigManager.loadServerFbConfig();
+        AlertsPanel.start();
+        ToolSettings.load();
       };
 
       const lock = () => {
+        AlertsPanel.stop();
         const gate = document.getElementById('adminAuthGate');
         const checking = document.getElementById('adminAuthChecking');
         const form = document.getElementById('adminGateForm');
@@ -4040,6 +4531,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
          */
         const AlertsPanel = (() => {
           let timer = null;
+          let active = false;
 
           const apiGet = async (path) => {
             const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
@@ -4047,23 +4539,36 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             return res.json();
           };
 
-          const el = (tag, props, text) => {
+          const el = (tag, props, content) => {
             const node = document.createElement(tag);
             if (props) Object.assign(node, props);
-            if (text !== undefined && text !== null) node.textContent = String(text);
+            if (Array.isArray(content)) {
+              for (const child of content) {
+                if (child instanceof Node) node.appendChild(child);
+                else if (child !== undefined && child !== null) node.appendChild(document.createTextNode(String(child)));
+              }
+            } else if (content instanceof Node) {
+              node.appendChild(content);
+            } else if (content !== undefined && content !== null) {
+              node.textContent = String(content);
+            }
             return node;
           };
 
           const actionButton = (id, label, next) => {
             const btn = el('button', {
               type: 'button',
-              className: 'px-2 py-1 rounded border border-mhw-border text-[10px] font-bold',
+              className: 'px-2 py-1 rounded border border-mhw-border hover:border-mhw-lime text-[10px] font-bold',
               textContent: label,
             });
             btn.addEventListener('click', async () => {
               btn.disabled = true;
               try {
-                const res = await fetch(`/api/admin/alerts/${id}/${next}`, { method: 'POST', credentials: 'same-origin' });
+                const res = await fetch(`/api/admin/alerts/${encodeURIComponent(String(id))}/${next}`, {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 await load();
               } catch (err) {
@@ -4087,6 +4592,10 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             if (empty) empty.classList.add('hidden');
             for (const alert of alerts) {
               const tr = el('tr', { className: 'border-b border-mhw-border/60 align-top' });
+              const actions = el('div', { className: 'flex gap-1' }, [
+                actionButton(alert.id, 'ACK', 'ack'),
+                actionButton(alert.id, 'RESOLVE', 'resolve'),
+              ]);
               tr.append(
                 el('td', { className: 'py-1.5 pr-2 text-amber-300' }, alert.severity),
                 el('td', { className: 'py-1.5 pr-2' }, alert.event_type),
@@ -4094,10 +4603,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
                 el('td', { className: 'py-1.5 pr-2 text-mhw-lime' }, alert.occurrence_count),
                 el('td', { className: 'py-1.5 pr-2' }, alert.status),
                 el('td', { className: 'py-1.5 pr-2 text-mhw-muted' }, new Date(Number(alert.created_at)).toLocaleString()),
-                el('td', {}, el('div', { className: 'flex gap-1' }, [
-                  actionButton(alert.id, 'ACK', 'ack'),
-                  actionButton(alert.id, 'RESOLVE', 'resolve'),
-                ])),
+                el('td', {}, actions),
               );
               body.appendChild(tr);
             }
@@ -4105,30 +4611,701 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
 
           const load = async () => {
             const status = document.getElementById('alertsStatus');
+            const filterEl = document.getElementById('alertsFilterStatus');
+            const filterStatus = filterEl ? filterEl.value : 'open';
             try {
-              const data = await apiGet('/api/admin/alerts?status=open&limit=50');
+              const data = await apiGet(`/api/admin/alerts?status=${encodeURIComponent(filterStatus)}&limit=50`);
               const alerts = Array.isArray(data.alerts) ? data.alerts : [];
               render(alerts);
-              if (status) status.textContent = `${alerts.length} cảnh báo mở · ${new Date().toLocaleTimeString()}`;
+              if (status) status.textContent = `${alerts.length} cảnh báo (${filterStatus}) · ${new Date().toLocaleTimeString()}`;
             } catch (err) {
               if (status) status.textContent = 'Lỗi tải cảnh báo: ' + err.message;
             }
           };
 
           const start = () => {
+            active = true;
             if (timer) return;
             load();
-            timer = setInterval(() => { if (!document.hidden) load(); }, 90000);
+            timer = setInterval(() => { if (active && !document.hidden) load(); }, 90000);
           };
 
-          const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+          const stop = () => {
+            active = false;
+            if (timer) { clearInterval(timer); timer = null; }
+          };
 
           document.addEventListener('visibilitychange', () => {
-            if (document.hidden) stop();
-            else if (!timer) start();
+            if (document.hidden) {
+              if (timer) { clearInterval(timer); timer = null; }
+            } else if (active && !timer) {
+              start();
+            }
           });
 
           return { load, start, stop };
+        })();
+
+        /**
+         * 15. TOOLS HUB — Điều hành từng bộ Tool riêng lẻ (textContent-only, zero innerHTML)
+         */
+        const ToolsHub = (() => {
+          const mk = (tag, className, text) => {
+            const n = document.createElement(tag);
+            if (className) n.className = className;
+            if (text !== undefined && text !== null) n.textContent = String(text);
+            return n;
+          };
+
+          const apiFetch = async (url, opts = {}) => {
+            const { headers: extraHeaders, ...rest } = opts;
+            const res = await fetch(url, {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              ...rest,
+              headers: { 'X-Requested-With': 'XMLHttpRequest', ...(extraHeaders || {}) },
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            return data;
+          };
+
+          const renderKpiCard = (container, label, value, tone = 'text-white') => {
+            const card = mk('div', 'rounded-xl bg-mhw-bg border border-mhw-border px-3 py-2');
+            card.append(mk('div', 'text-[10px] text-mhw-muted uppercase', label));
+            card.append(mk('div', `text-base font-extrabold font-mono ${tone}`, value));
+            container.appendChild(card);
+          };
+
+          const loadOps = async () => {
+            const grid = document.getElementById('opsSummaryGrid');
+            const secRow = document.getElementById('opsSecretsRow');
+            if (!grid || !secRow) return;
+            try {
+              const d = await apiFetch('/api/admin/ops/status');
+              grid.textContent = '';
+              const c = d.counts || {};
+              renderKpiCard(grid, 'SP D1 tổng', c.productsTotal ?? 0, 'text-white');
+              renderKpiCard(grid, 'Đang hiển thị', c.productsPublished ?? 0, 'text-mhw-lime');
+              renderKpiCard(grid, 'SP nháp', c.productsUnpublished ?? 0, 'text-amber-300');
+              renderKpiCard(grid, 'Đơn chờ nhặt', c.ordersPending ?? 0, 'text-sky-300');
+              renderKpiCard(grid, 'Hàng chờ FB', (c.fbQueued ?? 0) + (c.proposalsPending ?? 0) + (c.hotHitCachePending ?? 0), 'text-rose-300');
+              renderKpiCard(grid, 'Cảnh báo mở', c.alertsOpen ?? 0, c.alertsOpen > 0 ? 'text-amber-300' : 'text-mhw-lime');
+
+              secRow.textContent = '';
+              secRow.appendChild(mk('span', 'px-2 py-0.5 rounded bg-mhw-bg border border-mhw-border text-mhw-lime', `Graph ${d.graphApiVersion || 'v26.0'}`));
+              const secs = d.secretsConfigured || {};
+              for (const [k, ok] of Object.entries(secs)) {
+                secRow.appendChild(mk(
+                  'span',
+                  ok ? 'px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/60 text-emerald-300' : 'px-2 py-0.5 rounded bg-rose-950/50 border border-rose-800/60 text-rose-300',
+                  `${ok ? 'OK' : 'THIẾU'}: ${k}`,
+                ));
+              }
+            } catch (err) {
+              grid.textContent = 'Lỗi tải trạng thái Ops: ' + err.message;
+            }
+          };
+
+          const loadQueue = async () => {
+            const sumGrid = document.getElementById('queueSummaryGrid');
+            const body = document.getElementById('fbQueueBody');
+            const status = document.getElementById('queueActionStatus');
+            if (!sumGrid || !body) return;
+            try {
+              const [sum, list] = await Promise.all([
+                apiFetch('/api/admin/queue/summary'),
+                apiFetch('/api/admin/fb/queue'),
+              ]);
+              const q = sum.queues || {};
+              sumGrid.textContent = '';
+              renderKpiCard(sumGrid, 'Hot Hit chờ đăng', q.hot_hit_cache ?? 0, q.hot_hit_cache ? 'text-rose-300' : 'text-mhw-lime');
+              renderKpiCard(sumGrid, 'FB Post Queue', q.fb_post_queue ?? 0, q.fb_post_queue ? 'text-amber-300' : 'text-mhw-lime');
+              renderKpiCard(sumGrid, 'Daily Proposals', q.daily_proposals ?? 0, q.daily_proposals ? 'text-amber-300' : 'text-mhw-lime');
+              renderKpiCard(sumGrid, 'Sync Queue', q.sync_queue ?? 0, q.sync_queue ? 'text-amber-300' : 'text-mhw-lime');
+
+              body.textContent = '';
+              const rows = [];
+              for (const r of (list.fbPostQueue || [])) rows.push({ src: 'fb_post_queue', sku: r.sku, text: r.name_pl || r.image_url || '', st: r.status });
+              for (const r of (list.dailyProposals || [])) rows.push({ src: 'daily_proposals', sku: r.sku, text: r.name_pl || '', st: r.status });
+              for (const r of (list.delayedComments || [])) rows.push({ src: 'delayed_comment', sku: r.fb_post_id || '', text: 'First Comment +45s', st: r.status });
+
+              if (!rows.length) {
+                const tr = mk('tr');
+                const td = mk('td', 'p-3 text-center text-mhw-muted', 'Danh sách chờ trống (0 mục).');
+                td.colSpan = 4;
+                tr.appendChild(td);
+                body.appendChild(tr);
+              } else {
+                for (const item of rows.slice(0, 60)) {
+                  const tr = mk('tr', 'border-t border-mhw-border/60');
+                  tr.append(
+                    mk('td', 'p-2 text-mhw-muted', item.src),
+                    mk('td', 'p-2 text-white', item.sku || '—'),
+                    mk('td', 'p-2 truncate max-w-[200px]', item.text || '—'),
+                    mk('td', 'p-2 text-amber-300', item.st || '—'),
+                  );
+                  body.appendChild(tr);
+                }
+              }
+              if (status) status.textContent = `Tổng mục chờ chưa đăng: ${q.total_pending ?? 0}`;
+            } catch (err) {
+              if (status) status.textContent = 'Lỗi tải hàng chờ: ' + err.message;
+            }
+          };
+
+          const clearPendingQueue = async () => {
+            const status = document.getElementById('queueActionStatus');
+            const chk = document.getElementById('chkClearUnpublishedProductImgs');
+            const includeUnpub = Boolean(chk && chk.checked);
+            const msg = includeUnpub
+              ? 'Xóa TOÀN BỘ hàng chờ chưa đăng (hot_hit_cache "Chưa đăng", fb_post_queue, daily_proposals, sync_queue, fb_delayed_comments) VÀ ảnh của SP nháp (is_published=0)? Sản phẩm đang live và đơn hàng được giữ nguyên.'
+              : 'Xóa TOÀN BỘ ảnh & danh sách chờ chưa đăng (hot_hit_cache "Chưa đăng", fb_post_queue, daily_proposals, sync_queue, fb_delayed_comments)? Sản phẩm đang live và đơn hàng được giữ nguyên.';
+            if (!window.confirm(msg)) return;
+            try {
+              const res = await apiFetch('/api/admin/queue/clear', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ confirm: true, includeUnpublishedProducts: includeUnpub }),
+              });
+              if (status) status.textContent = `Đã xóa ${res.totalDeleted ?? 0} mục: ${JSON.stringify(res.deleted || {})}`;
+              await Promise.all([loadQueue(), loadOps(), loadAuditLog()]);
+            } catch (err) {
+              if (status) status.textContent = 'Lỗi xóa hàng chờ: ' + err.message;
+            }
+          };
+
+          const loadScraper = async () => {
+            const body = document.getElementById('scraperSourcesBody');
+            const msg = document.getElementById('scraperStatusMsg');
+            if (!body) return;
+            try {
+              const [srcData, stData] = await Promise.all([
+                apiFetch('/api/admin/sources'),
+                apiFetch('/api/admin/scraper/status'),
+              ]);
+              const cpMap = new Map();
+              for (const cp of (stData.checkpoints || [])) cpMap.set(String(cp.domain || '').toLowerCase(), cp);
+              body.textContent = '';
+              for (const s of (srcData.sources || [])) {
+                const cp = cpMap.get(String(s.code || '').toLowerCase());
+                const paused = Boolean(cp && Number(cp.paused_antibot) === 1);
+                const tr = mk('tr', 'border-t border-mhw-border/60');
+                const btn = mk('button', paused ? 'px-2 py-0.5 rounded bg-emerald-700/40 text-emerald-200 text-[10px] font-bold' : 'px-2 py-0.5 rounded bg-amber-700/40 text-amber-200 text-[10px] font-bold', paused ? 'Mở lại' : 'Tạm dừng');
+                btn.type = 'button';
+                btn.addEventListener('click', async () => {
+                  try {
+                    await apiFetch(`/api/admin/scraper/checkpoint/${encodeURIComponent(s.code)}`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                      body: JSON.stringify({ last_sku: cp?.last_sku || '', last_page: cp?.last_page || 1, paused_antibot: paused ? 0 : 1 }),
+                    });
+                    await loadScraper();
+                  } catch (err) {
+                    if (msg) msg.textContent = 'Lỗi cập nhật checkpoint: ' + err.message;
+                  }
+                });
+                const tdAct = mk('td', 'p-2');
+                tdAct.appendChild(btn);
+                tr.append(
+                  mk('td', 'p-2 text-mhw-lime', s.code),
+                  mk('td', 'p-2 text-white', s.name),
+                  mk('td', 'p-2 text-mhw-muted', s.tier),
+                  mk('td', paused ? 'p-2 text-rose-300' : 'p-2 text-emerald-300', paused ? 'paused_antibot' : (cp?.last_sku ? `p.${cp.last_page} (${cp.last_sku})` : 'sẵn sàng')),
+                  tdAct,
+                );
+                body.appendChild(tr);
+              }
+              if (msg) msg.textContent = `${(srcData.sources || []).length} nguồn sỉ • ${(stData.runs || []).length} phiên chạy gần nhất`;
+            } catch (err) {
+              if (msg) msg.textContent = 'Lỗi tải Scraper: ' + err.message;
+            }
+          };
+
+          const triggerSyncScan = async () => {
+            const msg = document.getElementById('scraperStatusMsg');
+            try {
+              const res = await apiFetch('/api/admin/sync/scan', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+              if (msg) msg.textContent = res.message || 'Đã kích hoạt quét nhanh.';
+              await Promise.all([loadQueue(), loadScraper()]);
+            } catch (err) {
+              if (msg) msg.textContent = 'Lỗi quét: ' + err.message;
+            }
+          };
+
+          const loadPickRoute = async () => {
+            const body = document.getElementById('pickRouteBody');
+            const st = document.getElementById('pickRouteStatus');
+            if (!body) return;
+            try {
+              const d = await apiFetch('/api/broker/pick-route');
+              body.textContent = '';
+              const items = d.route || [];
+              if (!items.length) {
+                const tr = mk('tr');
+                const td = mk('td', 'p-3 text-center text-mhw-muted', 'Chưa có đơn chờ nhặt.');
+                td.colSpan = 5;
+                tr.appendChild(td);
+                body.appendChild(tr);
+              } else {
+                for (const it of items) {
+                  const tr = mk('tr', 'border-t border-mhw-border/60');
+                  tr.append(
+                    mk('td', 'p-2 text-mhw-lime', it.time_slot),
+                    mk('td', 'p-2 text-white', `${it.zone}${it.booth ? ' / ' + it.booth : ''}`),
+                    mk('td', 'p-2 text-mhw-muted', it.order_code),
+                    mk('td', 'p-2', it.sku),
+                    mk('td', 'p-2', it.cartons),
+                  );
+                  body.appendChild(tr);
+                }
+              }
+              if (st) st.textContent = `${d.count ?? 0} dòng chờ nhặt • chưa gán khu: ${d.unassigned_count ?? 0}`;
+            } catch (err) {
+              if (st) st.textContent = 'Lỗi tải tuyến nhặt: ' + err.message;
+            }
+          };
+
+          const testMerkandi = async () => {
+            const input = document.getElementById('merkandiXmlInput');
+            const out = document.getElementById('merkandiResult');
+            if (!input || !out) return;
+            try {
+              const d = await apiFetch('/api/broker/merkandi', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ xml: input.value }),
+              });
+              out.textContent = `OK: ${d.count} SP • bỏ qua thẻ giá: ${d.ignoredPriceTags} • bỏ ảnh lỗi: ${d.ignoredImageCount}`;
+            } catch (err) {
+              out.textContent = 'Lỗi XML: ' + err.message;
+            }
+          };
+
+          const loadAuditLog = async () => {
+            const body = document.getElementById('auditLogBody');
+            if (!body) return;
+            try {
+              const d = await apiFetch('/api/admin/audit-log');
+              body.textContent = '';
+              const entries = d.entries || [];
+              if (!entries.length) {
+                const tr = mk('tr');
+                const td = mk('td', 'p-3 text-center text-mhw-muted', 'Chưa có nhật ký.');
+                td.colSpan = 4;
+                tr.appendChild(td);
+                body.appendChild(tr);
+                return;
+              }
+              for (const row of entries) {
+                const tr = mk('tr', 'border-t border-mhw-border/60');
+                const ts = Number(row.created_at) > 1e12 ? Number(row.created_at) : Number(row.created_at) * 1000;
+                tr.append(
+                  mk('td', 'p-2 text-mhw-muted whitespace-nowrap', new Date(ts).toLocaleString()),
+                  mk('td', 'p-2 text-mhw-lime', row.action),
+                  mk('td', 'p-2 text-white', row.performed_by || 'admin'),
+                  mk('td', 'p-2 text-mhw-muted truncate max-w-[380px]', row.details_json || ''),
+                );
+                body.appendChild(tr);
+              }
+            } catch (err) {
+              body.textContent = 'Lỗi tải Audit Log: ' + err.message;
+            }
+          };
+
+          const exportUrl = (format) => {
+            const scopeEl = document.getElementById('exportScope');
+            const staticEl = document.getElementById('exportIncludeStatic');
+            const scope = scopeEl ? scopeEl.value : 'all';
+            const inc = staticEl && !staticEl.checked ? '0' : '1';
+            return `/api/admin/export/products?format=${encodeURIComponent(format)}&scope=${encodeURIComponent(scope)}&includeStatic=${inc}`;
+          };
+
+          const downloadExport = async (format) => {
+            const st = document.getElementById('exportStatus');
+            if (st) st.textContent = `Đang tạo file ${format.toUpperCase()}...`;
+            try {
+              const res = await fetch(exportUrl(format), { credentials: 'same-origin', cache: 'no-store' });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `mixhurtwolka-products-${new Date().toISOString().slice(0, 10)}.${format}`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              URL.revokeObjectURL(url);
+              if (st) st.textContent = `Đã tải xong ${format.toUpperCase()} (${(blob.size / 1024).toFixed(1)} KB)`;
+            } catch (err) {
+              if (st) st.textContent = 'Lỗi xuất file: ' + err.message;
+            }
+          };
+
+          const copySheetsTsv = async () => {
+            const st = document.getElementById('exportStatus');
+            if (st) st.textContent = 'Đang lấy TSV cho Google Sheet...';
+            try {
+              const res = await fetch(exportUrl('tsv'), { credentials: 'same-origin', cache: 'no-store' });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const text = await res.text();
+              await navigator.clipboard.writeText(text);
+              const rows = text.split('\n').length - 1;
+              if (st) st.textContent = `Đã copy ${rows} SP (TSV) — dán thẳng vào Google Sheet ô A1!`;
+            } catch (err) {
+              if (st) st.textContent = 'Không copy được (thử tải .tsv): ' + err.message;
+            }
+          };
+
+          const testFbApi = async () => {
+            const st = document.getElementById('queueActionStatus');
+            const badge = document.getElementById('tsFbBadge');
+            if (st) st.textContent = 'Đang kiểm tra kết nối Facebook Graph API v26.0...';
+            try {
+              const res = await apiFetch('/api/admin/facebook/test', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: '{}',
+              });
+              const txt = res.ok ? `OK: ${res.pageName || res.pageId || 'Facebook Page'}` : (res.error || 'Chưa đạt');
+              if (st) st.textContent = txt;
+              if (badge) badge.textContent = txt;
+              showToast(txt, res.ok ? 'success' : 'error');
+            } catch (err) {
+              if (st) st.textContent = 'Lỗi kiểm tra FB API: ' + err.message;
+              if (badge) badge.textContent = 'Lỗi: ' + err.message;
+            }
+          };
+
+          const previewFbAlbum = async () => {
+            const st = document.getElementById('queueActionStatus');
+            if (st) st.textContent = 'Đang chạy Dry-Run preview bài đăng FB...';
+            try {
+              const res = await apiFetch('/api/admin/fb/preview', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({
+                  sku: 'DRY-RUN-20',
+                  name_pl: 'Nowa dostawa hurtowa AGD i odzieży Wólka Kosowska',
+                  category: 'AGD',
+                  source: 'command-center',
+                }),
+              });
+              const safe = res.antiShadowban?.safe ?? res.safe ?? true;
+              if (st) st.textContent = `Dry-Run OK • Anti-Shadowban: ${safe ? 'AN TOÀN (0 giá / 0 link)' : 'CẦN SỬA'}`;
+            } catch (err) {
+              if (st) st.textContent = 'Lỗi Dry-Run: ' + err.message;
+            }
+          };
+
+          const evaluateBrokerOrder = async () => {
+            const amt = Number(document.getElementById('evalOrderAmount')?.value || 0);
+            const cartons = Number(document.getElementById('evalOrderCartons')?.value || 1);
+            const out = document.getElementById('merkandiResult');
+            if (!out) return;
+            try {
+              const d = await apiFetch('/api/broker/orders/evaluate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({
+                  subtotal_pln: amt,
+                  cartons,
+                  total_amount_pln: amt,
+                  items: [{ sku: 'EVAL-1', cartons, unit_price_pln: cartons > 0 ? amt / cartons : amt }],
+                }),
+              });
+              const decision = d.decision || d.status || (d.eligible ? 'OK' : 'CHECK');
+              const reason = d.reason || d.message || (Array.isArray(d.flags) ? d.flags.join(', ') : '');
+              out.textContent = `Broker: ${decision}${reason ? ' • ' + reason : ''}`;
+            } catch (err) {
+              out.textContent = 'Lỗi evaluate: ' + err.message;
+            }
+          };
+
+          const refreshAll = () => Promise.all([loadOps(), loadQueue(), loadScraper(), loadPickRoute(), loadAuditLog()]);
+
+          return { refreshAll, loadOps, loadQueue, clearPendingQueue, loadScraper, triggerSyncScan, loadPickRoute, testMerkandi, loadAuditLog, downloadExport, copySheetsTsv, testFbApi, previewFbAlbum, evaluateBrokerOrder };
+        })();
+
+        /**
+         * 16. TOOL SETTINGS — Persistent D1 settings for Storefront + ALL 6 Bots (textContent-only)
+         */
+        const ToolSettings = (() => {
+          const ALL_SOURCES = ['ik', 'hw', 'wc', 'w24', 'wh', 'wht', 'wk', 'eh', 'ch', 'gd', 'e24', 'asg3', 'hz', 'hp'];
+          let lastZones = [
+            { name: 'Chợ đêm / PCH', opens_cet: '03:00' },
+            { name: 'EACC', opens_cet: '05:00' },
+            { name: 'GD1–GD6', opens_cet: '07:00' },
+            { name: 'ASG', opens_cet: '08:00' },
+            { name: 'EUROPEAN', opens_cet: '08:30' },
+          ];
+
+          const api = async (url, opts = {}) => {
+            const { headers: extraHeaders, ...rest } = opts;
+            const res = await fetch(url, {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              ...rest,
+              headers: { 'X-Requested-With': 'XMLHttpRequest', ...(extraHeaders || {}) },
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            return data;
+          };
+
+          const renderSourceChecks = (enabledList) => {
+            const grid = document.getElementById('tsSourcesCheckGrid');
+            if (!grid) return;
+            const set = new Set((enabledList || []).map((x) => String(x).toLowerCase()));
+            grid.textContent = '';
+            for (const code of ALL_SOURCES) {
+              const lbl = document.createElement('label');
+              lbl.className = 'flex items-center gap-1.5 px-2 py-1 rounded-lg bg-mhw-bg border border-mhw-border text-white cursor-pointer';
+              const chk = document.createElement('input');
+              chk.type = 'checkbox';
+              chk.value = code;
+              chk.checked = set.has(code);
+              chk.className = 'accent-lime-400 ts-src-check';
+              const span = document.createElement('span');
+              span.textContent = code;
+              lbl.append(chk, span);
+              grid.appendChild(lbl);
+            }
+          };
+
+          const renderZones = (zones) => {
+            const wrap = document.getElementById('tsZonesEditor');
+            if (!wrap) return;
+            lastZones = Array.isArray(zones) && zones.length ? zones : lastZones;
+            wrap.textContent = '';
+            lastZones.forEach((z, idx) => {
+              const row = document.createElement('div');
+              row.className = 'grid grid-cols-[1fr_110px] gap-2';
+              const nameIn = document.createElement('input');
+              nameIn.type = 'text';
+              nameIn.value = z.name || '';
+              nameIn.dataset.zoneIdx = String(idx);
+              nameIn.className = 'px-2.5 py-1.5 rounded-lg bg-mhw-bg border border-mhw-border text-white ts-zone-name';
+              const timeIn = document.createElement('input');
+              timeIn.type = 'text';
+              timeIn.value = z.opens_cet || '07:00';
+              timeIn.dataset.zoneIdx = String(idx);
+              timeIn.className = 'px-2.5 py-1.5 rounded-lg bg-mhw-bg border border-mhw-border text-mhw-lime font-mono ts-zone-time';
+              row.append(nameIn, timeIn);
+              wrap.appendChild(row);
+            });
+          };
+
+          const setVal = (id, v) => { const e = document.getElementById(id); if (e && v !== undefined && v !== null) e.value = String(v); };
+          const setChk = (id, v) => { const e = document.getElementById(id); if (e) e.checked = Boolean(v); };
+
+          const applyToForm = (d) => {
+            const s = d.settings || {};
+            const st = d.store || {};
+            const fb = d.facebook || {};
+
+            setVal('tsWhatsapp', st.whatsapp || '48880659992');
+            setVal('tsMessenger', st.messengerId || 'mixhurtwolka');
+            setVal('tsAnnouncement', st.announcementText || '');
+            setVal('tsNewAdminPass', '');
+
+            const sc = s.scraper || {};
+            setChk('tsScraperEnabled', sc.enabled !== false);
+            setVal('tsScraperMin', sc.slow_mode_delay_min_sec ?? 5);
+            setVal('tsScraperMax', sc.slow_mode_delay_max_sec ?? 12);
+            setVal('tsScraperMaxItems', sc.max_items_per_shift ?? 50);
+            setVal('tsScraperShifts', (sc.shift_hours_cet || ['06:00', '13:00']).join(', '));
+            setChk('tsScraperAntiBot', sc.auto_pause_on_antibot !== false);
+            renderSourceChecks(sc.enabled_sources || ALL_SOURCES);
+
+            const ai = s.ai || {};
+            setVal('tsAiModel', ai.model || 'gemini-4-hydrogen');
+            setVal('tsAiFallback', ai.fallback_model || 'gemini-3.5-flash-lite');
+            setVal('tsHhDays', ai.hot_hit_cycle_days ?? 5);
+            setVal('tsHhMax', ai.hot_hit_max_per_cycle ?? 50);
+            setVal('tsVisionConf', ai.vision_min_confidence ?? 0.72);
+            setVal('tsMediaMaxKb', ai.d1_media_max_kb ?? 720);
+
+            const fbc = s.facebook || {};
+            setVal('tsFbMaxDay', fbc.max_posts_per_day ?? 2);
+            setVal('tsFbMinGap', fbc.min_gap_hours ?? 6);
+            setVal('tsFbMaxImg', fbc.album_max_images ?? 20);
+            setVal('tsFbDedup', fbc.dedup_sku_days ?? 14);
+            setVal('tsFbDelay', fbc.first_comment_delay_sec ?? 45);
+            setVal('tsFbWinMorning', fbc.schedule_windows_cet?.morning || '07:30-08:30');
+            setVal('tsFbWinNoon', fbc.schedule_windows_cet?.noon_fallback || '12:00-13:00');
+            setVal('tsFbWinEvening', fbc.schedule_windows_cet?.evening || '19:30-20:30');
+            setVal('tsFbPageId', fb.pageId || '');
+            const fbBadge = document.getElementById('tsFbBadge');
+            if (fbBadge) fbBadge.textContent = fb.hasToken ? `OK (${fb.maskedToken || 'secret'})` : 'Chưa gắn FB_PAGE_TOKEN';
+
+            const al = s.alerts || {};
+            setVal('tsAlertPoll', al.poll_interval_sec ?? 90);
+            setVal('tsAlertRet', al.alerts_retention_days ?? 30);
+            setVal('tsAuditRet', al.audit_retention_days ?? 90);
+            setVal('tsD1Warn', al.d1_usage_warn_pct ?? 80);
+            setChk('tsAlertAntibot', al.alert_on_antibot !== false);
+            setChk('tsAlertFbErr', al.alert_on_fb_error !== false);
+
+            renderZones(s.broker?.zones);
+
+            const ex = s.export || {};
+            setVal('tsExpScope', ex.default_scope || 'all');
+            setVal('tsBaselineDate', d.baselineMarker?.since_date || ex.baseline_since_date || '2026-12-24');
+            setVal('tsBackupHour', ex.auto_backup_hour_cet || '03:00');
+            setVal('tsBackupDays', ex.backup_retention_days ?? 30);
+            setChk('tsExpStatic', ex.include_static_catalog !== false);
+            setChk('tsExpBom', ex.include_utf8_bom !== false);
+
+            const opsBase = document.getElementById('opsBaselineBadge');
+            if (opsBase) opsBase.textContent = `Mốc hàng chờ: ${d.baselineMarker?.since_date || ex.baseline_since_date || '2026-12-24'}`;
+          };
+
+          const load = async () => {
+            const badge = document.getElementById('tsStatusBadge');
+            try {
+              const d = await api('/api/admin/tools/settings');
+              applyToForm(d);
+              if (badge) {
+                badge.textContent = d.updatedAt
+                  ? `Đã đồng bộ D1 · ${new Date(Number(d.updatedAt) * 1000).toLocaleString()}`
+                  : 'Đang dùng cấu hình chuẩn v3.0';
+              }
+            } catch (err) {
+              if (badge) badge.textContent = 'Lỗi tải cài đặt: ' + err.message;
+            }
+          };
+
+          const collectPayload = () => {
+            const enabledSources = Array.from(document.querySelectorAll('.ts-src-check'))
+              .filter((el) => el.checked)
+              .map((el) => el.value);
+            const names = Array.from(document.querySelectorAll('.ts-zone-name'));
+            const times = Array.from(document.querySelectorAll('.ts-zone-time'));
+            const zones = names.map((nEl, i) => ({
+              name: nEl.value.trim() || `Zone ${i + 1}`,
+              opens_cet: times[i]?.value.trim() || '07:00',
+            }));
+            const shifts = (document.getElementById('tsScraperShifts')?.value || '06:00, 13:00')
+              .split(',')
+              .map((x) => x.trim())
+              .filter(Boolean);
+            return {
+              scraper: {
+                enabled: Boolean(document.getElementById('tsScraperEnabled')?.checked),
+                slow_mode_delay_min_sec: Number(document.getElementById('tsScraperMin')?.value || 5),
+                slow_mode_delay_max_sec: Number(document.getElementById('tsScraperMax')?.value || 12),
+                max_items_per_shift: Number(document.getElementById('tsScraperMaxItems')?.value || 50),
+                auto_pause_on_antibot: Boolean(document.getElementById('tsScraperAntiBot')?.checked),
+                shift_hours_cet: shifts,
+                enabled_sources: enabledSources,
+              },
+              ai: {
+                model: document.getElementById('tsAiModel')?.value || 'gemini-4-hydrogen',
+                fallback_model: document.getElementById('tsAiFallback')?.value || 'gemini-3.5-flash-lite',
+                hot_hit_cycle_days: Number(document.getElementById('tsHhDays')?.value || 5),
+                hot_hit_max_per_cycle: Number(document.getElementById('tsHhMax')?.value || 50),
+                vision_min_confidence: Number(document.getElementById('tsVisionConf')?.value || 0.72),
+                media_target_px: 1920,
+                d1_media_max_kb: Number(document.getElementById('tsMediaMaxKb')?.value || 720),
+              },
+              facebook: {
+                max_posts_per_day: Number(document.getElementById('tsFbMaxDay')?.value || 2),
+                min_gap_hours: Number(document.getElementById('tsFbMinGap')?.value || 6),
+                album_max_images: Number(document.getElementById('tsFbMaxImg')?.value || 20),
+                dedup_sku_days: Number(document.getElementById('tsFbDedup')?.value || 14),
+                first_comment_delay_sec: Number(document.getElementById('tsFbDelay')?.value || 45),
+                schedule_windows_cet: {
+                  morning: document.getElementById('tsFbWinMorning')?.value.trim() || '07:30-08:30',
+                  noon_fallback: document.getElementById('tsFbWinNoon')?.value.trim() || '12:00-13:00',
+                  evening: document.getElementById('tsFbWinEvening')?.value.trim() || '19:30-20:30',
+                },
+              },
+              alerts: {
+                poll_interval_sec: Number(document.getElementById('tsAlertPoll')?.value || 90),
+                alerts_retention_days: Number(document.getElementById('tsAlertRet')?.value || 30),
+                audit_retention_days: Number(document.getElementById('tsAuditRet')?.value || 90),
+                alert_on_antibot: Boolean(document.getElementById('tsAlertAntibot')?.checked),
+                alert_on_fb_error: Boolean(document.getElementById('tsAlertFbErr')?.checked),
+                d1_usage_warn_pct: Number(document.getElementById('tsD1Warn')?.value || 80),
+              },
+              broker: { zones },
+              export: {
+                default_scope: document.getElementById('tsExpScope')?.value || 'all',
+                include_static_catalog: Boolean(document.getElementById('tsExpStatic')?.checked),
+                include_utf8_bom: Boolean(document.getElementById('tsExpBom')?.checked),
+                baseline_since_date: document.getElementById('tsBaselineDate')?.value || '2026-12-24',
+                auto_backup_hour_cet: document.getElementById('tsBackupHour')?.value.trim() || '03:00',
+                backup_retention_days: Number(document.getElementById('tsBackupDays')?.value || 30),
+              },
+            };
+          };
+
+          const saveAll = async () => {
+            const badge = document.getElementById('tsStatusBadge');
+            const btn = document.getElementById('btnSaveAllToolSettings');
+            if (btn) btn.disabled = true;
+            try {
+              const payload = collectPayload();
+              const res = await api('/api/admin/tools/settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ settings: payload }),
+              });
+              const nextModel = res.settings?.ai?.model || 'gemini-4-hydrogen';
+              Store.get().config.geminiModel = nextModel;
+              Store.save();
+              ConfigManager.syncUI();
+              const opsBase = document.getElementById('opsBaselineBadge');
+              if (opsBase) opsBase.textContent = `Mốc hàng chờ: ${res.settings?.export?.baseline_since_date || '2026-12-24'}`;
+              if (badge) badge.textContent = `Đã lưu vào D1 · ${new Date().toLocaleTimeString()}`;
+              showToast('Đã lưu cài đặt toàn bộ 6 Tool vào D1!', 'success');
+            } catch (err) {
+              if (badge) badge.textContent = 'Lỗi lưu cài đặt: ' + err.message;
+              showToast('Lỗi lưu cài đặt Tool: ' + err.message, 'error');
+            } finally {
+              if (btn) btn.disabled = false;
+            }
+          };
+
+          const saveStorefront = async () => {
+            const badge = document.getElementById('tsStatusBadge');
+            const wa = document.getElementById('tsWhatsapp')?.value.trim();
+            const msg = document.getElementById('tsMessenger')?.value.trim();
+            const ann = document.getElementById('tsAnnouncement')?.value.trim();
+            const np = document.getElementById('tsNewAdminPass')?.value || '';
+            try {
+              await api('/api/admin/settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({
+                  whatsapp: wa,
+                  messengerId: msg,
+                  announcementText: ann,
+                  ...(np ? { newPassword: np } : {}),
+                }),
+              });
+              setVal('tsNewAdminPass', '');
+              if (badge) badge.textContent = `Đã lưu Storefront · ${new Date().toLocaleTimeString()}`;
+              showToast('Đã lưu thông tin Storefront!', 'success');
+            } catch (err) {
+              if (badge) badge.textContent = 'Lỗi lưu Storefront: ' + err.message;
+              showToast('Lỗi lưu Storefront: ' + err.message, 'error');
+            }
+          };
+
+          const resetDefaults = () => {
+            if (!window.confirm('Khôi phục biểu mẫu cài đặt Tool về mặc định chuẩn v3.0? (Bấm "Lưu cài đặt Tool (D1)" để ghi vào DB)')) return;
+            applyToForm({
+              settings: {},
+              store: { whatsapp: '48880659992', messengerId: 'mixhurtwolka', announcementText: '' },
+              facebook: { pageId: '1487853314410075', hasToken: false },
+              baselineMarker: { since_date: '2026-12-24' },
+            });
+            showToast('Đã nạp thông số mặc định — bấm Lưu để áp dụng.', 'info');
+          };
+
+          return { load, saveAll, saveStorefront, resetDefaults };
         })();
 
         /**
@@ -4145,7 +5322,6 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         AutoPilot.syncUI();
         HotHitFBBooster.shouldResetCycle();
         HotHitFBBooster.renderCycleUI();
-        AlertsPanel.start();
 
         if (Store.get().autoPilot.enabled) {
           AutoPilot.startWatcher();

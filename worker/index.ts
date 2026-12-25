@@ -45,11 +45,12 @@ type AppEnv = Env & {
   SHEETS_SYNC_SECRET?: string;
   SCRAPER_INGEST_API_KEY?: string;
   BRAIN_API_KEY?: string;
+  SESSION_SECRET?: string;
   FB_PAGE_TOKEN?: string;
   FB_PAGE_ID?: string;
   FB_VERIFY_TOKEN?: string;
   FB_APP_SECRET?: string;
-    EUR_PLN_RATE?: string;
+  EUR_PLN_RATE?: string;
   USD_PLN_RATE?: string;
   SHEETS_LOG_WEBHOOK_URL?: string;
 };
@@ -563,7 +564,7 @@ async function getSettingsRow(db: D1Database): Promise<SettingsRow | null> {
 async function isAuthenticatedAdmin(c: AppContext): Promise<boolean> {
   const rawToken = parseCookie(c.req.header("Cookie") ?? null, SESSION_COOKIE_NAME);
   if (!rawToken || rawToken.length < 32) return false;
-  const sessionSecret = (c.env.ADMIN_PASSWORD || "").trim();
+  const sessionSecret = (c.env.SESSION_SECRET || c.env.ADMIN_PASSWORD || "").trim();
   const tokenHash = await sha256Hex(rawToken);
   const now = Date.now();
 
@@ -946,20 +947,17 @@ async function loadFullPublicCatalog(c: AppContext): Promise<{
 
 const app = new Hono<{ Bindings: AppEnv }>();
 
-// /api/admin/alerts — admin session hoặc X-API-Key (timing-safe), no-store, LIMIT <= 50.
-const adminAlertGuard: MiddlewareHandler<{ Bindings: AppEnv }> = async (c, next) => {
-  const apiKey = c.req.header("X-API-Key");
-  const expectedKey = c.env.BOT_API_TOKEN;
-  if (apiKey && expectedKey && await constantTimeEquals(apiKey, expectedKey)) {
-    await next();
-    return;
+async function hasValidAdminApiKey(c: AppContext, allowedKeys: Array<string | undefined>): Promise<boolean> {
+  const apiKey = (c.req.header("X-API-Key") || "").trim();
+  if (!apiKey) return false;
+  const validKeys = allowedKeys.map((k) => (k || "").trim()).filter((k) => k.length > 0);
+  for (const validKey of validKeys) {
+    if (await constantTimeEquals(apiKey, validKey)) {
+      return true;
+    }
   }
-  const denied = await requireAdmin(c);
-  if (denied) return denied;
-  await next();
-};
-
-app.route("/api/admin/alerts", createAdminAlertsRouter<{ Bindings: AppEnv }>(adminAlertGuard));
+  return false;
+}
 
 // Skill Manager: chặn /api/skills/* trước khi đến middleware API chung.
 // Chỉ /api/skills/health là công khai; mọi route còn lại (bao gồm image-proxy và quét đối thủ) bắt buộc Admin + CSRF!
@@ -1010,8 +1008,12 @@ app.use("/api/*", async (c, next) => {
 
 // Strict CSRF/Origin enforcement + automatic bootstrap cache invalidation on admin mutations
 app.use("/api/admin/*", async (c, next) => {
-  const apiKey = (c.req.header("X-API-Key") || "").trim();
-  if (!apiKey && !isAllowedAdminOrigin(c.req.raw)) {
+  const validApiKey = await hasValidAdminApiKey(c, [
+    c.env.SCRAPER_INGEST_API_KEY,
+    c.env.BRAIN_API_KEY,
+    c.env.BOT_API_TOKEN,
+  ]);
+  if (!validApiKey && !isAllowedAdminOrigin(c.req.raw)) {
     return c.json({ error: "Nieprawidłowe źródło żądania (ochrona CSRF)." }, 403);
   }
   await next();
@@ -1027,19 +1029,23 @@ app.use("/api/admin/*", async (c, next) => {
   }
 });
 
-async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
-  const apiKey = (c.req.header("X-API-Key") || "").trim();
-  const validKeys = [
-    (c.env.SCRAPER_INGEST_API_KEY || "").trim(),
-    (c.env.BRAIN_API_KEY || "").trim(),
-  ].filter((k) => k.length > 0);
-
-  for (const validKey of validKeys) {
-    if (apiKey && (await constantTimeEquals(apiKey, validKey))) {
-      return true;
-    }
+// /api/admin/alerts — admin session hoặc X-API-Key (timing-safe), chạy SAU middleware bảo mật & CSRF.
+const adminAlertGuard: MiddlewareHandler<{ Bindings: AppEnv }> = async (c, next) => {
+  if (await hasValidAdminApiKey(c, [c.env.BOT_API_TOKEN])) {
+    await next();
+    return;
   }
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  await next();
+};
 
+app.route("/api/admin/alerts", createAdminAlertsRouter<{ Bindings: AppEnv }>(adminAlertGuard));
+
+async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
+  if (await hasValidAdminApiKey(c, [c.env.SCRAPER_INGEST_API_KEY, c.env.BRAIN_API_KEY])) {
+    return true;
+  }
   return isAuthenticatedAdmin(c);
 }
 
@@ -1274,14 +1280,73 @@ app.post("/api/admin/scraper/checkpoint/:sourceCode", async (c) => {
   return c.json({ ok: true });
 });
 
-// GET /api/broker/pick-route — Pick route sorted by opening hours (PCH 03:00 -> EACC 05:00 -> GD 07:00 -> ASG 08:00)
+// Canonical Wólka Kosowska 10-zone opening-hour route resolver (shared with Bot 5 & Command Center)
+const PICK_ZONE_RULES: ReadonlyArray<{ zone: string; slot: string; priority: number; aliases: ReadonlyArray<string> }> = [
+  { zone: "Chợ đêm", slot: "03:00", priority: 1, aliases: ["cho dem", "chợ đêm", "pch", "chi dem"] },
+  { zone: "EACC", slot: "05:00", priority: 2, aliases: ["eacc"] },
+  { zone: "GD1", slot: "07:00", priority: 3, aliases: ["gd1", "gd 1"] },
+  { zone: "GD2", slot: "07:00", priority: 3, aliases: ["gd2", "gd 2"] },
+  { zone: "GD3", slot: "07:00", priority: 3, aliases: ["gd3", "gd 3"] },
+  { zone: "GD4", slot: "07:00", priority: 3, aliases: ["gd4", "gd 4"] },
+  { zone: "GD5", slot: "07:00", priority: 3, aliases: ["gd5", "gd 5"] },
+  { zone: "GD6", slot: "07:00", priority: 3, aliases: ["gd6", "gd 6"] },
+  { zone: "ASG", slot: "08:00", priority: 4, aliases: ["asg"] },
+  { zone: "EUROPEAN", slot: "08:30+", priority: 5, aliases: ["european", "eu"] },
+];
+
+function foldDiacritics(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function resolvePickLocation(rawText: string, explicitHala?: string | null, explicitBooth?: string | null) {
+  const halaSource = foldDiacritics(explicitHala || "");
+  const fullFolded = foldDiacritics(`${explicitHala || ""} ${rawText || ""}`);
+
+  let matched: (typeof PICK_ZONE_RULES)[number] | null = null;
+  for (const candidate of [halaSource, fullFolded]) {
+    if (!candidate) continue;
+    for (const rule of PICK_ZONE_RULES) {
+      if (rule.aliases.some((alias) => new RegExp(`(?<!\\w)${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`).test(candidate))) {
+        matched = rule;
+        break;
+      }
+    }
+    if (matched) break;
+  }
+
+  const boothRaw = `${explicitBooth || ""} ${rawText || ""}`;
+  const stallMatch = boothRaw.match(/\b([A-Za-z])\s?[-_]?\s?([1-9][0-9]?)\b/);
+  const booth = stallMatch ? `${stallMatch[1].toUpperCase()}${Number(stallMatch[2])}` : "";
+
+  return {
+    zone: matched?.zone || "UNASSIGNED",
+    hala: (explicitHala || "").trim() || (matched?.zone || ""),
+    booth,
+    time_slot: matched?.slot || "—",
+    sort_priority: matched?.priority ?? 99,
+  };
+}
+
+function stallSortTuple(booth: string): [string, number] {
+  const m = /^([A-Z])(\d+)$/.exec((booth || "").toUpperCase());
+  if (!m) return ["ZZZ", 999];
+  return [m[1], Number(m[2])];
+}
+
+// GET /api/broker/pick-route — Pick route sorted by opening hours (PCH 03:00 -> EACC 05:00 -> GD1-6 07:00 -> ASG 08:00 -> EUROPEAN 08:30+)
 app.get("/api/broker/pick-route", async (c) => {
   if (!(await isAuthorizedScraperOrAdmin(c))) {
     return c.json({ error: "Brak autoryzacji." }, 401);
   }
 
   const orders = await c.env.DB.prepare(
-    `SELECT id, order_code, customer_name, customer_phone, items_json, total_pln, status, created_at
+    `SELECT id, order_code, customer_name, customer_phone, notes, items_json, total_pln, status, created_at
      FROM orders
      WHERE status IN ('Nowe', 'new', 'confirmed', 'pending')
      ORDER BY created_at ASC LIMIT 100`
@@ -1290,11 +1355,40 @@ app.get("/api/broker/pick-route", async (c) => {
     order_code: string;
     customer_name: string;
     customer_phone: string;
+    notes: string;
     items_json: string;
     total_pln: number;
     status: string;
     created_at: number;
   }>();
+
+  interface SupplierLoc {
+    hala: string;
+    booth: string;
+    stall_name: string;
+  }
+
+  const locBySku = new Map<string, SupplierLoc>();
+  try {
+    const locRows = await c.env.DB.prepare(
+      `SELECT UPPER(TRIM(o.supplier_sku)) AS sku_u,
+              COALESCE(s.hala, '') AS hala,
+              COALESCE(s.booth, '') AS booth,
+              COALESCE(s.stall_name, '') AS stall_name
+       FROM supplier_offers o
+       LEFT JOIN suppliers s ON s.id = o.supplier_id
+       WHERE o.is_archived = 0
+       ORDER BY o.scraped_at DESC
+       LIMIT 2000`
+    ).all<{ sku_u: string; hala: string; booth: string; stall_name: string }>();
+    for (const r of locRows.results ?? []) {
+      if (r.sku_u && !locBySku.has(r.sku_u)) {
+        locBySku.set(r.sku_u, { hala: r.hala || "", booth: r.booth || "", stall_name: r.stall_name || "" });
+      }
+    }
+  } catch {
+    // supplier_offers / suppliers table may not exist on older local DBs
+  }
 
   interface PickItem {
     order_id: string;
@@ -1305,15 +1399,17 @@ app.get("/api/broker/pick-route", async (c) => {
     cartons: number;
     hala: string;
     booth: string;
+    stall_name: string;
     zone: string;
     time_slot: string;
     sort_priority: number;
+    location_source: "supplier_db" | "order_note" | "unassigned";
   }
 
   const pickItems: PickItem[] = [];
 
   for (const o of orders.results ?? []) {
-    let items: Array<{ sku?: string; name?: string; cartons?: number }> = [];
+    let items: Array<{ sku?: string; name?: string; cartons?: number; qty?: number; hala?: string; booth?: string }> = [];
     try {
       items = JSON.parse(o.items_json);
     } catch {
@@ -1322,32 +1418,58 @@ app.get("/api/broker/pick-route", async (c) => {
 
     for (const it of items) {
       const sku = (it.sku || "").trim();
+      const sup = locBySku.get(sku.toUpperCase());
+      const resolved = resolvePickLocation(
+        `${o.notes || ""} ${sup?.stall_name || ""}`,
+        it.hala || sup?.hala || "",
+        it.booth || sup?.booth || "",
+      );
+      const locationSource: PickItem["location_source"] =
+        (sup && (sup.hala || sup.booth || sup.stall_name)) || it.hala || it.booth
+          ? "supplier_db"
+          : resolved.zone !== "UNASSIGNED" || resolved.booth
+            ? "order_note"
+            : "unassigned";
+
       pickItems.push({
         order_id: o.id,
         order_code: o.order_code,
         customer_name: o.customer_name || "Klient B2B",
         sku,
         product_name: it.name || sku,
-        cartons: Number(it.cartons) || 1,
-        hala: "GD",
-        booth: "A1",
-        zone: "GD",
-        time_slot: "07:00",
-        sort_priority: 3,
+        cartons: Math.max(1, Number(it.cartons ?? it.qty) || 1),
+        hala: resolved.hala,
+        booth: resolved.booth,
+        stall_name: sup?.stall_name || "",
+        zone: resolved.zone,
+        time_slot: resolved.time_slot,
+        sort_priority: resolved.sort_priority,
+        location_source: locationSource,
       });
     }
   }
+
+  pickItems.sort((a, b) => {
+    if (a.sort_priority !== b.sort_priority) return a.sort_priority - b.sort_priority;
+    if (a.zone !== b.zone) return a.zone.localeCompare(b.zone);
+    const [la, na] = stallSortTuple(a.booth);
+    const [lb, nb] = stallSortTuple(b.booth);
+    if (la !== lb) return la.localeCompare(lb);
+    if (na !== nb) return na - nb;
+    return a.order_code.localeCompare(b.order_code);
+  });
 
   return c.json({
     ok: true,
     route: pickItems,
     count: pickItems.length,
+    unassigned_count: pickItems.filter((p) => p.zone === "UNASSIGNED").length,
     schedule: [
       { zone: "Chợ đêm / PCH", opens: "03:00" },
       { zone: "EACC", opens: "05:00" },
       { zone: "GD1-GD6", opens: "07:00" },
       { zone: "ASG", opens: "08:00" },
-      { zone: "EUROPEAN", opens: "08:30" },
+      { zone: "EUROPEAN", opens: "08:30+" },
     ],
   });
 });
@@ -1376,6 +1498,869 @@ app.get("/api/admin/sources", async (c) => {
   ];
 
   return c.json({ ok: true, sources });
+});
+
+async function safeTableCount(db: D1Database, sql: string): Promise<number> {
+  try {
+    const row = await db.prepare(sql).first<{ n: number }>();
+    return Number(row?.n ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+function escapeCsvCell(value: unknown): string {
+  let text = value === null || value === undefined ? "" : String(value);
+  // Neutralize Excel formula injection (=, +, -, @, leading tab/CR)
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+function escapeTsvCell(value: unknown): string {
+  let text = value === null || value === undefined ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
+  return text.replace(/[\t\r\n]+/g, " ");
+}
+
+async function writeAdminAuditLog(db: D1Database, action: string, details: Record<string, unknown>, actor = "admin"): Promise<void> {
+  try {
+    const now = Date.now();
+    await db
+      .prepare(
+        `INSERT INTO admin_audit_log (id, action, details_json, performed_by, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .bind(`aud_${now}_${crypto.randomUUID().slice(0, 8)}`, action, JSON.stringify(details).slice(0, 4000), actor, Math.floor(now / 1000))
+      .run();
+  } catch {
+    // Do not break primary admin operation if audit table is missing
+  }
+}
+
+// GET /api/admin/ops/status — Health & readiness across all 6 bots/tools (never leaks secret values)
+app.get("/api/admin/ops/status", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const db = c.env.DB;
+  const [
+    productsTotal,
+    productsPublished,
+    productsUnpublished,
+    ordersPending,
+    alertsOpen,
+    fbQueued,
+    proposalsPending,
+    syncPending,
+    delayedCommentsPending,
+    hotHitCachePending,
+    supplierOffersCount,
+    pausedSources,
+  ] = await Promise.all([
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM products"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM products WHERE is_published = 1"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM products WHERE is_published = 0"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM orders WHERE status IN ('Nowe','new','confirmed','pending')"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM admin_alerts WHERE status = 'open'"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM fb_post_queue WHERE status != 'POSTED'"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM daily_proposals WHERE status != 'PUBLISHED'"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM sync_queue WHERE status != 'approved'"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM fb_delayed_comments WHERE status IN ('pending','failed')"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM hot_hit_cache WHERE status = 'Chưa đăng'"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM supplier_offers WHERE is_archived = 0"),
+    safeTableCount(db, "SELECT COUNT(*) AS n FROM scraper_checkpoints WHERE paused_antibot = 1"),
+  ]);
+
+  return c.json({
+    ok: true,
+    timestamp: new Date().toISOString(),
+    architecture: "v6.1 Zero-VPS / No-Telegram",
+    graphApiVersion: FB_GRAPH_VER,
+    secretsConfigured: {
+      ADMIN_PASSWORD: Boolean((c.env.ADMIN_PASSWORD || "").trim()),
+      SESSION_SECRET: Boolean((c.env.SESSION_SECRET || "").trim()),
+      BOT_API_TOKEN: Boolean((c.env.BOT_API_TOKEN || "").trim()),
+      SCRAPER_INGEST_API_KEY: Boolean((c.env.SCRAPER_INGEST_API_KEY || "").trim()),
+      SHEETS_SYNC_SECRET: Boolean((c.env.SHEETS_SYNC_SECRET || "").trim()),
+      GEMINI_API_KEY: Boolean((c.env.GEMINI_API_KEY || "").trim()),
+      FB_PAGE_TOKEN: Boolean((c.env.FB_PAGE_TOKEN || "").trim()),
+      FB_APP_SECRET: Boolean((c.env.FB_APP_SECRET || "").trim()),
+      FB_VERIFY_TOKEN: Boolean((c.env.FB_VERIFY_TOKEN || "").trim()),
+    },
+    counts: {
+      productsTotal,
+      productsPublished,
+      productsUnpublished,
+      ordersPending,
+      alertsOpen,
+      fbQueued,
+      proposalsPending,
+      syncPending,
+      delayedCommentsPending,
+      hotHitCachePending,
+      supplierOffersCount,
+      pausedSources,
+    },
+  });
+});
+
+const ALL_WHOLESALE_SOURCE_CODES = [
+  "ik", "hw", "wc", "w24", "wh", "wht", "wk",
+  "eh", "ch", "gd", "e24", "asg3", "hz", "hp",
+] as const;
+
+interface ToolSettingsConfig {
+  pricing: {
+    markup_percent: 0;
+    price_rounding: 0;
+    vat_rate: number;
+    currency: "PLN";
+  };
+  scraper: {
+    enabled: boolean;
+    slow_mode_delay_min_sec: number;
+    slow_mode_delay_max_sec: number;
+    max_items_per_shift: number;
+    auto_pause_on_antibot: boolean;
+    shift_hours_cet: string[];
+    enabled_sources: string[];
+  };
+  ai: {
+    model: string;
+    fallback_model: string;
+    hot_hit_cycle_days: number;
+    hot_hit_max_per_cycle: number;
+    vision_min_confidence: number;
+    media_target_px: number;
+    d1_media_max_kb: number;
+  };
+  facebook: {
+    graph_version: string;
+    max_posts_per_day: number;
+    min_gap_hours: number;
+    album_max_images: number;
+    dedup_sku_days: number;
+    first_comment_delay_sec: number;
+    block_prices_on_fb: true;
+    block_links_in_main_post: true;
+    schedule_windows_cet: {
+      morning: string;
+      noon_fallback: string;
+      evening: string;
+    };
+  };
+  alerts: {
+    poll_interval_sec: number;
+    alerts_retention_days: number;
+    audit_retention_days: number;
+    alert_on_antibot: boolean;
+    alert_on_fb_error: boolean;
+    d1_usage_warn_pct: number;
+  };
+  broker: {
+    zones: Array<{ name: string; opens_cet: string }>;
+    merkandi_block_price_tags: true;
+    wdt_enabled: false;
+  };
+  export: {
+    default_scope: "all" | "published" | "unpublished" | "hothit";
+    include_static_catalog: boolean;
+    include_utf8_bom: boolean;
+    baseline_since_date: string;
+    auto_backup_hour_cet: string;
+    backup_retention_days: number;
+  };
+}
+
+const DEFAULT_TOOL_SETTINGS: ToolSettingsConfig = {
+  pricing: { markup_percent: 0, price_rounding: 0, vat_rate: 23, currency: "PLN" },
+  scraper: {
+    enabled: true,
+    slow_mode_delay_min_sec: 5,
+    slow_mode_delay_max_sec: 12,
+    max_items_per_shift: 50,
+    auto_pause_on_antibot: true,
+    shift_hours_cet: ["06:00", "13:00"],
+    enabled_sources: [...ALL_WHOLESALE_SOURCE_CODES],
+  },
+  ai: {
+    model: "gemini-4-hydrogen",
+    fallback_model: "gemini-3.5-flash-lite",
+    hot_hit_cycle_days: 5,
+    hot_hit_max_per_cycle: 50,
+    vision_min_confidence: 0.72,
+    media_target_px: 1920,
+    d1_media_max_kb: 720,
+  },
+  facebook: {
+    graph_version: "v26.0",
+    max_posts_per_day: 2,
+    min_gap_hours: 6,
+    album_max_images: 20,
+    dedup_sku_days: 14,
+    first_comment_delay_sec: 45,
+    block_prices_on_fb: true,
+    block_links_in_main_post: true,
+    schedule_windows_cet: {
+      morning: "07:30-08:30",
+      noon_fallback: "12:00-13:00",
+      evening: "19:30-20:30",
+    },
+  },
+  alerts: {
+    poll_interval_sec: 90,
+    alerts_retention_days: 30,
+    audit_retention_days: 90,
+    alert_on_antibot: true,
+    alert_on_fb_error: true,
+    d1_usage_warn_pct: 80,
+  },
+  broker: {
+    zones: [
+      { name: "Chợ đêm / PCH", opens_cet: "03:00" },
+      { name: "EACC", opens_cet: "05:00" },
+      { name: "GD1–GD6", opens_cet: "07:00" },
+      { name: "ASG", opens_cet: "08:00" },
+      { name: "EUROPEAN", opens_cet: "08:30" },
+    ],
+    merkandi_block_price_tags: true,
+    wdt_enabled: false,
+  },
+  export: {
+    default_scope: "all",
+    include_static_catalog: true,
+    include_utf8_bom: true,
+    baseline_since_date: "2026-12-24",
+    auto_backup_hour_cet: "03:00",
+    backup_retention_days: 30,
+  },
+};
+
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function clampFloat(value: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n * 100) / 100));
+}
+
+function sanitizeTimeStr(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const s = value.trim().slice(0, 16);
+  return /^\d{2}:\d{2}(\s*-\s*\d{2}:\d{2})?$/.test(s) ? s : fallback;
+}
+
+function sanitizeModelId(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const s = value.trim();
+  return /^[a-zA-Z0-9._-]{3,64}$/.test(s) && !/^gemini-(2\.5|2\.0|1\.5)-|^gemini-4-argon$/i.test(s) ? s : fallback;
+}
+
+function normalizeToolSettings(raw: unknown): ToolSettingsConfig {
+  const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const sc = obj.scraper && typeof obj.scraper === "object" ? (obj.scraper as Record<string, unknown>) : {};
+  const ai = obj.ai && typeof obj.ai === "object" ? (obj.ai as Record<string, unknown>) : {};
+  const fb = obj.facebook && typeof obj.facebook === "object" ? (obj.facebook as Record<string, unknown>) : {};
+  const fbw = fb.schedule_windows_cet && typeof fb.schedule_windows_cet === "object" ? (fb.schedule_windows_cet as Record<string, unknown>) : {};
+  const al = obj.alerts && typeof obj.alerts === "object" ? (obj.alerts as Record<string, unknown>) : {};
+  const br = obj.broker && typeof obj.broker === "object" ? (obj.broker as Record<string, unknown>) : {};
+  const ex = obj.export && typeof obj.export === "object" ? (obj.export as Record<string, unknown>) : {};
+
+  const delayMin = clampInt(sc.slow_mode_delay_min_sec, DEFAULT_TOOL_SETTINGS.scraper.slow_mode_delay_min_sec, 5, 60);
+  const delayMax = Math.max(delayMin, clampInt(sc.slow_mode_delay_max_sec, DEFAULT_TOOL_SETTINGS.scraper.slow_mode_delay_max_sec, 5, 120));
+
+  const validSourceSet = new Set<string>(ALL_WHOLESALE_SOURCE_CODES);
+  const enabledSources = Array.isArray(sc.enabled_sources)
+    ? Array.from(new Set(sc.enabled_sources.map((x) => String(x || "").toLowerCase()).filter((x) => validSourceSet.has(x))))
+    : [...DEFAULT_TOOL_SETTINGS.scraper.enabled_sources];
+
+  const shiftHours = Array.isArray(sc.shift_hours_cet)
+    ? sc.shift_hours_cet.map((x) => sanitizeTimeStr(x, "")).filter((x) => /^\d{2}:\d{2}$/.test(x)).slice(0, 6)
+    : [...DEFAULT_TOOL_SETTINGS.scraper.shift_hours_cet];
+
+  const zones = Array.isArray(br.zones) && br.zones.length > 0
+    ? br.zones.slice(0, 12).map((z, idx) => {
+        const zObj = z && typeof z === "object" ? (z as Record<string, unknown>) : {};
+        const fallbackZone = DEFAULT_TOOL_SETTINGS.broker.zones[idx] || { name: `Zone ${idx + 1}`, opens_cet: "07:00" };
+        const name = typeof zObj.name === "string" && zObj.name.trim() ? zObj.name.trim().slice(0, 48) : fallbackZone.name;
+        return { name, opens_cet: sanitizeTimeStr(zObj.opens_cet, fallbackZone.opens_cet) };
+      })
+    : DEFAULT_TOOL_SETTINGS.broker.zones.map((z) => ({ ...z }));
+
+  const scopeRaw = String(ex.default_scope || DEFAULT_TOOL_SETTINGS.export.default_scope);
+  const defaultScope: ToolSettingsConfig["export"]["default_scope"] =
+    scopeRaw === "published" || scopeRaw === "unpublished" || scopeRaw === "hothit" ? scopeRaw : "all";
+
+  const baselineRaw = typeof ex.baseline_since_date === "string" ? ex.baseline_since_date.trim() : "";
+  const baselineSince = /^\d{4}-\d{2}-\d{2}$/.test(baselineRaw)
+    ? baselineRaw
+    : DEFAULT_TOOL_SETTINGS.export.baseline_since_date;
+
+  return {
+    // Hard invariants preserved regardless of client input
+    pricing: { markup_percent: 0, price_rounding: 0, vat_rate: 23, currency: "PLN" },
+    scraper: {
+      enabled: typeof sc.enabled === "boolean" ? sc.enabled : DEFAULT_TOOL_SETTINGS.scraper.enabled,
+      slow_mode_delay_min_sec: delayMin,
+      slow_mode_delay_max_sec: delayMax,
+      max_items_per_shift: clampInt(sc.max_items_per_shift, DEFAULT_TOOL_SETTINGS.scraper.max_items_per_shift, 1, 200),
+      auto_pause_on_antibot: typeof sc.auto_pause_on_antibot === "boolean" ? sc.auto_pause_on_antibot : true,
+      shift_hours_cet: shiftHours.length > 0 ? shiftHours : ["06:00", "13:00"],
+      enabled_sources: enabledSources,
+    },
+    ai: {
+      model: sanitizeModelId(ai.model, DEFAULT_TOOL_SETTINGS.ai.model),
+      fallback_model: sanitizeModelId(ai.fallback_model, DEFAULT_TOOL_SETTINGS.ai.fallback_model),
+      hot_hit_cycle_days: clampInt(ai.hot_hit_cycle_days, DEFAULT_TOOL_SETTINGS.ai.hot_hit_cycle_days, 1, 30),
+      hot_hit_max_per_cycle: clampInt(ai.hot_hit_max_per_cycle, DEFAULT_TOOL_SETTINGS.ai.hot_hit_max_per_cycle, 5, 200),
+      vision_min_confidence: clampFloat(ai.vision_min_confidence, DEFAULT_TOOL_SETTINGS.ai.vision_min_confidence, 0.3, 0.99),
+      media_target_px: clampInt(ai.media_target_px, DEFAULT_TOOL_SETTINGS.ai.media_target_px, 1280, 1920),
+      d1_media_max_kb: clampInt(ai.d1_media_max_kb, DEFAULT_TOOL_SETTINGS.ai.d1_media_max_kb, 120, 720),
+    },
+    facebook: {
+      graph_version: FB_GRAPH_VER,
+      max_posts_per_day: clampInt(fb.max_posts_per_day, DEFAULT_TOOL_SETTINGS.facebook.max_posts_per_day, 1, 2),
+      min_gap_hours: clampInt(fb.min_gap_hours, DEFAULT_TOOL_SETTINGS.facebook.min_gap_hours, 6, 24),
+      album_max_images: clampInt(fb.album_max_images, DEFAULT_TOOL_SETTINGS.facebook.album_max_images, 1, 20),
+      dedup_sku_days: clampInt(fb.dedup_sku_days, DEFAULT_TOOL_SETTINGS.facebook.dedup_sku_days, 7, 90),
+      first_comment_delay_sec: clampInt(fb.first_comment_delay_sec, DEFAULT_TOOL_SETTINGS.facebook.first_comment_delay_sec, 30, 180),
+      block_prices_on_fb: true,
+      block_links_in_main_post: true,
+      schedule_windows_cet: {
+        morning: sanitizeTimeStr(fbw.morning, DEFAULT_TOOL_SETTINGS.facebook.schedule_windows_cet.morning),
+        noon_fallback: sanitizeTimeStr(fbw.noon_fallback, DEFAULT_TOOL_SETTINGS.facebook.schedule_windows_cet.noon_fallback),
+        evening: sanitizeTimeStr(fbw.evening, DEFAULT_TOOL_SETTINGS.facebook.schedule_windows_cet.evening),
+      },
+    },
+    alerts: {
+      poll_interval_sec: clampInt(al.poll_interval_sec, DEFAULT_TOOL_SETTINGS.alerts.poll_interval_sec, 30, 300),
+      alerts_retention_days: clampInt(al.alerts_retention_days, DEFAULT_TOOL_SETTINGS.alerts.alerts_retention_days, 7, 180),
+      audit_retention_days: clampInt(al.audit_retention_days, DEFAULT_TOOL_SETTINGS.alerts.audit_retention_days, 14, 365),
+      alert_on_antibot: typeof al.alert_on_antibot === "boolean" ? al.alert_on_antibot : true,
+      alert_on_fb_error: typeof al.alert_on_fb_error === "boolean" ? al.alert_on_fb_error : true,
+      d1_usage_warn_pct: clampInt(al.d1_usage_warn_pct, DEFAULT_TOOL_SETTINGS.alerts.d1_usage_warn_pct, 50, 95),
+    },
+    broker: {
+      zones,
+      merkandi_block_price_tags: true,
+      wdt_enabled: false,
+    },
+    export: {
+      default_scope: defaultScope,
+      include_static_catalog: typeof ex.include_static_catalog === "boolean" ? ex.include_static_catalog : true,
+      include_utf8_bom: typeof ex.include_utf8_bom === "boolean" ? ex.include_utf8_bom : true,
+      baseline_since_date: baselineSince,
+      auto_backup_hour_cet: sanitizeTimeStr(ex.auto_backup_hour_cet, DEFAULT_TOOL_SETTINGS.export.auto_backup_hour_cet),
+      backup_retention_days: clampInt(ex.backup_retention_days, DEFAULT_TOOL_SETTINGS.export.backup_retention_days, 7, 90),
+    },
+  };
+}
+
+async function ensureToolSettingsTable(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS tool_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        settings_json TEXT NOT NULL,
+        updated_by TEXT,
+        updated_at INTEGER NOT NULL
+      )`,
+    )
+    .run();
+}
+
+// GET /api/admin/tools/settings — Full persistent tool settings + storefront public settings + baseline marker
+app.get("/api/admin/tools/settings", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const db = c.env.DB;
+  let savedRow: { settings_json?: string; updated_by?: string; updated_at?: number } | null = null;
+  try {
+    await ensureToolSettingsTable(db);
+    savedRow = await db
+      .prepare("SELECT settings_json, updated_by, updated_at FROM tool_settings WHERE id = 1")
+      .first<{ settings_json?: string; updated_by?: string; updated_at?: number }>();
+  } catch {
+    savedRow = null;
+  }
+
+  let parsed: unknown = null;
+  if (savedRow?.settings_json) {
+    try {
+      parsed = JSON.parse(savedRow.settings_json);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  let baselineMarker: { since_date?: string; created_at?: number } | null = null;
+  try {
+    const markerRow = await db
+      .prepare("SELECT details_json, created_at FROM admin_audit_log WHERE action = 'QUEUE_BASELINE_RESET' ORDER BY created_at DESC LIMIT 1")
+      .first<{ details_json?: string; created_at?: number }>();
+    if (markerRow?.details_json) {
+      const det = JSON.parse(markerRow.details_json) as Record<string, unknown>;
+      baselineMarker = {
+        since_date: typeof det.since_date === "string" ? det.since_date : "2026-12-24",
+        created_at: markerRow.created_at,
+      };
+    }
+  } catch {
+    baselineMarker = null;
+  }
+
+  const storeRow = await getSettingsRow(db);
+  const { pageId, pageToken } = resolveFbCredentials(c.env);
+  const fbSaved = await getFbConfigRow(db);
+
+  return c.json({
+    ok: true,
+    settings: normalizeToolSettings(parsed),
+    updatedAt: savedRow?.updated_at ?? 0,
+    updatedBy: savedRow?.updated_by ?? null,
+    baselineMarker,
+    store: serializePublicSettings(storeRow),
+    facebook: {
+      pageId: pageId || fbSaved?.page_id || DEFAULT_FB_PAGE_ID,
+      pageName: fbSaved?.page_name || "",
+      hasToken: Boolean(pageToken.trim()),
+      maskedToken: maskFbToken(pageToken.trim()),
+      graphApiVersion: FB_GRAPH_VER,
+    },
+  });
+});
+
+// PUT /api/admin/tools/settings — Validate & persist settings for all 6 tools inside D1
+app.put("/api/admin/tools/settings", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+
+  const payload = body && typeof body === "object" && "settings" in (body as Record<string, unknown>)
+    ? (body as Record<string, unknown>).settings
+    : body;
+
+  const normalized = normalizeToolSettings(payload);
+  const now = Math.floor(Date.now() / 1000);
+  const db = c.env.DB;
+  await ensureToolSettingsTable(db);
+  await db
+    .prepare(
+      `INSERT INTO tool_settings (id, settings_json, updated_by, updated_at)
+       VALUES (1, ?, 'admin', ?)
+       ON CONFLICT(id) DO UPDATE SET
+         settings_json = excluded.settings_json,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(JSON.stringify(normalized), now)
+    .run();
+
+  await writeAdminAuditLog(db, "TOOLS_SETTINGS_UPDATE", {
+    model: normalized.ai.model,
+    scraper_enabled: normalized.scraper.enabled,
+    enabled_sources_count: normalized.scraper.enabled_sources.length,
+    fb_max_posts_per_day: normalized.facebook.max_posts_per_day,
+    baseline_since_date: normalized.export.baseline_since_date,
+  });
+
+  return c.json({ ok: true, settings: normalized, updatedAt: now });
+});
+
+// GET /api/admin/scraper/status — Scraper checkpoints & recent runs for Command Center Bot 1 panel
+app.get("/api/admin/scraper/status", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const db = c.env.DB;
+  let checkpoints: unknown[] = [];
+  let runs: unknown[] = [];
+  try {
+    const res = await db
+      .prepare("SELECT domain, last_sku, last_page, paused_antibot, updated_at FROM scraper_checkpoints ORDER BY updated_at DESC LIMIT 50")
+      .all();
+    checkpoints = res.results ?? [];
+  } catch { /* table may not exist */ }
+  try {
+    const res = await db
+      .prepare("SELECT id, source_domain, status, items_scraped, items_new, error_message, started_at, completed_at FROM scraper_runs ORDER BY started_at DESC LIMIT 20")
+      .all();
+    runs = res.results ?? [];
+  } catch { /* table may not exist */ }
+
+  return c.json({ ok: true, checkpoints, runs });
+});
+
+// GET /api/admin/queue/summary — Counts of ALL pending/unpublished images & queue items
+app.get("/api/admin/queue/summary", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const db = c.env.DB;
+  const [fbQueuePending, dailyProposalsPending, syncQueuePending, delayedCommentsPending, hotHitCachePending, unpublishedProducts, unpublishedProductImages] =
+    await Promise.all([
+      safeTableCount(db, "SELECT COUNT(*) AS n FROM fb_post_queue WHERE status != 'POSTED'"),
+      safeTableCount(db, "SELECT COUNT(*) AS n FROM daily_proposals WHERE status != 'PUBLISHED'"),
+      safeTableCount(db, "SELECT COUNT(*) AS n FROM sync_queue WHERE status != 'approved'"),
+      safeTableCount(db, "SELECT COUNT(*) AS n FROM fb_delayed_comments WHERE status IN ('pending','failed')"),
+      safeTableCount(db, "SELECT COUNT(*) AS n FROM hot_hit_cache WHERE status = 'Chưa đăng'"),
+      safeTableCount(db, "SELECT COUNT(*) AS n FROM products WHERE is_published = 0"),
+      safeTableCount(db, "SELECT COUNT(*) AS n FROM product_images WHERE product_id IN (SELECT id FROM products WHERE is_published = 0)"),
+    ]);
+
+  return c.json({
+    ok: true,
+    queues: {
+      fb_post_queue: fbQueuePending,
+      daily_proposals: dailyProposalsPending,
+      sync_queue: syncQueuePending,
+      fb_delayed_comments: delayedCommentsPending,
+      hot_hit_cache: hotHitCachePending,
+      unpublished_products: unpublishedProducts,
+      unpublished_product_images: unpublishedProductImages,
+      total_pending: fbQueuePending + dailyProposalsPending + syncQueuePending + delayedCommentsPending + hotHitCachePending,
+    },
+  });
+});
+
+// POST /api/admin/queue/clear — Safely delete pending/unpublished images & queue rows (never deletes published products or orders)
+app.post("/api/admin/queue/clear", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+
+  let body: { confirm?: boolean; scopes?: string[]; includeUnpublishedProducts?: boolean };
+  try {
+    body = await c.req.json();
+  } catch {
+    body = {};
+  }
+
+  if (body.confirm !== true) {
+    return c.json({ error: "Wymagane confirm: true aby wyczyścić kolejki oczekujące." }, 400);
+  }
+
+  const allowedScopes = new Set(["fb_post_queue", "daily_proposals", "sync_queue", "fb_delayed_comments", "hot_hit_cache"]);
+  const requested = Array.isArray(body.scopes) && body.scopes.length > 0
+    ? body.scopes.filter((s) => allowedScopes.has(String(s)))
+    : Array.from(allowedScopes);
+
+  const db = c.env.DB;
+  const deleted: Record<string, number> = {};
+
+  const execDelete = async (key: string, sql: string) => {
+    try {
+      const r = await db.prepare(sql).run();
+      deleted[key] = Number(r.meta?.changes ?? 0);
+    } catch {
+      deleted[key] = 0;
+    }
+  };
+
+  if (requested.includes("fb_post_queue")) {
+    await execDelete("fb_post_queue", "DELETE FROM fb_post_queue WHERE status != 'POSTED'");
+  }
+  if (requested.includes("daily_proposals")) {
+    await execDelete("daily_proposals", "DELETE FROM daily_proposals WHERE status != 'PUBLISHED'");
+  }
+  if (requested.includes("sync_queue")) {
+    await execDelete("sync_queue", "DELETE FROM sync_queue WHERE status != 'approved'");
+  }
+  if (requested.includes("fb_delayed_comments")) {
+    await execDelete("fb_delayed_comments", "DELETE FROM fb_delayed_comments WHERE status IN ('pending','failed')");
+  }
+  if (requested.includes("hot_hit_cache")) {
+    await execDelete("hot_hit_cache", "DELETE FROM hot_hit_cache WHERE status = 'Chưa đăng'");
+  }
+  if (body.includeUnpublishedProducts === true) {
+    await execDelete(
+      "unpublished_product_images",
+      "DELETE FROM product_images WHERE product_id IN (SELECT id FROM products WHERE is_published = 0)",
+    );
+    await execDelete(
+      "unpublished_product_image_urls",
+      "UPDATE products SET image_url = '', updated_at = strftime('%s','now') * 1000 WHERE is_published = 0 AND image_url != ''",
+    );
+  }
+
+  await writeAdminAuditLog(db, "QUEUE_CLEAR", { scopes: requested, includeUnpublishedProducts: body.includeUnpublishedProducts === true, deleted });
+  return c.json({ ok: true, deleted, totalDeleted: Object.values(deleted).reduce((a, b) => a + b, 0) });
+});
+
+// GET /api/admin/fb/queue — Inspect pending/failed/posted FB queue rows & delayed comments
+app.get("/api/admin/fb/queue", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const db = c.env.DB;
+  let fbPostQueue: unknown[] = [];
+  let dailyProposals: unknown[] = [];
+  let delayedComments: unknown[] = [];
+  try {
+    const r = await db
+      .prepare("SELECT id, sku, name_pl, category, image_url, status, scheduled_at, posted_at, fb_post_id, updated_at FROM fb_post_queue ORDER BY created_at DESC LIMIT 100")
+      .all();
+    fbPostQueue = r.results ?? [];
+  } catch { /* table may not exist */ }
+  try {
+    const r = await db
+      .prepare("SELECT id, sku, name_pl, category, trend_score, status, fb_post_id, images_json, created_at FROM daily_proposals ORDER BY created_at DESC LIMIT 100")
+      .all();
+    dailyProposals = r.results ?? [];
+  } catch { /* table may not exist */ }
+  try {
+    const r = await db
+      .prepare("SELECT id, fb_post_id, status, scheduled_at, posted_at, created_at FROM fb_delayed_comments ORDER BY created_at DESC LIMIT 50")
+      .all();
+    delayedComments = r.results ?? [];
+  } catch { /* table may not exist */ }
+
+  return c.json({ ok: true, fbPostQueue, dailyProposals, delayedComments });
+});
+
+// GET /api/admin/audit-log — Latest 50 admin actions
+app.get("/api/admin/audit-log", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  try {
+    const r = await c.env.DB
+      .prepare("SELECT id, action, details_json, performed_by, created_at FROM admin_audit_log ORDER BY created_at DESC LIMIT 50")
+      .all();
+    return c.json({ ok: true, entries: r.results ?? [] });
+  } catch {
+    return c.json({ ok: true, entries: [] });
+  }
+});
+
+// GET /api/admin/export/products — Full product catalog export for Excel (.csv UTF-8 BOM), Google Sheets (.tsv), or JSON
+app.get("/api/admin/export/products", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+
+  const formatRaw = (c.req.query("format") || "csv").toLowerCase();
+  const format = formatRaw === "tsv" || formatRaw === "json" ? formatRaw : "csv";
+  const scopeRaw = (c.req.query("scope") || "all").toLowerCase();
+  const includeStatic = c.req.query("includeStatic") !== "0";
+
+  let whereSql = "WHERE 1=1";
+  if (scopeRaw === "published") whereSql += " AND p.is_published = 1";
+  else if (scopeRaw === "unpublished") whereSql += " AND p.is_published = 0";
+  else if (scopeRaw === "hothit") whereSql += " AND (p.is_daily_hot = 1 OR p.badge LIKE '%HOT%' OR p.badge LIKE '%HIT%' OR p.badge LIKE '%BESTSELLER%')";
+
+  const db = c.env.DB;
+  const rows: Array<Record<string, unknown>> = [];
+  const seenSkus = new Set<string>();
+
+  // Load supplier location map safely
+  const locBySku = new Map<string, { hala: string; booth: string; stall_name: string }>();
+  try {
+    const locRes = await db
+      .prepare(
+        `SELECT UPPER(TRIM(o.supplier_sku)) AS sku_u,
+                COALESCE(s.hala, '') AS hala,
+                COALESCE(s.booth, '') AS booth,
+                COALESCE(s.stall_name, '') AS stall_name
+         FROM supplier_offers o
+         LEFT JOIN suppliers s ON s.id = o.supplier_id
+         WHERE o.is_archived = 0
+         ORDER BY o.scraped_at DESC
+         LIMIT 5000`
+      )
+      .all<{ sku_u: string; hala: string; booth: string; stall_name: string }>();
+    for (const r of locRes.results ?? []) {
+      if (r.sku_u && !locBySku.has(r.sku_u)) {
+        locBySku.set(r.sku_u, { hala: r.hala || "", booth: r.booth || "", stall_name: r.stall_name || "" });
+      }
+    }
+  } catch { /* optional tables */ }
+
+  // Read D1 products in bounded pages to avoid worker memory/param spikes
+  let d1Rows: Array<Record<string, unknown>> = [];
+  try {
+    const pageSize = 1000;
+    for (let offset = 0; offset < 25_000; offset += pageSize) {
+      const res = await db
+        .prepare(
+          `SELECT p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.variant, p.badge, p.stock,
+                  p.image_url, p.description, p.sort_order, p.created_at, p.updated_at,
+                  COALESCE(p.is_published, 1) AS is_published,
+                  COALESCE(p.is_archived, 0) AS is_archived,
+                  COALESCE(p.is_daily_hot, 0) AS is_daily_hot,
+                  COALESCE(p.hot_score, 0) AS hot_score,
+                  p.name_pl, p.units_per_pack, p.min_floor_price, p.stock_status,
+                  p.bot_reply_mode, p.bot_keywords, p.bot_note, p.internal_note, p.cluster_key
+           FROM products p ${whereSql}
+           ORDER BY p.sort_order ASC, p.sku ASC
+           LIMIT ? OFFSET ?`
+        )
+        .bind(pageSize, offset)
+        .all<Record<string, unknown>>();
+      const batch = res.results ?? [];
+      d1Rows.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+  } catch {
+    // Fallback query if migration 0012/0013 columns are absent
+    const res = await db
+      .prepare(
+        `SELECT p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.variant, p.badge, p.stock,
+                p.image_url, p.description, p.sort_order, p.created_at, p.updated_at,
+                COALESCE(p.is_published, 1) AS is_published
+         FROM products p ${whereSql}
+         ORDER BY p.sort_order ASC, p.sku ASC
+         LIMIT 5000`
+      )
+      .all<Record<string, unknown>>();
+    d1Rows = res.results ?? [];
+  }
+
+  const mapRow = (r: Record<string, unknown>, origin: "D1_DB" | "STATIC_CATALOG") => {
+    const sku = String(r.sku || "").trim();
+    const packSize = Math.max(1, Number(r.pack_size) || 1);
+    const packPriceNetto = Number(r.pack_price) || 0;
+    const packPriceBrutto = Math.round(packPriceNetto * 1.23 * 100) / 100;
+    const unitPriceNetto = Math.round((packPriceNetto / packSize) * 100) / 100;
+    const rawImg = String(r.image_url ?? r.imageUrl ?? "");
+    const fullImg = rawImg && !hasBase64Image(rawImg)
+      ? rawImg.startsWith("http")
+        ? rawImg
+        : `https://mixhurtwolka.shop${rawImg.startsWith("/") ? "" : "/"}${rawImg}`
+      : "";
+    const sup = locBySku.get(sku.toUpperCase());
+    const loc = resolvePickLocation(sup?.stall_name || "", sup?.hala || "", sup?.booth || "");
+    const createdAtNum = Number(r.created_at ?? r.createdAt ?? 0);
+    const updatedAtNum = Number(r.updated_at ?? r.updatedAt ?? createdAtNum);
+    return {
+      id: String(r.id || ""),
+      sku,
+      name: String(r.name || ""),
+      name_pl: String(r.name_pl || r.name || ""),
+      category: String(r.category || ""),
+      pack_size: packSize,
+      units_per_pack: Number(r.units_per_pack) || 1,
+      pack_price_netto_pln: packPriceNetto.toFixed(2),
+      pack_price_brutto_23_pln: packPriceBrutto.toFixed(2),
+      unit_price_netto_pln: unitPriceNetto.toFixed(2),
+      min_floor_price_pln: r.min_floor_price !== null && r.min_floor_price !== undefined ? Number(r.min_floor_price).toFixed(2) : "",
+      currency: "PLN",
+      variant: String(r.variant || ""),
+      badge: String(r.badge || ""),
+      stock: String(r.stock || ""),
+      stock_status: String(r.stock_status || stockStatusFrom(String(r.stock || ""))),
+      is_published: Number(r.is_published ?? 1),
+      is_archived: Number(r.is_archived ?? 0),
+      is_daily_hot: Number(r.is_daily_hot ?? 0),
+      hot_score: Number(r.hot_score ?? 0),
+      sort_order: Number(r.sort_order ?? r.sortOrder ?? 0),
+      image_url: rawImg,
+      full_image_url: fullImg,
+      description: String(r.description ?? r.desc ?? ""),
+      source_origin: origin,
+      hala: sup?.hala || "",
+      booth: sup?.booth || "",
+      stall_name: sup?.stall_name || "",
+      zone: loc.zone === "UNASSIGNED" ? "" : loc.zone,
+      cluster_key: String(r.cluster_key || ""),
+      bot_reply_mode: String(r.bot_reply_mode || "ASK_ADMIN"),
+      bot_keywords: String(r.bot_keywords || ""),
+      bot_note: String(r.bot_note || ""),
+      internal_note: String(r.internal_note || ""),
+      created_at_iso: createdAtNum > 0 ? new Date(createdAtNum).toISOString() : "",
+      updated_at_iso: updatedAtNum > 0 ? new Date(updatedAtNum).toISOString() : "",
+      sync_action: "KEEP",
+      sync_status: origin === "D1_DB" ? "DA DONG BO" : "STATIC_CATALOG",
+    };
+  };
+
+  for (const r of d1Rows) {
+    const skuKey = String(r.sku || "").trim().toUpperCase();
+    if (skuKey) seenSkus.add(skuKey);
+    rows.push(mapRow(r, "D1_DB"));
+  }
+
+  if (includeStatic && scopeRaw !== "unpublished") {
+    try {
+      const staticRes = await c.env.ASSETS.fetch(new Request("https://local.assets/pimg/extra-products.json"));
+      if (staticRes.ok) {
+        const extra = (await staticRes.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(extra)) {
+          for (const item of extra) {
+            const skuKey = String(item.sku || "").trim().toUpperCase();
+            if (!skuKey || seenSkus.has(skuKey)) continue;
+            if (scopeRaw === "hothit") {
+              const badge = String(item.badge || "").toUpperCase();
+              if (!/HOT|HIT|BESTSELLER/.test(badge)) continue;
+            }
+            seenSkus.add(skuKey);
+            rows.push(mapRow({ ...item, pack_size: item.packSize, pack_price: item.packPrice, is_published: 1 }, "STATIC_CATALOG"));
+          }
+        }
+      }
+    } catch { /* static catalog optional in unit test env */ }
+  }
+
+  const columns = [
+    "id", "sku", "name", "name_pl", "category", "pack_size", "units_per_pack",
+    "pack_price_netto_pln", "pack_price_brutto_23_pln", "unit_price_netto_pln",
+    "min_floor_price_pln", "currency", "variant", "badge", "stock", "stock_status",
+    "is_published", "is_archived", "is_daily_hot", "hot_score", "sort_order",
+    "image_url", "full_image_url", "description", "source_origin", "hala", "booth",
+    "stall_name", "zone", "cluster_key", "bot_reply_mode", "bot_keywords", "bot_note",
+    "internal_note", "created_at_iso", "updated_at_iso", "sync_action", "sync_status",
+  ];
+  const dateStamp = new Date().toISOString().slice(0, 10);
+
+  if (format === "json") {
+    return c.json({ ok: true, exportedAt: new Date().toISOString(), count: rows.length, columns, items: rows });
+  }
+
+  if (format === "tsv") {
+    const lines = [columns.join("\t")];
+    for (const row of rows) {
+      lines.push(columns.map((col) => escapeTsvCell(row[col])).join("\t"));
+    }
+    return new Response(lines.join("\n"), {
+      status: 200,
+      headers: {
+        "Content-Type": "text/tab-separated-values; charset=utf-8",
+        "Content-Disposition": `attachment; filename="mixhurtwolka-products-${dateStamp}.tsv"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const csvLines = [columns.join(",")];
+  for (const row of rows) {
+    csvLines.push(columns.map((col) => escapeCsvCell(row[col])).join(","));
+  }
+  return new Response("\uFEFF" + csvLines.join("\r\n"), {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="mixhurtwolka-products-${dateStamp}.csv"`,
+      "Cache-Control": "no-store",
+    },
+  });
 });
 
 app.onError((err, c) => {
@@ -2141,7 +3126,7 @@ app.post("/api/admin/login", async (c) => {
   }
 
   const expiresAt = now + SESSION_TTL_MS;
-  const sessionSecret = (c.env.ADMIN_PASSWORD || "").trim();
+  const sessionSecret = (c.env.SESSION_SECRET || c.env.ADMIN_PASSWORD || "").trim();
   let rawToken = sessionSecret
     ? await buildSignedSessionToken(sessionSecret, expiresAt, "v2")
     : generateSecureToken(32);
@@ -2984,7 +3969,7 @@ app.post("/api/admin/gemini", async (c) => {
     return c.json({ error: "Nieprawidłowe dane JSON." }, 400);
   }
 
-  const rawModel = typeof body.model === "string" ? body.model.trim() : "gemini-3-flash-preview";
+  const rawModel = typeof body.model === "string" ? body.model.trim() : "gemini-4-hydrogen";
   if (!/^[a-zA-Z0-9._-]{3,80}$/.test(rawModel)) {
     return c.json({ error: "Nieprawidłowa nazwa modelu Gemini." }, 400);
   }
@@ -3004,8 +3989,7 @@ app.post("/api/admin/gemini", async (c) => {
     const candidateModels = Array.from(
       new Set([
         rawModel,
-        "gemini-3-flash-preview",
-        "gemini-3.6-flash",
+        "gemini-4-hydrogen",
         "gemini-3.5-flash-lite",
       ]),
     );
@@ -3090,7 +4074,7 @@ app.post("/api/admin/gemini", async (c) => {
 });
 
 // System Admin Facebook Page Posting API (stored in D1 admin_fb_config, auto-exchanges User Token -> Page Token)
-const FB_GRAPH_VER = "v21.0";
+const FB_GRAPH_VER = "v26.0";
 const DEFAULT_FB_PAGE_ID = "1487853314410075";
 
 interface FbConfigRow {
@@ -3164,7 +4148,8 @@ function formatFbGraphError(errObj: { message?: string; code?: number } | undefi
 async function checkPagePostingPermissions(pageToken: string): Promise<string | null> {
   try {
     const res = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VER}/me/permissions?access_token=${encodeURIComponent(pageToken)}`,
+      `https://graph.facebook.com/${FB_GRAPH_VER}/me/permissions`,
+      { headers: { Authorization: `Bearer ${pageToken}` } },
     );
     if (!res.ok) return null;
     const data = (await res.json().catch(() => ({}))) as {
@@ -3216,7 +4201,8 @@ async function resolveAndVerifyFbToken(
   // 1) Try direct /{targetPageId}?fields=id,name,category,access_token first (works even when /me/accounts is empty!)
   try {
     const directRes = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(targetPageId)}?fields=id,name,category,access_token&access_token=${encodeURIComponent(cleanToken)}`,
+      `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(targetPageId)}?fields=id,name,category,access_token`,
+      { headers: { Authorization: `Bearer ${cleanToken}` } },
     );
     const directData = (await directRes.json().catch(() => ({}))) as {
       id?: string;
@@ -3256,7 +4242,8 @@ async function resolveAndVerifyFbToken(
   // 2) Try /me/accounts: if inputToken is a User Access Token with pages_show_list, extract ONLY the exact targetPageId!
   try {
     const accRes = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VER}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(cleanToken)}`,
+      `https://graph.facebook.com/${FB_GRAPH_VER}/me/accounts?fields=id,name,access_token`,
+      { headers: { Authorization: `Bearer ${cleanToken}` } },
     );
     const accData = (await accRes.json().catch(() => ({}))) as {
       data?: Array<{ id?: string; name?: string; access_token?: string }>;
@@ -3303,7 +4290,8 @@ async function resolveAndVerifyFbToken(
   // 3) Check /me?fields=id,name,category — for a real Page Access Token, /me MUST equal targetPageId AND have a Page category (rejects personal User Profile IDs!).
   try {
     const meRes = await fetch(
-      `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name,category&access_token=${encodeURIComponent(cleanToken)}`,
+      `https://graph.facebook.com/${FB_GRAPH_VER}/me?fields=id,name,category`,
+      { headers: { Authorization: `Bearer ${cleanToken}` } },
     );
     const meData = (await meRes.json().catch(() => ({}))) as {
       id?: string;
@@ -3587,11 +4575,13 @@ async function uploadSingleFbUnpublishedPhoto(
   if (caption) {
     formData.append("caption", caption);
   }
-  formData.append("access_token", pageToken);
-
   const upRes = await fetch(
     `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/photos`,
-    { method: "POST", body: formData },
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${pageToken}` },
+      body: formData,
+    },
   );
   const upData = (await upRes.json().catch(() => ({}))) as {
     id?: string;
@@ -3712,8 +4702,8 @@ app.post("/api/admin/facebook/publish", async (c) => {
   if (preUploadedMedia.length === 0 && images.length === 0) {
     const res = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, access_token: pageToken }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${pageToken}` },
+      body: JSON.stringify({ message }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       id?: string;
@@ -3744,11 +4734,10 @@ app.post("/api/admin/facebook/publish", async (c) => {
     `https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${pageToken}` },
       body: JSON.stringify({
         message,
         attached_media: attachedMedia,
-        access_token: pageToken,
       }),
     },
   );
@@ -4765,15 +5754,14 @@ async function postFbFirstComment(
   postId: string,
   rawComment: string
 ): Promise<boolean> {
-  const FB_GRAPH_VER = "v21.0";
+  const FB_GRAPH_VER = "v26.0";
   const commentBody = buildFbFirstComment(rawComment);
   try {
     const commentRes = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(postId)}/comments`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${pageToken}` },
       body: JSON.stringify({
         message: commentBody,
-        access_token: pageToken,
       }),
     });
     if (!commentRes.ok) {
@@ -5072,7 +6060,7 @@ async function autoPostFbAlbum(
   },
   options?: { deferComment?: boolean }
 ): Promise<{ ok: true; postId: string; commentDeferred?: boolean } | { ok: false; error: string }> {
-  const FB_GRAPH_VER = "v21.0";
+  const FB_GRAPH_VER = "v26.0";
   const MAX_PHOTOS = 10;
 
   // Bước 1: upload nhiều ảnh dạng unpublished (/{page-id}/photos, published=false)
@@ -5118,11 +6106,10 @@ async function autoPostFbAlbum(
   const attachedMedia = mediaFbids.map((fid) => ({ media_fbid: fid }));
   const postRes = await fetch(`https://graph.facebook.com/${FB_GRAPH_VER}/${encodeURIComponent(pageId)}/feed`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${pageToken}` },
     body: JSON.stringify({
       message: payload.caption,
       attached_media: attachedMedia,
-      access_token: pageToken,
     }),
   });
   const postData = (await postRes.json().catch(() => ({}))) as {
@@ -5420,7 +6407,7 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   // FACEBOOK MESSENGER BOT — Webhook (GET verify + POST process, 24/7)
   // ============================================================================
 
-  const MESSENGER_SEND_API = `https://graph.facebook.com/v21.0/me/messages`;
+  const MESSENGER_SEND_API = `https://graph.facebook.com/v26.0/me/messages`;
 
   async function messengerGetFbPageToken(env: any): Promise<string | null> {
     try {
@@ -5487,11 +6474,10 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     try {
       const res = await fetch(MESSENGER_SEND_API, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${pageToken}` },
         body: JSON.stringify({
           recipient: { id: senderId },
           message: { text: text.slice(0, 4000) },
-          access_token: pageToken,
         }),
       });
       return res.ok;
@@ -5648,7 +6634,7 @@ app.post("/api/admin/fb/auto-post", async (c) => {
       execCtx.waitUntil(messengerSendText(pageToken, sender, reply));
     }
 
-    // Alert Telegram dla wiadomości o wysokim intencie
+    // Emit admin_alerts (MESSENGER_LEAD) dla wiadomości o wysokim intencie
     const intentKw = ["zamów", "kup", "mówię", "chcę", "mua", "đặt hàng", "order", "carton", "palet", "thùng", "sztuk", "szt.", "pakiet"];
     const isHighIntent = intentKw.some((kw) => userText.toLowerCase().includes(kw));
     if (isHighIntent) {
@@ -6322,8 +7308,101 @@ function injectSeoMetadata(
   return rewriter.transform(cleanRes);
 }
 
+app.post("/api/admin/fb/preview", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+  }
+  const rawHistory = Array.isArray(body.history) ? body.history : [];
+  const result = validateFacebookPost({
+    main: String(body.main ?? ""),
+    firstComment: String(body.firstComment ?? ""),
+    history: rawHistory.map((h) => ({
+      publishedAt: Number((h as { publishedAt?: number }).publishedAt ?? 0),
+      sku: (h as { sku?: string | null }).sku ?? null,
+      category: (h as { category?: string | null }).category ?? null,
+    })),
+    now: body.now ? Number(body.now) : undefined,
+  });
+  return c.json({
+    ok: result.ok,
+    score: result.score,
+    issues: result.issues,
+    metrics: result.metrics,
+  });
+});
+
+app.post("/api/broker/merkandi", async (c) => {
+  const expected = String(c.env.BOT_API_TOKEN ?? "");
+  const provided = c.req.header("X-Broker-Token") ?? "";
+  const tokenOk = Boolean(expected && provided && (await constantTimeEquals(provided, expected)));
+  const adminOk = !tokenOk && isAllowedAdminOrigin(c.req.raw) && (await isAuthenticatedAdmin(c));
+  if (!tokenOk && !adminOk) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+    let body: Record<string, unknown>;
+    try {
+      body = (await c.req.json()) as Record<string, unknown>;
+    } catch {
+      return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+    }
+    const xml = String(body.xml ?? "");
+  if (!xml) return c.json({ error: "Brak treści XML." }, 400);
+  const parsed = parseMerkandiFeed(xml);
+  return c.json({
+    ok: true,
+    count: parsed.items.length,
+    ignoredPriceTags: parsed.ignoredPriceTags,
+    ignoredImageCount: parsed.ignoredImageCount,
+    items: parsed.items.slice(0, 50).map((i) => ({
+      sku: i.sku,
+      name: i.name,
+      imageCount: i.imageUrls.length,
+    })),
+  });
+});
+
+app.post("/api/broker/orders/evaluate", async (c) => {
+  const expected = String(c.env.BOT_API_TOKEN ?? "");
+  const provided = c.req.header("X-Broker-Token") ?? "";
+  const tokenOk = Boolean(expected && provided && (await constantTimeEquals(provided, expected)));
+  const adminOk = !tokenOk && isAllowedAdminOrigin(c.req.raw) && (await isAuthenticatedAdmin(c));
+  if (!tokenOk && !adminOk) {
+    return c.json({ error: "Unauthorized" }, 401);
+  }
+    let body: Record<string, unknown>;
+    try {
+      body = (await c.req.json()) as Record<string, unknown>;
+    } catch {
+      return c.json({ error: "Nieprawidłowy format JSON." }, 400);
+    }
+    const rawProducts = Array.isArray(body.products) ? body.products : [];
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const evaluation = evaluateBrokerOrder({
+    orderCode: String(body.orderCode ?? ""),
+    items: rawItems.map((i) => ({
+      productId: String((i as { productId?: string }).productId ?? ""),
+      cartons: Number((i as { cartons?: number }).cartons ?? 0),
+    })),
+    products: rawProducts.map((p) => ({
+      id: String((p as { id?: string }).id ?? ""),
+      pack_price: Number((p as { pack_price?: number }).pack_price ?? 0),
+      min_floor_price:
+        (p as { min_floor_price?: number | null }).min_floor_price ?? null,
+    })),
+    existingOrderCodes: new Set(Array.isArray(body.existingOrderCodes) ? body.existingOrderCodes.map(String) : []),
+  });
+  return c.json(evaluation, evaluation.ok ? 200 : 422);
+});
+
 // Fallback for non-API routes -> delegate to Static Assets (SPA handling + dynamic SEO across ~15,000+ products)
 app.all("*", async (c) => {
+  if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
+    return c.json({ error: "Not found" }, 404);
+  }
   const assetRes = await c.env.ASSETS.fetch(c.req.raw);
   const contentType = assetRes.headers.get("content-type") || "";
   if (!contentType.includes("text/html") || c.req.path !== "/") {
@@ -6429,93 +7508,6 @@ app.all("*", async (c) => {
     // Serve original HTML safely if catalog lookup fails
   }
   return assetRes;
-});
-
-app.post("/api/admin/fb/preview", async (c) => {
-  if (!(await isAuthenticatedAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
-  let body: Record<string, unknown>;
-  try {
-    body = (await c.req.json()) as Record<string, unknown>;
-  } catch {
-    return c.json({ error: "Nieprawidłowy format JSON." }, 400);
-  }
-  const rawHistory = Array.isArray(body.history) ? body.history : [];
-  const result = validateFacebookPost({
-    main: String(body.main ?? ""),
-    firstComment: String(body.firstComment ?? ""),
-    history: rawHistory.map((h) => ({
-      publishedAt: Number((h as { publishedAt?: number }).publishedAt ?? 0),
-      sku: (h as { sku?: string | null }).sku ?? null,
-      category: (h as { category?: string | null }).category ?? null,
-    })),
-    now: body.now ? Number(body.now) : undefined,
-  });
-  return c.json({
-    ok: result.ok,
-    score: result.score,
-    issues: result.issues,
-    metrics: result.metrics,
-  });
-});
-
-app.post("/api/broker/merkandi", async (c) => {
-  const expected = String(c.env.BOT_API_TOKEN ?? "");
-  const provided = c.req.header("X-Broker-Token") ?? "";
-  if (!expected || !constantTimeEquals(provided, expected)) {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
-    let body: Record<string, unknown>;
-    try {
-      body = (await c.req.json()) as Record<string, unknown>;
-    } catch {
-      return c.json({ error: "Nieprawidłowy format JSON." }, 400);
-    }
-    const xml = String(body.xml ?? "");
-  if (!xml) return c.json({ error: "Brak treści XML." }, 400);
-  const parsed = parseMerkandiFeed(xml);
-  return c.json({
-    ok: true,
-    count: parsed.items.length,
-    ignoredPriceTags: parsed.ignoredPriceTags,
-    ignoredImageCount: parsed.ignoredImageCount,
-    items: parsed.items.slice(0, 50).map((i) => ({
-      sku: i.sku,
-      name: i.name,
-      imageCount: i.imageUrls.length,
-    })),
-  });
-});
-
-app.post("/api/broker/orders/evaluate", async (c) => {
-  const expected = String(c.env.BOT_API_TOKEN ?? "");
-  const provided = c.req.header("X-Broker-Token") ?? "";
-  if (!expected || !constantTimeEquals(provided, expected)) {
-      return c.json({ error: "Unauthorized" }, 401);
-    }
-    let body: Record<string, unknown>;
-    try {
-      body = (await c.req.json()) as Record<string, unknown>;
-    } catch {
-      return c.json({ error: "Nieprawidłowy format JSON." }, 400);
-    }
-    const rawProducts = Array.isArray(body.products) ? body.products : [];
-  const rawItems = Array.isArray(body.items) ? body.items : [];
-  const evaluation = evaluateBrokerOrder({
-    orderCode: String(body.orderCode ?? ""),
-    items: rawItems.map((i) => ({
-      productId: String((i as { productId?: string }).productId ?? ""),
-      cartons: Number((i as { cartons?: number }).cartons ?? 0),
-    })),
-    products: rawProducts.map((p) => ({
-      id: String((p as { id?: string }).id ?? ""),
-      pack_price: Number((p as { pack_price?: number }).pack_price ?? 0),
-      min_floor_price:
-        (p as { min_floor_price?: number | null }).min_floor_price ?? null,
-    })),
-    existingOrderCodes: new Set(Array.isArray(body.existingOrderCodes) ? body.existingOrderCodes.map(String) : []),
-    wdtProof: (body.wdtProof as "pending" | "proof" | null) ?? null,
-  });
-  return c.json(evaluation, evaluation.ok ? 200 : 422);
 });
 
 export default {
