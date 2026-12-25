@@ -139,6 +139,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.171.1 d1 migrations apply mixhurtwolka-db --remote \
-            --config wrangler.jsonc \
-            --yes
+                    # Wrangler 4.171.1 uses --force (-y) for non-interactive
+                    # "d1 migrations apply"; --yes is not a valid flag for this command.
+                    npx --yes wrangler@4.171.1 d1 migrations apply mixhurtwolka-db --remote \
+                      --config wrangler.jsonc \
+                      --force
