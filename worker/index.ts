@@ -6078,7 +6078,7 @@ const PROPOSAL_BLOCKED_DOMAINS = [
   "media.wukonghurtownia.pl",
 ] as const;
 
-const PROPOSAL_NAV_STOPWORDS = [
+const PROPOSAL_NAV_STOPWORDS = new Set([
   "nowości",
   "bestsellery",
   "sprzedaż hurtowa",
@@ -6093,7 +6093,12 @@ const PROPOSAL_NAV_STOPWORDS = [
   "kategorie",
   "sklep",
   "promocje",
-] as const;
+]);
+
+const PROPOSAL_BLOCKED_DOMAIN_RE = new RegExp(
+  PROPOSAL_BLOCKED_DOMAINS.map((domain) => domain.replace(/\./g, "\\.")).join("|"),
+  "gi",
+);
 
 const SYNTHETIC_PROPOSAL_SKU_RE = /-\d{12,}-\d+$/;
 
@@ -6137,8 +6142,7 @@ function isJunkProposalName(value: unknown): boolean {
   if (name.length < 12) return true;
   if (/<[^>]*>/.test(name)) return true;
   if (/&(?:lt|gt|amp|#\d+);/i.test(name)) return true;
-  const lower = name.toLowerCase();
-  return PROPOSAL_NAV_STOPWORDS.some((word) => lower.includes(word));
+  return PROPOSAL_NAV_STOPWORDS.has(name.toLowerCase());
 }
 
 function isSyntheticProposalSku(sku: string): boolean {
@@ -6155,7 +6159,7 @@ function cleanProposalText(value: unknown, fallback: string): string {
   text = text.replace(/\b(?:cena|rabat|promocja)\b/gi, " ");
   text = text.replace(/\b(?:zł|pln|netto|brutto|vat)\b/gi, " ");
   text = text.replace(/\b(?:supplier_unit_netto|hala|boks|stoisko)\b/gi, " ");
-  for (const domain of PROPOSAL_BLOCKED_DOMAINS) text = text.split(domain).join(" ");
+  text = text.replace(PROPOSAL_BLOCKED_DOMAIN_RE, " ");
   return text.replace(/\s{2,}/g, " ").trim() || fallback;
 }
 
@@ -6168,7 +6172,7 @@ function cleanProposalCaption(value: unknown): string {
   text = text.replace(/\b(?:cena|rabat|promocja)\b/gi, " ");
   text = text.replace(/\b(?:zł|pln|netto|brutto|vat)\b/gi, " ");
   text = text.replace(/\b(?:supplier_unit_netto|hala|boks|stoisko)\b/gi, " ");
-  for (const domain of PROPOSAL_BLOCKED_DOMAINS) text = text.split(domain).join(" ");
+  text = text.replace(PROPOSAL_BLOCKED_DOMAIN_RE, " ");
   return text.replace(/\s{2,}/g, " ").trim();
 }
 
@@ -6200,16 +6204,31 @@ export function buildHotHitProposals(
     return (Number.isFinite(bScore) ? bScore : 0) - (Number.isFinite(aScore) ? aScore : 0);
   });
 
-  const sourceCategories = sorted.map(([, row]) =>
-    cleanProposalText(row.category || row.category_group, "Akcesoria"),
-  );
-  const rotatedCategories = sourceCategories.map(
-    (_, index) => sourceCategories[(index + 1) % sourceCategories.length] || "Akcesoria",
-  );
+  const sortedWithCategories = sorted.map(([sku, row]) => ({
+    sku,
+    row,
+    category: cleanProposalText(row.category || row.category_group, "Akcesoria"),
+  }));
 
-  return sorted.slice(0, Math.max(0, Math.trunc(limit))).map(([sku, row], index) => {
+  const grouped = new Map<string, typeof sortedWithCategories>();
+  for (const item of sortedWithCategories) {
+    const bucket = grouped.get(item.category);
+    if (bucket) bucket.push(item);
+    else grouped.set(item.category, [item]);
+  }
+
+  const ordered: typeof sortedWithCategories = [];
+  const maxRound =
+    grouped.size === 0 ? 0 : Math.max(...Array.from(grouped.values()).map((bucket) => bucket.length));
+  for (let round = 0; round < maxRound; round += 1) {
+    for (const bucket of grouped.values()) {
+      const item = bucket[round];
+      if (item) ordered.push(item);
+    }
+  }
+
+  return ordered.slice(0, Math.max(0, Math.trunc(limit))).map(({ sku, row, category }, index) => {
     const name = cleanProposalText(row.name_pl, sku);
-    const category = rotatedCategories[index] || "Akcesoria";
     const rawScore = Number(row.score ?? 0);
     const score = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 0;
     const hook = HOT_HOOKS[index % HOT_HOOKS.length];
