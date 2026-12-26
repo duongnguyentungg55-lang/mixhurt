@@ -2844,7 +2844,7 @@ app.post("/api/orders", async (c) => {
   const productIds = Array.from(itemMap.keys());
   const placeholders = productIds.map(() => "?").join(", ");
   const productsRes = await c.env.DB.prepare(
-    `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products WHERE id IN (${placeholders})`,
+    `SELECT id, sku, category, name, pack_size, pack_price, min_floor_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products WHERE id IN (${placeholders})`,
   )
     .bind(...productIds)
     .all<ProductRow>();
