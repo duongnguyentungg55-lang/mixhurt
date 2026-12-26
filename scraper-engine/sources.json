@@ -3,7 +3,7 @@
   "pick_order": ["PCH", "ASEANPL", "EACC", "GD_POLAND", "ASG"],
   "sources": [
     { "id": "ik", "name": "ikonka.eu", "domain": "ikonka.eu", "tier": "T1_XML", "parser": "parse_ikonka", "runner": "ubuntu-slim", "note": "Priorytet 1 (IKONKA_XML_URL); poza Wólką -> domain_only" },
-        { "id": "hw", "name": "hurtowniawolka.com", "domain": "hurtowniawolka.com", "tier": "T2_HTML", "parser": "parse_hw", "runner": "ubuntu-slim", "note": "Główny (~9170 SKU)" },
+    { "id": "hw", "name": "hurtowniawolka.com", "domain": "hurtowniawolka.com", "tier": "T2_HTML", "parser": "parse_hw", "runner": "ubuntu-slim", "note": "Główny (~9170 SKU)" },
         { "id": "wc", "name": "wolka-centrum.eu", "domain": "wolka-centrum.eu/nowosci.html", "crawl_url": "https://wolka-centrum.eu/nowosci.html", "tier": "T2_HTML", "runner": "ubuntu-slim", "note": "Główny (~992 SKU); alias wolkacentrum.eu" },
         { "id": "w24", "name": "wolka24.com", "domain": "wolka24.com", "tier": "T3_JS", "runner": "ubuntu-latest", "note": "Magento; raz w tygodniu" },
         { "id": "wh", "name": "wolkahurt.pl", "domain": "wolkahurt.pl", "tier": "T2_HTML", "parser": "parse_wh", "runner": "ubuntu-slim", "note": "Ten sam tenant co wht -> dedup supplier_id" },

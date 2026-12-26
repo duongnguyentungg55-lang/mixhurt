@@ -5,11 +5,11 @@ import { buildHotHitProposals } from "../worker/index";
 function hotRow(overrides: Record<string, unknown> = {}) {
   return {
     sku: "SKU-001",
-    name_pl: "Kubek termiczny",
+    name_pl: "Kubek termiczny budżetowy",
     category_group: "Dom",
     category: "Dom",
     pack_size: 1,
-    image_url: "https://example.test/kubek.jpg",
+    image_url: "https://example.test/images/kubek.jpg",
     badge: "NOWOŚĆ",
     score: 80,
     status: "Chưa đăng",
@@ -51,7 +51,7 @@ describe("buildHotHitProposals", () => {
 
   it("builds a Polish caption with no price or internal fields", () => {
     const [draft] = buildHotHitProposals(
-      [hotRow({ name_pl: "Kubek 12 zł", category: "Hala", badge: "BESTSELLER" })],
+      [hotRow({ name_pl: "Kubek termiczny 12 zł", category: "Hala", badge: "BESTSELLER" })],
       [],
       50,
     );
@@ -79,5 +79,63 @@ describe("buildHotHitProposals", () => {
       50,
     );
     expect(drafts.map((draft) => draft.sku)).toEqual(["DUP-1"]);
+  });
+  it("rejects junk names, images and synthetic SKUs", () => {
+    const drafts = buildHotHitProposals(
+      [
+        hotRow({ sku: "NAV-1", name_pl: "Nowości" }),
+        hotRow({ sku: "SHORT-2", name_pl: "Kubek" }),
+        hotRow({ sku: "HTML-3", name_pl: "<b>Kubek termiczny</b>" }),
+        hotRow({ sku: "ENT-4", name_pl: "Kubek &lt;termiczny&gt;" }),
+        hotRow({ sku: "SKU-1750000000000-0", name_pl: "Kubek termiczny" }),
+        hotRow({ sku: "UNSPLASH-5", name_pl: "Kubek termiczny", image_url: "https://images.unsplash.com/photo-1" }),
+        hotRow({ sku: "POLISH-6", name_pl: "Kubek termiczny", image_url: "https://example.test/images/polish.png" }),
+        hotRow({ sku: "NOBCKGR-7", name_pl: "Kubek termiczny", image_url: "https://example.test/images/nobckgr.jpg" }),
+        hotRow({ sku: "LOGO-8", name_pl: "Kubek termiczny", image_url: "https://example.test/images/logo.png" }),
+        hotRow({ sku: "PLACEHOLDER-9", name_pl: "Kubek termiczny", image_url: "https://example.test/images/placeholder.jpg" }),
+        hotRow({ sku: "OK-10", name_pl: "Kubek termiczny", image_url: "https://example.test/images/kubek.jpg" }),
+        hotRow({ sku: "API-MEDIA-11", name_pl: "Kubek termiczny", image_url: "/api/media/asset-12345678" }),
+        hotRow({ sku: "PIMG-12", name_pl: "Kubek termiczny", image_url: "/pimg/asset-12345678" }),
+      ],
+      [],
+      50,
+    );
+
+    expect(drafts.map((draft) => draft.sku)).toEqual(["OK-10", "API-MEDIA-11", "PIMG-12"]);
+  });
+
+  it("removes URLs, blocked domains, prices and internal fields from caption_pl", () => {
+    const [draft] = buildHotHitProposals(
+      [
+        hotRow({
+          name_pl: "Kubek termiczny https://ads.example.test/x unsplash.com 12 zł netto",
+          category: "Hala",
+          badge: "BESTSELLER",
+        }),
+      ],
+      [],
+      50,
+    );
+
+    expect(draft?.caption_pl).toBeDefined();
+    expect(draft?.caption_pl).not.toMatch(/https?:\/\//i);
+    expect(draft?.caption_pl.toLowerCase()).not.toContain("unsplash");
+    expect(draft?.caption_pl.toLowerCase()).not.toMatch(/\b(?:zł|pln|netto|brutto|vat)\b/);
+    expect(draft?.caption_pl.toLowerCase()).not.toMatch(/\b(?:hala|boks|stoisko|supplier_unit_netto)\b/);
+    expect(draft?.caption_pl).toContain("Kubek termiczny");
+  });
+
+  it("rotates categories round-robin in score order", () => {
+    const drafts = buildHotHitProposals(
+      [
+        hotRow({ sku: "CAT-1", category: "Dom", score: 30 }),
+        hotRow({ sku: "CAT-2", category: "Zabawki", score: 20 }),
+        hotRow({ sku: "CAT-3", category: "AGD", score: 10 }),
+      ],
+      [],
+      50,
+    );
+
+    expect(drafts.map((draft) => draft.category)).toEqual(["Zabawki", "AGD", "Dom"]);
   });
 });
