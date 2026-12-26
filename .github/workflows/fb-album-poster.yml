@@ -52,8 +52,26 @@ jobs:
           path: fb-album-poster/out/plan.json
           if-no-files-found: warn
 
+      - name: Check Worker Autopilot switch
+        id: autopilot
+        env:
+          WORKER_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY || secrets.BOT_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WORKER_API_KEY:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "No WORKER_API_KEY configured — falling back to FB_LIVE repo variable."
+            exit 0
+          fi
+          RESP=$(curl -fsS --max-time 15 \
+            -H "X-API-Key: ${WORKER_API_KEY}" \
+            "https://mixhurtwolka.shop/api/internal/autopilot/status" || echo '{}')
+          ENABLED=$(echo "$RESP" | jq -r 'if has("fb_auto_post_enabled") then .fb_auto_post_enabled else true end')
+          echo "enabled=${ENABLED}" >> "$GITHUB_OUTPUT"
+          echo "Worker FB Autopilot enabled=${ENABLED}"
+
       - name: Live publish (opt-in)
-        if: ${{ vars.FB_LIVE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
+        if: ${{ vars.FB_LIVE == 'true' && steps.autopilot.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
         env:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}

@@ -302,7 +302,7 @@ function generateFbCaption({ productName, category, source, hookIndex = 0 }) {
 }
 
 function generateFbFirstComment({ productName, shopUrl = "https://mixhurtwolka.shop", phone = "+48 880 659 992" }) {
-  return `🔗 Sklep internetowy: ${shopUrl}\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992\n\nZapytaj o hurtową cenę i dostępność "${productName}" w naszym magazynie w Wólce Kosowskiej.\n\n${FB_HASHTAGS}`;
+  return `🔗 Sklep internetowy: ${shopUrl}\n💬 WhatsApp (${phone}): https://wa.me/48880659992\n📩 Messenger: https://m.me/61597170003642\n\nZapytaj o hurtową cenę i dostępność "${productName}" w naszym magazynie w Wólce Kosowskiej.\n\n${FB_HASHTAGS}`;
 }
 
 // Kiểm tra khoảng cách đợi giữa các bài (3.5 giờ min)

@@ -1074,6 +1074,21 @@
           <div id="opsSecretsRow" class="flex flex-wrap gap-1.5 pt-1 text-[11px] font-mono"></div>
         </div>
 
+        <!-- 1-Tap Autopilot Master Control -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="space-y-0.5">
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-extrabold text-white">Công tắc Autopilot Facebook Album (24/7)</h3>
+              <span id="fbAutopilotBadge" class="px-2 py-0.5 rounded bg-mhw-bg border border-mhw-border text-[10px] font-mono text-mhw-muted">Đang tải...</span>
+            </div>
+            <p class="text-[11px] text-mhw-muted">Bật / tạm dừng đồng bộ cả Cron Worker lẫn GitHub Actions (<span class="font-mono">fb-album-poster.yml</span>). Giữ nguyên khóa 0 giá / 0 link bài chính / +45s First Comment.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btnToggleFbAutopilot" onclick="ToolsHub.toggleFbAutopilot()" class="px-4 py-2 rounded-xl bg-mhw-elevated border border-mhw-border text-xs font-extrabold text-white transition">Chuyển trạng thái</button>
+            <button type="button" onclick="UI.switchTab('alerts')" class="px-3 py-2 rounded-xl bg-amber-950/50 border border-amber-700/50 text-amber-200 text-xs font-bold">Hộp cảnh báo</button>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
           <!-- BOT 6: Full Catalog Export (Excel / Google Sheets) -->
           <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
@@ -1176,6 +1191,42 @@
                 </thead>
                 <tbody id="scraperSourcesBody"></tbody>
               </table>
+            </div>
+            <div class="pt-1 space-y-1.5">
+              <div class="text-[11px] font-bold text-white">Lịch sử chạy Scraper gần nhất (<span class="font-mono">scraper_runs</span>)</div>
+              <div class="max-h-36 overflow-y-auto border border-mhw-border rounded-xl">
+                <table class="w-full text-[11px] font-mono">
+                  <thead class="bg-mhw-bg text-mhw-muted">
+                    <tr class="text-left">
+                      <th class="p-1.5">Nguồn</th>
+                      <th class="p-1.5">Trạng thái</th>
+                      <th class="p-1.5">Quét / Mới</th>
+                      <th class="p-1.5">Thời gian</th>
+                    </tr>
+                  </thead>
+                  <tbody id="scraperRunsBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="pt-2 space-y-1.5 border-t border-mhw-border/60">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-[11px] font-bold text-white">Hàng đợi duyệt quy tắc giải mã sạp (<span class="font-mono">proposed_needs_approval</span>)</div>
+                <button type="button" onclick="ToolsHub.loadCipherRules()" class="px-2 py-1 rounded bg-mhw-elevated border border-mhw-border text-[10px] text-white font-bold">Làm mới</button>
+              </div>
+              <div id="cipherRulesStatus" class="text-[10px] font-mono text-mhw-muted"></div>
+              <div class="max-h-44 overflow-y-auto border border-mhw-border rounded-xl">
+                <table class="w-full text-[11px] font-mono">
+                  <thead class="bg-mhw-bg text-mhw-muted">
+                    <tr class="text-left">
+                      <th class="p-1.5">Nguồn</th>
+                      <th class="p-1.5">Phương pháp</th>
+                      <th class="p-1.5">Mẫu quy tắc</th>
+                      <th class="p-1.5">Duyệt 1 chạm</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cipherRulesBody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
 
@@ -4816,6 +4867,32 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
                 );
                 body.appendChild(tr);
               }
+              const runsBody = document.getElementById('scraperRunsBody');
+              if (runsBody) {
+                runsBody.textContent = '';
+                const runs = stData.runs || [];
+                if (!runs.length) {
+                  const tr = mk('tr');
+                  const td = mk('td', 'p-2 text-center text-mhw-muted', 'Chưa có lịch sử chạy.');
+                  td.colSpan = 4;
+                  tr.appendChild(td);
+                  runsBody.appendChild(tr);
+                } else {
+                  for (const r of runs.slice(0, 15)) {
+                    const tr = mk('tr', 'border-t border-mhw-border/60');
+                    const statusStr = String(r.status || 'unknown');
+                    const stCls = statusStr === 'completed' ? 'p-1.5 text-emerald-300' : (statusStr === 'failed' ? 'p-1.5 text-rose-300' : 'p-1.5 text-amber-300');
+                    const ts = r.started_at ? new Date(Number(r.started_at) < 1e11 ? Number(r.started_at) * 1000 : Number(r.started_at)).toLocaleString('vi-VN') : '—';
+                    tr.append(
+                      mk('td', 'p-1.5 text-white', String(r.source_domain || '—')),
+                      mk('td', stCls, statusStr),
+                      mk('td', 'p-1.5 text-mhw-muted', `${r.items_scraped ?? 0} / ${r.items_new ?? 0}`),
+                      mk('td', 'p-1.5 text-mhw-muted', ts),
+                    );
+                    runsBody.appendChild(tr);
+                  }
+                }
+              }
               if (msg) msg.textContent = `${(srcData.sources || []).length} nguồn sỉ • ${(stData.runs || []).length} phiên chạy gần nhất`;
             } catch (err) {
               if (msg) msg.textContent = 'Lỗi tải Scraper: ' + err.message;
@@ -5022,9 +5099,115 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             }
           };
 
-          const refreshAll = () => Promise.all([loadOps(), loadQueue(), loadScraper(), loadPickRoute(), loadAuditLog()]);
+          let fbAutopilotEnabled = true;
+          const renderAutopilotBadge = () => {
+            const badge = document.getElementById('fbAutopilotBadge');
+            const btn = document.getElementById('btnToggleFbAutopilot');
+            if (badge) {
+              badge.textContent = fbAutopilotEnabled ? 'ĐANG BẬT (AUTO 24/7)' : 'ĐANG TẠM DỪNG';
+              badge.className = fbAutopilotEnabled
+                ? 'px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-600/60 text-[10px] font-mono text-emerald-300 font-bold'
+                : 'px-2 py-0.5 rounded bg-rose-950/70 border border-rose-600/60 text-[10px] font-mono text-rose-300 font-bold';
+            }
+            if (btn) {
+              btn.textContent = fbAutopilotEnabled ? 'Tạm dừng đăng FB tự động' : 'Bật lại đăng FB tự động';
+              btn.className = fbAutopilotEnabled
+                ? 'px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/50 text-xs font-extrabold text-rose-200 transition'
+                : 'px-4 py-2 rounded-xl bg-mhw-limeHover text-mhw-bg text-xs font-extrabold transition';
+            }
+          };
 
-          return { refreshAll, loadOps, loadQueue, clearPendingQueue, loadScraper, triggerSyncScan, loadPickRoute, testMerkandi, loadAuditLog, downloadExport, copySheetsTsv, testFbApi, previewFbAlbum, evaluateBrokerOrder };
+          const loadAutopilot = async () => {
+            try {
+              const d = await apiFetch('/api/admin/facebook/autopilot');
+              fbAutopilotEnabled = Boolean(d.enabled);
+              renderAutopilotBadge();
+            } catch {
+              const badge = document.getElementById('fbAutopilotBadge');
+              if (badge) badge.textContent = 'Không tải được trạng thái';
+            }
+          };
+
+          const toggleFbAutopilot = async () => {
+            const nextState = !fbAutopilotEnabled;
+            try {
+              const d = await apiFetch('/api/admin/facebook/autopilot', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ enabled: nextState }),
+              });
+              fbAutopilotEnabled = Boolean(d.enabled);
+              renderAutopilotBadge();
+            } catch (err) {
+              const badge = document.getElementById('fbAutopilotBadge');
+              if (badge) badge.textContent = 'Lỗi: ' + err.message;
+            }
+          };
+
+          const loadCipherRules = async () => {
+            const body = document.getElementById('cipherRulesBody');
+            const st = document.getElementById('cipherRulesStatus');
+            if (!body) return;
+            try {
+              const d = await apiFetch('/api/admin/cipher-rules?status=proposed_needs_approval');
+              const rules = d.rules || [];
+              body.textContent = '';
+              if (!rules.length) {
+                const tr = mk('tr');
+                const td = mk('td', 'p-2 text-center text-mhw-muted', 'Không có quy tắc chờ duyệt.');
+                td.colSpan = 4;
+                tr.appendChild(td);
+                body.appendChild(tr);
+              } else {
+                for (const rule of rules) {
+                  const tr = mk('tr', 'border-t border-mhw-border/60');
+                  const actTd = mk('td', 'p-1.5 flex gap-1');
+                  const btnApprove = mk('button', 'px-2 py-0.5 rounded bg-emerald-700/40 text-emerald-200 text-[10px] font-bold', 'Duyệt');
+                  btnApprove.type = 'button';
+                  btnApprove.addEventListener('click', async () => {
+                    try {
+                      await apiFetch(`/api/admin/cipher-rules/${encodeURIComponent(rule.id)}/approve`, {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                      });
+                      await loadCipherRules();
+                    } catch (err) {
+                      if (st) st.textContent = 'Lỗi duyệt: ' + err.message;
+                    }
+                  });
+                  const btnReject = mk('button', 'px-2 py-0.5 rounded bg-rose-700/40 text-rose-200 text-[10px] font-bold', 'Từ chối');
+                  btnReject.type = 'button';
+                  btnReject.addEventListener('click', async () => {
+                    try {
+                      await apiFetch(`/api/admin/cipher-rules/${encodeURIComponent(rule.id)}/reject`, {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                      });
+                      await loadCipherRules();
+                    } catch (err) {
+                      if (st) st.textContent = 'Lỗi từ chối: ' + err.message;
+                    }
+                  });
+                  actTd.append(btnApprove, btnReject);
+                  const preview = String(rule.pattern_json || '').slice(0, 48);
+                  tr.append(
+                    mk('td', 'p-1.5 text-mhw-lime', String(rule.domain || '—')),
+                    mk('td', 'p-1.5 text-white', String(rule.cipher_method || 'regex_map')),
+                    mk('td', 'p-1.5 text-mhw-muted', preview),
+                    actTd,
+                  );
+                  body.appendChild(tr);
+                }
+              }
+              if (st) st.textContent = `${rules.length} quy tắc chờ duyệt`;
+            } catch (err) {
+              if (st) st.textContent = 'Lỗi tải quy tắc: ' + err.message;
+            }
+          };
+
+          const refreshAll = () => Promise.all([loadOps(), loadAutopilot(), loadQueue(), loadScraper(), loadCipherRules(), loadPickRoute(), loadAuditLog()]);
+
+          return { refreshAll, loadOps, loadAutopilot, toggleFbAutopilot, loadQueue, clearPendingQueue, loadScraper, triggerSyncScan, loadCipherRules, loadPickRoute, testMerkandi, loadAuditLog, downloadExport, copySheetsTsv, testFbApi, previewFbAlbum, evaluateBrokerOrder };
         })();
 
         /**

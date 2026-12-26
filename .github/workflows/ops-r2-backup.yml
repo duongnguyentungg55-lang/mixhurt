@@ -42,3 +42,4 @@ jobs:
             --region auto \
             --no-progress
           rm -f "$BACKUP_FILE"
+          echo "Uploaded ${BACKUP_KEY} to private R2 bucket mixhurt-backups (30-day lifecycle policy)." >> "$GITHUB_STEP_SUMMARY"

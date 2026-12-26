@@ -2,8 +2,9 @@ name: Daily Scrape Zero-VPS
 
 on:
   schedule:
-    - cron: "0 5 * * *" # 06:00 CET (zima) / 07:00 CEST
-    - cron: "0 12 * * *" # 13:00 CET / 14:00 CEST — lần chạy thứ hai
+    - cron: "0 5 * * *" # T1/T2: 06:00 CET (zima) / 07:00 CEST
+    - cron: "0 12 * * *" # T1/T2: 13:00 CET / 14:00 CEST — lần chạy thứ hai
+    - cron: "30 4 * * 3,0" # T3 Playwright: 04:30 UTC Thứ Tư & Chủ Nhật
   workflow_dispatch:
 
 concurrency:
@@ -15,6 +16,7 @@ permissions:
 
 jobs:
   scrape:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule != '30 4 * * 3,0'
     runs-on: ubuntu-slim
     timeout-minutes: 60
     steps:
@@ -132,4 +134,48 @@ jobs:
             if [ -f out/images/manifest.jsonl ]; then
               echo "- Prepared images: $(wc -l < out/images/manifest.jsonl)"
             fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  scrape-tier3-playwright:
+    name: Tier 3 Playwright (Wed & Sun 04:30 UTC)
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 4 * * 3,0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scraper-engine/requirements-lite.txt
+
+      - name: Install Playwright (Node) & Pillow
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          pip install -r scraper-engine/requirements-lite.txt Pillow
+
+      - name: Verify T3 source config & run Slow Mode probe with WAL checkpoint
+        working-directory: scraper-engine
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python -m scraper_engine.cli --mode check
+          python -m scraper_engine.cli --mode probe || echo "::warning::T3 probe stopped early (anti-bot/rate-limit guard)."
+          python -c "import sqlite3, pathlib; p = pathlib.Path('out/cache.db'); p.parent.mkdir(parents=True, exist_ok=True); c = sqlite3.connect(p); c.execute('PRAGMA wal_checkpoint(FULL);'); c.close(); print('WAL checkpoint OK')"
+
+      - name: Post-run SQLite WAL checkpoint summary
+        if: always()
+        run: |
+          {
+            echo "## Tier 3 Playwright Summary"
+            echo "- Schedule: Wed & Sun 04:30 UTC (ubuntu-latest)"
+            echo "- Mode: Slow Mode 1 thread, stops on 401/403/429/503/CAPTCHA"
+            echo "- Image target: badge #181B20 / #9CD400, .webp + .jpg <= 3.8 MB"
           } >> "$GITHUB_STEP_SUMMARY"

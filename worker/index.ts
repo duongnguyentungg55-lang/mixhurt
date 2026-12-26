@@ -614,6 +614,11 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
 
 const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v4";
 const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v2";
+const MERKANDI_FEED_CACHE_URL = "https://mixhurtwolka.shop/__cache/merkandi-xml-v1";
+const WHATSAPP_DISPLAY = "+48 880 659 992";
+const WHATSAPP_URL = "https://wa.me/48880659992";
+const MESSENGER_URL = "https://m.me/61597170003642";
+const UNIFIED_FIRST_COMMENT_FOOTER = `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp (${WHATSAPP_DISPLAY}): ${WHATSAPP_URL}\n📩 Messenger: ${MESSENGER_URL}`;
 const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
 const IMAGE_SEARCH_RATE_LIMIT = 12;
 const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
@@ -649,8 +654,25 @@ function purgeBootstrapCache(c: AppContext): void {
       Promise.allSettled([
         edgeCache.delete(new Request(BOOTSTRAP_CACHE_URL)),
         edgeCache.delete(new Request(PRODUCTS_CACHE_URL)),
+        edgeCache.delete(new Request(MERKANDI_FEED_CACHE_URL)),
       ]),
     );
+  } catch {
+    // Ignore cache API errors in local/test environments
+  }
+}
+
+async function purgeEdgeCatalogCaches(): Promise<void> {
+  catalogMemo = null;
+  const edgeCache =
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  if (!edgeCache) return;
+  try {
+    await Promise.allSettled([
+      edgeCache.delete(new Request(BOOTSTRAP_CACHE_URL)),
+      edgeCache.delete(new Request(PRODUCTS_CACHE_URL)),
+      edgeCache.delete(new Request(MERKANDI_FEED_CACHE_URL)),
+    ]);
   } catch {
     // Ignore cache API errors in local/test environments
   }
@@ -1110,6 +1132,19 @@ app.post("/api/admin/scraper/ingest", async (c) => {
     if (lastRun && Number(lastRun.items_scraped) > 20) {
       const dropPct = (Number(lastRun.items_scraped) - body.total_source_items) / Number(lastRun.items_scraped);
       if (dropPct > 0.40) {
+        await emitAdminAlert(c.env.DB, {
+          alertType: "ANOMALY_409",
+          severity: "critical",
+          sourceCode,
+          refId: `drop-${sourceCode}-${Math.floor(Date.now() / 3600000)}`,
+          title: `Anomaly Guard 409: spadek ${(dropPct * 100).toFixed(1)}%`,
+          payload: {
+            sourceCode,
+            previous: Number(lastRun.items_scraped),
+            current: body.total_source_items,
+            dropPct: Math.round(dropPct * 1000) / 10,
+          },
+        }).catch(() => undefined);
         return c.json({
           error: "ANOMALY_DETECTED_LARGE_DROP",
           message: `Wykryto spadek liczby produktów o ${(dropPct * 100).toFixed(1)}% (poprzednio: ${lastRun.items_scraped}, teraz: ${body.total_source_items}). Import wstrzymany.`
@@ -1132,6 +1167,7 @@ app.post("/api/admin/scraper/ingest", async (c) => {
   const chunkSize = 20;
   let importedCount = 0;
   let skippedNoPrice = 0;
+  const hotHitRefreshStmts: D1PreparedStatement[] = [];
 
   for (let i = 0; i < items.length; i += chunkSize) {
     const chunk = items.slice(i, i + chunkSize);
@@ -1218,11 +1254,32 @@ app.post("/api/admin/scraper/ingest", async (c) => {
         )
       );
 
+      if (isHotHit === 1 || hotScore >= 80) {
+        const dateKey = warsawDateKey(new Date(now));
+        hotHitRefreshStmts.push(
+          c.env.DB.prepare(
+            `INSERT INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, score_24h, score_7d, rank_position, updated_at)
+             VALUES (?, ?, 0, ?, ?, 0, ?)
+             ON CONFLICT(product_id, date_key) DO UPDATE SET
+               score_24h = MAX(product_hot_hit_daily.score_24h, excluded.score_24h),
+               score_7d = MAX(product_hot_hit_daily.score_7d, excluded.score_7d),
+               updated_at = excluded.updated_at`
+          ).bind(prodId, dateKey, hotScore, hotScore, now)
+        );
+      }
+
       importedCount++;
     }
 
     if (statements.length > 0) {
       await c.env.DB.batch(statements);
+    }
+  }
+
+  // Refresh Hot Hit ranking cache in bounded chunks (<= 20 statements/batch)
+  if (hotHitRefreshStmts.length > 0) {
+    for (let i = 0; i < hotHitRefreshStmts.length; i += 20) {
+      await c.env.DB.batch(hotHitRefreshStmts.slice(i, i + 20)).catch(() => undefined);
     }
   }
 
@@ -1232,10 +1289,17 @@ app.post("/api/admin/scraper/ingest", async (c) => {
      VALUES (?, ?, 'completed', ?, ?, ?, ?)`
   ).bind(`run_${now}`, sourceDomain, items.length, importedCount, now, Date.now()).run().catch(() => undefined);
 
+  // Immediately refresh /api/bootstrap, /api/products, and /feeds/merkandi.xml caches
+  if (importedCount > 0) {
+    purgeBootstrapCache(c);
+  }
+
   return c.json({
     ok: true,
     count: importedCount,
     skipped_no_price: skippedNoPrice,
+    hot_hit_refreshed: hotHitRefreshStmts.length,
+    cache_refreshed: importedCount > 0,
     sourceCode,
   });
 });
@@ -1656,6 +1720,7 @@ interface ToolSettingsConfig {
     d1_media_max_kb: number;
   };
   facebook: {
+    auto_post_enabled: boolean;
     graph_version: string;
     max_posts_per_day: number;
     min_gap_hours: number;
@@ -1714,6 +1779,7 @@ export const DEFAULT_TOOL_SETTINGS: ToolSettingsConfig = {
     d1_media_max_kb: 720,
   },
   facebook: {
+    auto_post_enabled: true,
     graph_version: "v26.0",
     max_posts_per_day: 2,
     min_gap_hours: 6,
@@ -1843,6 +1909,7 @@ export function normalizeToolSettings(raw: unknown): ToolSettingsConfig {
       d1_media_max_kb: clampInt(ai.d1_media_max_kb, DEFAULT_TOOL_SETTINGS.ai.d1_media_max_kb, 120, 720),
     },
     facebook: {
+      auto_post_enabled: typeof fb.auto_post_enabled === "boolean" ? fb.auto_post_enabled : DEFAULT_TOOL_SETTINGS.facebook.auto_post_enabled,
       graph_version: FB_GRAPH_VER,
       max_posts_per_day: clampInt(fb.max_posts_per_day, DEFAULT_TOOL_SETTINGS.facebook.max_posts_per_day, 1, 2),
       min_gap_hours: clampInt(fb.min_gap_hours, DEFAULT_TOOL_SETTINGS.facebook.min_gap_hours, 6, 24),
@@ -2039,6 +2106,157 @@ app.get("/api/admin/scraper/status", async (c) => {
 
   return c.json({ ok: true, checkpoints, runs });
 });
+
+// GET /api/admin/facebook/autopilot — Current FB Auto-Post Autopilot switch state
+app.get("/api/admin/facebook/autopilot", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  c.header("Cache-Control", "no-store");
+  const settings = await loadToolSettings(c.env.DB);
+  return c.json({
+    ok: true,
+    enabled: settings.facebook.auto_post_enabled,
+    graph_version: settings.facebook.graph_version,
+    max_posts_per_day: settings.facebook.max_posts_per_day,
+    min_gap_hours: settings.facebook.min_gap_hours,
+    dedup_sku_days: settings.facebook.dedup_sku_days,
+    first_comment_delay_sec: settings.facebook.first_comment_delay_sec,
+    scraper_enabled: settings.scraper.enabled,
+  });
+});
+
+// PUT /api/admin/facebook/autopilot — 1-tap toggle for automated Facebook Album posting
+app.put("/api/admin/facebook/autopilot", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  c.header("Cache-Control", "no-store");
+  let body: { enabled?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+  if (typeof body.enabled !== "boolean") {
+    return c.json({ error: "Wymagane pole boolean: enabled." }, 400);
+  }
+  const db = c.env.DB;
+  const current = await loadToolSettings(db);
+  const updated = normalizeToolSettings({
+    ...current,
+    facebook: { ...current.facebook, auto_post_enabled: body.enabled },
+  });
+  const now = Date.now();
+  await ensureToolSettingsTable(db);
+  await db
+    .prepare(
+      `INSERT INTO tool_settings (id, settings_json, updated_by, updated_at)
+       VALUES (1, ?, 'admin', ?)
+       ON CONFLICT(id) DO UPDATE SET
+         settings_json = excluded.settings_json,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(JSON.stringify(updated), now)
+    .run();
+  await writeAdminAuditLog(db, "FB_AUTOPILOT_TOGGLE", {
+    enabled: updated.facebook.auto_post_enabled,
+    at: now,
+  });
+  return c.json({ ok: true, enabled: updated.facebook.auto_post_enabled, updatedAt: now });
+});
+
+// GET /api/internal/autopilot/status — Read by GitHub Actions fb-album-poster before live publishing
+app.get("/api/internal/autopilot/status", async (c) => {
+  const authorized = await isAuthorizedScraperOrAdmin(c);
+  if (!authorized) {
+    const authHeader = (c.req.header("Authorization") || "").trim();
+    const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    const botToken = String(c.env.BOT_API_TOKEN || "").trim();
+    if (!(bearer && botToken && (await constantTimeEquals(bearer, botToken)))) {
+      return c.json({ error: "Brak autoryzacji." }, 401);
+    }
+  }
+  c.header("Cache-Control", "no-store");
+  const settings = await loadToolSettings(c.env.DB);
+  return c.json({
+    ok: true,
+    fb_auto_post_enabled: settings.facebook.auto_post_enabled,
+    scraper_enabled: settings.scraper.enabled,
+    graph_version: settings.facebook.graph_version,
+    max_posts_per_day: settings.facebook.max_posts_per_day,
+    min_gap_hours: settings.facebook.min_gap_hours,
+    dedup_sku_days: settings.facebook.dedup_sku_days,
+  });
+});
+
+// GET /api/admin/cipher-rules — Queue of SKU cipher decoder rules (default: proposed_needs_approval)
+app.get("/api/admin/cipher-rules", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  c.header("Cache-Control", "no-store");
+  const statusParam = (c.req.query("status") || "proposed_needs_approval").trim();
+  const safeStatus =
+    statusParam === "all" || statusParam === "approved" || statusParam === "rejected"
+      ? statusParam
+      : "proposed_needs_approval";
+  const rawLimit = Number(c.req.query("limit") || "50");
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 50;
+
+  try {
+    const sql =
+      safeStatus === "all"
+        ? `SELECT id, domain, pattern_json, cipher_method, status, is_active, created_at, updated_at
+           FROM domain_cipher_rules ORDER BY updated_at DESC LIMIT ?`
+        : `SELECT id, domain, pattern_json, cipher_method, status, is_active, created_at, updated_at
+           FROM domain_cipher_rules WHERE status = ? ORDER BY updated_at DESC LIMIT ?`;
+    const res =
+      safeStatus === "all"
+        ? await c.env.DB.prepare(sql).bind(limit).all()
+        : await c.env.DB.prepare(sql).bind(safeStatus, limit).all();
+    return c.json({ ok: true, rules: res.results ?? [] });
+  } catch {
+    return c.json({ ok: true, rules: [] });
+  }
+});
+
+const CIPHER_RULE_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+
+async function transitionCipherRule(
+  c: AppContext,
+  nextStatus: "approved" | "rejected",
+  nextActive: 0 | 1,
+  auditAction: "CIPHER_RULE_APPROVE" | "CIPHER_RULE_REJECT",
+) {
+  if (!(await isAuthenticatedAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  c.header("Cache-Control", "no-store");
+  const id = (c.req.param("id") || "").trim();
+  if (!CIPHER_RULE_ID_RE.test(id)) {
+    return c.json({ ok: false, error: "INVALID_CIPHER_RULE_ID" }, 400);
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const res = await c.env.DB.prepare(
+    `UPDATE domain_cipher_rules
+        SET status = ?, is_active = ?, updated_at = ?
+      WHERE id = ?`,
+  )
+    .bind(nextStatus, nextActive, nowSec, id)
+    .run();
+  await writeAdminAuditLog(c.env.DB, auditAction, { id, status: nextStatus, is_active: nextActive });
+  return c.json({ ok: true, id, status: nextStatus, is_active: nextActive, changes: Number(res.meta?.changes ?? 0) });
+}
+
+app.post("/api/admin/cipher-rules/:id/approve", async (c) =>
+  transitionCipherRule(c, "approved", 1, "CIPHER_RULE_APPROVE"),
+);
+
+app.post("/api/admin/cipher-rules/:id/reject", async (c) =>
+  transitionCipherRule(c, "rejected", 0, "CIPHER_RULE_REJECT"),
+);
 
 // GET /api/admin/queue/summary — Counts of ALL pending/unpublished images & queue items
 app.get("/api/admin/queue/summary", async (c) => {
@@ -2505,6 +2723,130 @@ app.get("/sitemaps/:part", async (c) => {
   );
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>`;
   return new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
+});
+
+function sanitizePublicCatalogText(raw: string): string {
+  let out = String(raw || "");
+  for (const domain of PROPOSAL_BLOCKED_DOMAINS) {
+    const re = new RegExp(domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    out = out.replace(re, "");
+  }
+  out = out
+    .replace(/\bsupplier_unit_netto\b/gi, "")
+    .replace(/\b(raw_encoded_tokens|decoded_candidates_json|cipher_method|cluster_key)\b/gi, "")
+    .replace(/\b(hala|boks|stoisko)\s*[:#-]?\s*[A-Za-z0-9_-]*/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return out;
+}
+
+// GET /feeds/merkandi.xml — Zero-price public B2B catalog XML feed (strict & escaping, no supplier leaks)
+app.get("/feeds/merkandi.xml", async (c) => {
+  const cacheKey = new Request(MERKANDI_FEED_CACHE_URL);
+  const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  if (edgeCache) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+      }
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+
+  const baseUrl = "https://mixhurtwolka.shop";
+  let rows: Array<{
+    id: string;
+    sku: string;
+    category: string;
+    name: string;
+    pack_size: number;
+    stock: string;
+    image_url: string;
+    description: string;
+  }> = [];
+
+  try {
+    const res = await c.env.DB.prepare(
+      `SELECT id, sku, category, name, pack_size, stock, image_url, description
+         FROM public_catalog
+        ORDER BY updated_at DESC
+        LIMIT 500`,
+    ).all<{
+      id: string;
+      sku: string;
+      category: string;
+      name: string;
+      pack_size: number;
+      stock: string;
+      image_url: string;
+      description: string;
+    }>();
+    rows = res.results ?? [];
+  } catch {
+    const full = await loadFullPublicCatalog(c);
+    rows = full.products.slice(0, 500).map((p) => ({
+      id: p.id,
+      sku: p.sku || p.id,
+      category: p.category || "Ogólne",
+      name: p.name || p.id,
+      pack_size: Number(p.packSize) || 1,
+      stock: p.stock || "Dostępny",
+      image_url: p.imageUrl || "",
+      description: p.desc || "",
+    }));
+  }
+
+  const itemsXml = rows
+    .filter((r) => r && r.sku && r.name)
+    .map((r) => {
+      const sku = sanitizePublicCatalogText(r.sku).toUpperCase();
+      const name = sanitizePublicCatalogText(r.name);
+      const category = sanitizePublicCatalogText(r.category || "Ogólne");
+      const desc = sanitizePublicCatalogText(
+        r.description || `${category} — pakiet ${Math.max(1, Number(r.pack_size) || 1)} szt. Wysyłka 24h PL i UE.`,
+      );
+      const link = `${baseUrl}/?produkt=${encodeURIComponent(r.id || sku)}`;
+      const rawImg = (r.image_url || "").trim();
+      const fullImg = rawImg
+        ? rawImg.startsWith("http")
+          ? rawImg
+          : `${baseUrl}${rawImg.startsWith("/") ? "" : "/"}${rawImg}`
+        : "";
+      const imgAllowed =
+        fullImg &&
+        !PROPOSAL_BLOCKED_DOMAINS.some((d) => fullImg.toLowerCase().includes(d)) &&
+        /\.(jpe?g|png)(\?.*)?$/i.test(fullImg);
+      const availability = r.stock === "Wyprzedany" ? "out of stock" : "in stock";
+
+      return [
+        "  <item>",
+        `    <sku>${xmlEscape(sku)}</sku>`,
+        `    <name>${xmlEscape(name)}</name>`,
+        `    <category>${xmlEscape(category)}</category>`,
+        `    <description>${xmlEscape(desc)}</description>`,
+        `    <pack_size>${Math.max(1, Math.floor(Number(r.pack_size) || 1))}</pack_size>`,
+        `    <availability>${availability}</availability>`,
+        `    <url>${xmlEscape(link)}</url>`,
+        imgAllowed ? `    <image>${xmlEscape(fullImg)}</image>` : "",
+        "  </item>",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
+    .join("\n");
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<catalog name="Mix Hurt Wolka" url="${xmlEscape(baseUrl)}" updated="${new Date().toISOString()}">\n${itemsXml}\n</catalog>`;
+  const response = new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
+  if (edgeCache) {
+    try {
+      c.executionCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
+    } catch {
+      // Ignore cache API errors
+    }
+  }
+  return response;
 });
 
 // Bootstrap endpoint for storefront initial load (Edge-cached 30 min + isolate memo 10 min to protect D1 quota)
@@ -5406,7 +5748,7 @@ app.post("/api/admin/hot-hit/post-fb", async (c) => {
 
   const images = body.images || [];
   const caption = body.caption || "";
-  const firstComment = body.firstComment || `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992`;
+  const firstComment = body.firstComment || UNIFIED_FIRST_COMMENT_FOOTER;
 
   // Kiểm tra an toàn trước khi đăng (pre-flight)
   try {
@@ -5960,11 +6302,191 @@ export async function runMaintenance(env: AppEnv, settings: ToolSettingsConfig):
   await checkD1UsageAndAlert(env, settings, dateKey);
 }
 
-// ---- Cron handler: Warsaw-hour scan, windowed publish, hourly maintenance ----
+const STALE_48H_MS = 48 * 60 * 60 * 1000;
+
+export async function archiveStaleProducts(db: D1Database, now = Date.now()): Promise<number> {
+  const cutoff48hMs = now - STALE_48H_MS;
+  try {
+    const res = await db
+      .prepare(
+        `UPDATE products
+            SET is_archived = 1, is_published = 0, updated_at = ?
+          WHERE id IN (
+            SELECT p.id FROM products p
+             WHERE p.is_published = 1
+               AND (
+                 (p.expires_at IS NOT NULL AND p.expires_at > 0 AND
+                  (CASE WHEN p.expires_at < 10000000000 THEN p.expires_at * 1000 ELSE p.expires_at END) < ?)
+                 OR (
+                   p.updated_at < ?
+                   AND EXISTS (
+                     SELECT 1 FROM supplier_offers o
+                      WHERE UPPER(TRIM(o.supplier_sku)) = UPPER(TRIM(p.sku))
+                   )
+                 )
+               )
+             LIMIT 500
+          )`,
+      )
+      .bind(now, now, cutoff48hMs)
+      .run();
+    const changed = Number(res.meta?.changes ?? 0);
+    if (changed > 0) {
+      await purgeEdgeCatalogCaches();
+    }
+    return changed;
+  } catch (err) {
+    console.warn('[Cron] archiveStaleProducts skipped:', err instanceof Error ? err.message : String(err));
+    return 0;
+  }
+}
+
+export async function processDelayedFbComments(
+  env: AppEnv,
+  settings: ToolSettingsConfig,
+  now = Date.now(),
+): Promise<{ posted: number; failed: number; skipped?: string }> {
+  if (!settings.facebook.auto_post_enabled) {
+    return { posted: 0, failed: 0, skipped: 'autopilot_paused' };
+  }
+  const { pageToken } = resolveFbCredentials(env);
+  if (!pageToken) {
+    return { posted: 0, failed: 0, skipped: 'missing_fb_token' };
+  }
+
+  const nowSec = Math.floor(now / 1000);
+  let rows: Array<{
+    id: string;
+    fb_post_id: string;
+    comment_text: string;
+    scheduled_at: number;
+    attempts?: number;
+  }> = [];
+
+  try {
+    const res = await env.DB.prepare(
+      `SELECT id, fb_post_id, comment_text, scheduled_at, COALESCE(attempts, 0) AS attempts
+         FROM fb_delayed_comments
+        WHERE status = 'pending'
+          AND (
+            (scheduled_at >= 10000000000 AND scheduled_at <= ?)
+            OR (scheduled_at < 10000000000 AND scheduled_at <= ?)
+          )
+        ORDER BY scheduled_at ASC
+        LIMIT 10`,
+    )
+      .bind(now, nowSec)
+      .all<{ id: string; fb_post_id: string; comment_text: string; scheduled_at: number; attempts: number }>();
+    rows = res.results ?? [];
+  } catch {
+    try {
+      const res = await env.DB.prepare(
+        `SELECT id, fb_post_id, comment_text, scheduled_at
+           FROM fb_delayed_comments
+          WHERE status = 'pending'
+            AND (
+              (scheduled_at >= 10000000000 AND scheduled_at <= ?)
+              OR (scheduled_at < 10000000000 AND scheduled_at <= ?)
+            )
+          ORDER BY scheduled_at ASC
+          LIMIT 10`,
+      )
+        .bind(now, nowSec)
+        .all<{ id: string; fb_post_id: string; comment_text: string; scheduled_at: number }>();
+      rows = res.results ?? [];
+    } catch {
+      return { posted: 0, failed: 0, skipped: 'table_unavailable' };
+    }
+  }
+
+  let posted = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const ok = await postFbFirstComment(pageToken, row.fb_post_id, row.comment_text);
+    if (ok) {
+      await env.DB.prepare(
+        `UPDATE fb_delayed_comments SET status = 'posted', posted_at = ? WHERE id = ?`,
+      )
+        .bind(now, row.id)
+        .run()
+        .catch(() => undefined);
+      posted += 1;
+    } else {
+      failed += 1;
+      const nextAttempts = Number(row.attempts ?? 0) + 1;
+      const nextStatus = nextAttempts >= 3 ? 'failed' : 'pending';
+      await env.DB.prepare(
+        `UPDATE fb_delayed_comments
+            SET status = ?, attempts = ?, last_error = ?
+          WHERE id = ?`,
+      )
+        .bind(nextStatus, nextAttempts, 'GRAPH_COMMENT_POST_FAILED', row.id)
+        .run()
+        .catch(async () => {
+          if (nextStatus === 'failed') {
+            await env.DB.prepare(
+              `UPDATE fb_delayed_comments SET status = 'failed' WHERE id = ?`,
+            )
+              .bind(row.id)
+              .run()
+              .catch(() => undefined);
+          }
+        });
+      if (nextStatus === 'failed' && settings.alerts.alert_on_fb_error) {
+        await emitAdminAlert(env.DB, {
+          alertType: 'OPS_FAILURE',
+          severity: 'warn',
+          sourceCode: 'fb-first-comment',
+          refId: row.id,
+          title: `First Comment +45s thất bại sau ${nextAttempts} lần`,
+          payload: { id: row.id, fb_post_id: row.fb_post_id, attempts: nextAttempts },
+        }).catch(() => undefined);
+      }
+    }
+  }
+  return { posted, failed };
+}
+
+export async function recordHourlyHealthHeartbeat(
+  env: AppEnv,
+  settings: ToolSettingsConfig,
+  hourKey: string,
+  metrics: { archivedCount: number; commentsPosted: number; commentsFailed: number },
+): Promise<{ failedRuns6h: number }> {
+  const cutoff6h = Date.now() - 6 * 60 * 60 * 1000;
+  let failedRuns6h = 0;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM cron_runs WHERE status = 'failed' AND started_at >= ?`,
+    )
+      .bind(cutoff6h)
+      .first<{ n: number }>();
+    failedRuns6h = Number(row?.n ?? 0);
+  } catch {
+    failedRuns6h = 0;
+  }
+
+  if (failedRuns6h >= 3) {
+    await emitAdminAlert(env.DB, {
+      alertType: 'OPS_FAILURE',
+      severity: failedRuns6h >= 6 ? 'critical' : 'warn',
+      sourceCode: 'cron-heartbeat',
+      refId: `cron-errors-${hourKey}`,
+      title: `Tỷ lệ lỗi Cron cao: ${failedRuns6h} lỗi trong 6 giờ`,
+      payload: { hourKey, failedRuns6h, ...metrics },
+    }).catch(() => undefined);
+  }
+
+  await checkD1UsageAndAlert(env, settings, warsawDateKey());
+  return { failedRuns6h };
+}
+
+// ---- Cron handler: Warsaw-hour scan, windowed publish, hourly maintenance + autopilot ----
 export async function scheduled(controller: ScheduledController, env: AppEnv, ctx: ExecutionContext): Promise<void> {
   const cron = controller?.cron || "";
   const now = new Date();
   const warsaw = warsawParts(now);
+  const hourKey = `${warsaw.dateKey}T${String(warsaw.hour).padStart(2, '0')}`;
 
   ctx.waitUntil((async () => {
     const settings = await loadToolSettings(env.DB);
@@ -5976,6 +6498,43 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
         );
       } catch (err) {
         await emitCronFailure(env, 'maintenance', err, 'critical');
+      }
+
+      let archivedCount = 0;
+      let commentsPosted = 0;
+      let commentsFailed = 0;
+
+      try {
+        const arch = await withCronLock(env.DB, 'archive_stale_48h', `archive:${hourKey}`, async () =>
+          archiveStaleProducts(env.DB, now.getTime()),
+        );
+        if (arch.ran) archivedCount = Number(arch.result ?? 0);
+      } catch (err) {
+        await emitCronFailure(env, 'archive_stale_48h', err, 'warn');
+      }
+
+      try {
+        const comm = await withCronLock(env.DB, 'fb_delayed_comments', `fb_comments:${hourKey}`, async () =>
+          processDelayedFbComments(env, settings, now.getTime()),
+        );
+        if (comm.ran && comm.result) {
+          commentsPosted = comm.result.posted;
+          commentsFailed = comm.result.failed;
+        }
+      } catch (err) {
+        await emitCronFailure(env, 'fb_delayed_comments', err, 'warn');
+      }
+
+      try {
+        await withCronLock(env.DB, 'heartbeat', `heartbeat:${hourKey}`, async () =>
+          recordHourlyHealthHeartbeat(env, settings, hourKey, {
+            archivedCount,
+            commentsPosted,
+            commentsFailed,
+          }),
+        );
+      } catch (err) {
+        await emitCronFailure(env, 'heartbeat', err, 'warn');
       }
     }
 
@@ -5991,7 +6550,7 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
 
     const morning = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.morning);
     const evening = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.evening);
-    if (morning || evening) {
+    if ((morning || evening) && settings.facebook.auto_post_enabled) {
       try {
         const phase: PublishPhase = morning ? 'am' : 'pm';
         await withCronLock(env.DB, 'publish', `publish:${warsaw.dateKey}:${phase}`, async () =>
@@ -6056,8 +6615,7 @@ const HOT_HOOKS = [
   "Polecane do zapakowania —",
 ] as const;
 
-const FIRST_COMMENT_FOOTER =
-  "🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — warunki hurtowe: https://wa.me/48880659992";
+const FIRST_COMMENT_FOOTER = UNIFIED_FIRST_COMMENT_FOOTER;
 
 const PROPOSAL_BLOCKED_DOMAINS = [
   "ikonka.eu",
@@ -6432,11 +6990,13 @@ interface FbPostQueueRow {
 
 function buildFbFirstComment(raw: string): string {
   const trimmed = (raw || "").trim();
-  if (/mixhurtwolka\.shop/i.test(trimmed)) {
+  if (/mixhurtwolka\.shop/i.test(trimmed) && /m\.me\/61597170003642/i.test(trimmed)) {
     return trimmed;
   }
-  const footer = "🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992";
-  return trimmed ? `${footer}\n\n${trimmed}` : footer;
+  if (/mixhurtwolka\.shop/i.test(trimmed)) {
+    return `${trimmed}\n📩 Messenger: ${MESSENGER_URL}`;
+  }
+  return trimmed ? `${UNIFIED_FIRST_COMMENT_FOOTER}\n\n${trimmed}` : UNIFIED_FIRST_COMMENT_FOOTER;
 }
 
 async function postFbFirstComment(
@@ -6615,6 +7175,10 @@ async function publishScheduledPosts(
   const today = warsawDateKey();
   const now = Date.now();
   const manual = options?.manual ?? false;
+  if (!manual && !settingsResolved.facebook.auto_post_enabled) {
+    console.log(`[Cron ${today}] FB Autopilot wyłączony (tool_settings.facebook.auto_post_enabled=false) — skip.`);
+    return;
+  }
   const phase = options?.phase ?? resolvePublishPhase(settingsResolved, new Date(now), manual);
   if (!phase && !manual) {
     console.log(`[Cron ${today}] Ngoài cửa sổ đăng bài — skip.`);
@@ -7256,10 +7820,10 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   ): Promise<string> {
     if (!env.AI) {
       return language === "pl"
-        ? "Dziękujemy za wiadomość! Skontaktuj się hurtowo przez WhatsApp +48 880 659 992 lub stronę mixhurtwolka.shop."
+        ? `Dziękujemy za wiadomość! Skontaktuj się hurtowo przez WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) lub stronę mixhurtwolka.shop.`
         : language === "vi"
-          ? "Cảm ơn bạn đã nhắn Mix Hurt Wolka! Vui lòng liên hệ WhatsApp +48 880 659 992 hoặc mixhurtwolka.shop để hỏi giá sỉ."
-          : "Thank you for messaging Mix Hurt Wolka! Please contact WhatsApp +48 880 659 992 or mixhurtwolka.shop for wholesale prices.";
+          ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Vui lòng liên hệ WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) hoặc mixhurtwolka.shop để hỏi giá sỉ.`
+          : `Thank you for messaging Mix Hurt Wolka! Please contact WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) or mixhurtwolka.shop for wholesale prices.`;
     }
 
     const histText = history.map((h) => `${h.role}: ${h.content}`).join("\n");
@@ -7274,7 +7838,7 @@ app.post("/api/admin/fb/auto-post", async (c) => {
 
   ZASADY BEZWZGLĘDNE:
   1. ${langInstruction}
-  2. NIGDY nie podawaj cen hurtowych, zł, PLN, VAT, netto ani brutto. Kieruj klienta do WhatsApp +48 880 659 992 lub mixhurtwolka.shop.
+  2. NIGDY nie podawaj cen hurtowych, zł, PLN, VAT, netto ani brutto. Kieruj klienta do WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) lub mixhurtwolka.shop.
   3. Zapytaj klienta o: ilość kartonów/palet, typ towaru (Zabawki/AGD/Inne) oraz adres dostawy (Polska/UE).
   4. Styl: profesjonalny, przyjazny, skłaniający do kontaktu hurtowego i złożenia zamówienia.
   5. Odpowiedź krótka — maksymalnie 4-5 zdań.
@@ -7296,10 +7860,10 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     } catch { /* fallback below */ }
 
     return language === "pl"
-      ? "Dziękujemy za wiadomość! Aby poznać hurtowe ceny i dostępność, napisz na WhatsApp +48 880 659 992 lub odwiedź mixhurtwolka.shop. Jaka ilość kartonów/palet Cię interesuje i jaki adres dostawy?"
+      ? `Dziękujemy za wiadomość! Aby poznać hurtowe ceny i dostępność, napisz na WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) lub odwiedź mixhurtwolka.shop. Jaka ilość kartonów/palet Cię interesuje i jaki adres dostawy?`
       : language === "vi"
-        ? "Cảm ơn bạn đã nhắn Mix Hurt Wolka! Để biết giá sỉ và sẵn có, vui lòng nhắn WhatsApp +48 880 659 992 hoặc ghé mixhurtwolka.shop. Bạn quan tâm loại hàng nào và số lượng thùng/palet, giao đến đâu?"
-        : "Thank you for messaging Mix Hurt Wolka! For wholesale prices and availability, WhatsApp +48 880 659 992 or visit mixhurtwolka.shop. What quantity of cartons/pallets and delivery address?";
+        ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Để biết giá sỉ và sẵn có, vui lòng nhắn WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) hoặc ghé mixhurtwolka.shop. Bạn quan tâm loại hàng nào và số lượng thùng/palet, giao đến đâu?`
+        : `Thank you for messaging Mix Hurt Wolka! For wholesale prices and availability, WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) or visit mixhurtwolka.shop. What quantity of cartons/pallets and delivery address?`;
   }
 
   function messengerEscapeHtml(text: string): string {
@@ -8168,33 +8732,76 @@ app.all("*", async (c) => {
     const full = await loadFullPublicCatalog(c);
     if (prodId) {
       const normProd = prodId.toUpperCase();
-      const p = full.products.find(
+      let p = full.products.find(
         (x) => x.id === prodId || x.sku.toUpperCase() === normProd,
       );
+      if (!p) {
+        try {
+          const row = await c.env.DB.prepare(
+            `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
+               FROM public_catalog
+              WHERE id = ? OR UPPER(TRIM(sku)) = ?
+              LIMIT 1`,
+          )
+            .bind(prodId, normProd)
+            .first<{
+              id: string;
+              sku: string;
+              category: string;
+              name: string;
+              pack_size: number;
+              pack_price: number;
+              stock: string;
+              image_url: string;
+              description: string;
+            }>();
+          if (row) {
+            p = {
+              id: row.id,
+              sku: row.sku || row.id,
+              category: row.category || "Ogólne",
+              name: row.name || row.sku,
+              packSize: Number(row.pack_size) || 1,
+              packPrice: Number(row.pack_price) || 0,
+              stock: row.stock || "Dostępny",
+              imageUrl: row.image_url || "",
+              desc: row.description || "",
+            } as (typeof full.products)[number];
+          }
+        } catch {
+          // public_catalog view may not exist on unmigrated local DB
+        }
+      }
       if (p) {
+        const safeName = sanitizePublicCatalogText(p.name);
+        const safeCat = sanitizePublicCatalogText(p.category || "Ogólne");
+        const safeSku = sanitizePublicCatalogText(p.sku || p.id);
         const productUrl = `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`;
-        const catUrl = `https://mixhurtwolka.shop/?kategoria=${encodeURIComponent(p.category)}`;
-        const img = p.imageUrl
-          ? p.imageUrl.startsWith("http")
-            ? p.imageUrl
-            : `https://mixhurtwolka.shop${p.imageUrl.startsWith("/") ? "" : "/"}${p.imageUrl}`
-          : "https://mixhurtwolka.shop/og-image.png";
+        const catUrl = `https://mixhurtwolka.shop/?kategoria=${encodeURIComponent(safeCat)}`;
+        const rawImg = p.imageUrl || "";
+        const img =
+          rawImg && !PROPOSAL_BLOCKED_DOMAINS.some((d) => rawImg.toLowerCase().includes(d))
+            ? rawImg.startsWith("http")
+              ? rawImg
+              : `https://mixhurtwolka.shop${rawImg.startsWith("/") ? "" : "/"}${rawImg}`
+            : "https://mixhurtwolka.shop/og-image.png";
         const priceNote = p.packPrice > 0 ? ` — ${p.packPrice.toFixed(2)} zł netto/pak.` : "";
-        const description = `${p.category} • Pakiet ${p.packSize} szt.${priceNote}. Wysyłka 24h PL i UE z Wólki Kosowskiej.`;
+        const description = `${safeCat} • Pakiet ${p.packSize} szt.${priceNote}. Wysyłka 24h PL i UE z Wólki Kosowskiej.`;
+        const safeDesc = sanitizePublicCatalogText(p.desc || description) || description;
         const productJsonLd: Record<string, unknown> = {
           "@context": "https://schema.org",
           "@type": "Product",
-          sku: p.sku || p.id,
-          name: p.name,
-          category: p.category,
+          sku: safeSku,
+          name: safeName,
+          category: safeCat,
           image: [img],
-          description: p.desc || description,
+          description: safeDesc,
           brand: { "@type": "Brand", name: "Mix Hurt Wolka" },
           offers: {
             "@type": "Offer",
             url: productUrl,
             priceCurrency: "PLN",
-            price: p.packPrice.toFixed(2),
+            price: Number(p.packPrice || 0).toFixed(2),
             availability:
               p.stock === "Wyprzedany"
                 ? "https://schema.org/OutOfStock"
@@ -8212,12 +8819,12 @@ app.all("*", async (c) => {
           "@type": "BreadcrumbList",
           itemListElement: [
             { "@type": "ListItem", position: 1, name: "Strona główna", item: "https://mixhurtwolka.shop/" },
-            { "@type": "ListItem", position: 2, name: p.category, item: catUrl },
-            { "@type": "ListItem", position: 3, name: p.name, item: productUrl },
+            { "@type": "ListItem", position: 2, name: safeCat, item: catUrl },
+            { "@type": "ListItem", position: 3, name: safeName, item: productUrl },
           ],
         };
         return injectSeoMetadata(assetRes, {
-          title: `${p.name} — Hurtownia Mix Hurt Wolka`,
+          title: `${safeName} — Hurtownia Mix Hurt Wolka`,
           description,
           url: productUrl,
           image: img,

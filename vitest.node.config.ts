@@ -11,6 +11,7 @@ export default defineConfig({
       "test/gemini.test.ts",
       "test/cron-maintenance.test.ts",
       "test/hothit-proposals.test.ts",
+      "test/reconcile-d1.test.mjs",
     ],
   },
 });

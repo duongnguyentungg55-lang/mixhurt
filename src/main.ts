@@ -1856,7 +1856,8 @@ Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurto
 Kontakt hurtowy: WhatsApp +48 880 659 992`;
 
   const fallbackFirstComment = `🔗 Sklep internetowy: https://mixhurtwolka.shop
-💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992
+💬 WhatsApp (+48 880 659 992): https://wa.me/48880659992
+📩 Messenger: https://m.me/61597170003642
 
 Zapytaj o hurtową cenę i dostępność "${product.name_pl}" w naszym magazynie w Wólce Kosowskiej.
 
@@ -2012,7 +2013,8 @@ Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurto
 Kontakt hurtowy: WhatsApp +48 880 659 992`;
 
   const fallbackFirstComment = `🔗 Sklep internetowy: https://mixhurtwolka.shop
-💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992
+💬 WhatsApp (+48 880 659 992): https://wa.me/48880659992
+📩 Messenger: https://m.me/61597170003642
 
 Zapytaj o hurtową cenę i dostępność "${fbpostCurrentPreview.name_pl}" w naszym magazynie w Wólce Kosowskiej.
 
