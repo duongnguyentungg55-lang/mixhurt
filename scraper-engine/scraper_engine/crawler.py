@@ -58,7 +58,10 @@ NEW_STICKER_RE = re.compile(r"sticker[^>]*>\s*(Nowy)", re.I)
 OUT_OF_STOCK_RE = re.compile(r"(Brak\s+szt\.|Niedost[ęe]pny|Odstawione)", re.I)
 
 # Tier -> parser name. Add a parser here to support a new T2_HTML source.
-PARSERS: dict[str, str] = {"T2_HTML": "parse_wolka_centrum"}
+PARSERS: dict[str, str] = {
+    "T2_HTML": "parse_wolka_centrum",
+    "T1_XML": "parse_xml_feed",
+}
 
 
 class CrawlError(RuntimeError):
@@ -75,6 +78,10 @@ class RawProduct:
     is_new: bool = False
     is_out_of_stock: bool = False
     location_note: str | None = None
+    priority: int = 2
+    badge: str = ""
+    pack_size: int = 1
+    price_basis: str = "per_pack"
 
 
 @dataclass
@@ -94,6 +101,53 @@ def _clean_text(fragment: str) -> str:
     text = re.sub(r"<[^>]+>", " ", fragment or "")
     text = html_lib.unescape(text)
     return " ".join(text.split())
+
+
+def _badge_from_text(text: str) -> str:
+    """Return a public priority badge when the source marks a hot/new item."""
+    upper = (text or "").upper()
+    if "HOT HIT" in upper:
+        return "HOT HIT"
+    if "BESTSELLER" in upper:
+        return "BESTSELLER"
+    if "NOWOŚĆ" in upper or "NOWOSĆ" in upper or "NEW ARRIVAL" in upper:
+        return "NOWOŚĆ"
+    return ""
+
+
+def _pack_size_from_text(text: str) -> int:
+    """Extract a pack size from 'Paczka: 12', 'opak. 12 szt', '(40 szt)'."""
+    value = (text or "").strip()
+    patterns = (
+r"(?:paczka|opak\.?|komplet)\s*:?\s*(\d+)\s*(?:szt|szt\.|sztuk)?",
+r",\s*(\d+)\s*szt",
+r"\((\d+)\s*szt",
+        )
+    for pattern in patterns:
+        match = re.search(pattern, value, re.I)
+        if match:
+            try:
+                size = int(match.group(1))
+            except ValueError:
+                continue
+            if size > 0:
+                return size
+    return 1
+
+
+def _numeric_sku(prefix: str, value: str) -> str:
+    """Prefix pure-numeric supplier IDs so is_junk_sku does not reject them."""
+    sku = re.sub(r"\s+", "", value or "")
+    if sku.isdigit() and len(sku) >= 4:
+        return f"{prefix.upper()}-{sku}"
+    return sku.strip().upper()
+
+
+def _attr(pattern: str, text: str, flags: int = re.I | re.S) -> str | None:
+    match = re.search(pattern, text or "", flags)
+    if not match:
+        return None
+    return _clean_text(match.group(1))
 
 
 def parse_price(raw: str | None) -> Decimal | None:
@@ -182,6 +236,296 @@ def parse_wolka_centrum(html: str, base_url: str) -> list[RawProduct]:
     return products
 
 
+def parse_hw(html: str, base_url: str) -> list[RawProduct]:
+    """Parse hurtowniawolka.com product grid (WordPress/WooCommerce).
+
+    Markup: div.product-item > h2.product-title, p.product-price (WooCommerce),
+    p.product-paczka ('Paczka: 12'), img[alt] ending with '/ paczka <SKU>'.
+    """
+    products: list[RawProduct] = []
+    starts = [m.start() for m in re.finditer(r'<div class="product-item">', html, re.I)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(html)
+        block = html[start:end]
+        title = _attr(r'<h2 class="product-title">(.*?)</h2>', block)
+        alt = _attr(r"<img[^>]*alt=[\"']([^\"']*)", block)
+        price_text = _attr(r'<p class="product-price">(.*?)</p>', block)
+        price = parse_price(price_text)
+        pack = _pack_size_from_text(_attr(r'<p class="product-paczka">(.*?)</p>', block) or "")
+        sku_match = re.search(r"paczka\s+(\d{4,})", f"{title} {alt}", re.I)
+        sku = _numeric_sku("hw", sku_match.group(1) if sku_match else "")
+        if not sku:
+            continue
+        image = _attr(r"<img[^>]*src=[\"']([^\"']+)", block)
+        link = _attr(r"<a[^>]+class=\"product-link\"[^>]*href=[\"']([^\"']+)", block)
+        badge = _badge_from_text(block)
+        products.append(
+            RawProduct(
+                sku=sku,
+                name=title or sku,
+                price=price,
+                source_url=_absolute(base_url, link or base_url),
+                image_urls=[_absolute(base_url, image)] if image else [],
+                pack_size=pack,
+                price_basis="per_pack",
+                priority=1 if badge else 2,
+                badge=badge,
+            )
+        )
+    return products
+
+
+def parse_wh(html: str, base_url: str) -> list[RawProduct]:
+    """Parse wolkahurt.pl grid (custom .product_item cards)."""
+    products: list[RawProduct] = []
+    starts = [m.start() for m in re.finditer(r"<li[^>]*class=['\"]product_item['\"]", html, re.I)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(html)
+        block = html[start:end]
+        title = _attr(
+            r"<div[^>]*class=['\"]product-title['\"][^>]*>.*?<a[^>]*>(.*?)</a>",
+            block,
+        )
+        price_text = _attr(r"<div[^>]*class=['\"]product-price['\"][^>]*>(.*?)</div>", block)
+        price = parse_price(price_text)
+        link = _attr(r"href=['\"]([^'\"]+)['\"]", block)
+        sku_match = re.search(r"detail-(\d+)", link or "", re.I)
+        sku = _numeric_sku("wh", sku_match.group(1) if sku_match else "")
+        if not sku:
+            continue
+        image = _attr(r"<img[^>]+src=['\"]([^'\"]+)", block)
+        badge = _badge_from_text(block)
+        products.append(
+            RawProduct(
+                sku=sku,
+                name=title or sku,
+                price=price,
+                source_url=_absolute(base_url, link or base_url),
+                image_urls=[_absolute(base_url, image)] if image else [],
+                pack_size=_pack_size_from_text(title or ""),
+                price_basis="per_pack",
+                priority=1 if badge else 2,
+                badge=badge,
+            )
+        )
+    return products
+
+
+def parse_wht(html: str, base_url: str) -> list[RawProduct]:
+    """Parse wolkahurtownia.pl PrestaShop miniatures (article.product-miniature)."""
+    products: list[RawProduct] = []
+    starts = [m.start() for m in re.finditer(r"<article[^>]*class=\"[^\"]*\bproduct-miniature\b[^\"]*\"", html, re.I)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(html)
+        block = html[start:end]
+        name = _attr(r"<p class=\"product-name\"[^>]*>(.*?)</p>", block)
+        alt = _attr(r"<img[^>]*alt=[\"']([^\"']*)", block)
+        sku_match = re.search(r"kod\s+([A-Za-z0-9-]+)", f"{name} {alt}", re.I)
+        if not sku_match:
+            id_match = re.search(r"data-id-product=[\"'](\d+)", block, re.I)
+            sku = _numeric_sku("wht", id_match.group(1) if id_match else "")
+        else:
+            sku = sku_match.group(1).strip().upper()
+        if not sku:
+            continue
+        price_text = _attr(r"<span class=\"price product-price\">(.*?)</span>", block)
+        if price_text is None:
+            price_text = _attr(r"<span[^>]*class=\"[^\"]*\bprice\b[^\"]*\"[^>]*>(.*?)</span>", block)
+        price = parse_price(price_text)
+        image = _attr(r"data-original\s*=\s*['\"]([^'\"]+)", block) or _attr(
+            r"<img[^>]+src=['\"](https?[^'\"]+)", block
+        )
+        link = _attr(r"<a[^>]+href=[\"']([^\"']+)['\"][^>]*>", block)
+        badge = _badge_from_text(block)
+        products.append(
+            RawProduct(
+                sku=sku,
+                name=name or alt or sku,
+                price=price,
+                source_url=_absolute(base_url, link or base_url),
+                image_urls=[_absolute(base_url, image)] if image and not image.startswith("data:image") else [],
+                pack_size=_pack_size_from_text(name or alt or ""),
+                price_basis="per_pack",
+                priority=1 if badge else 2,
+                badge=badge,
+            )
+        )
+    return products
+
+
+def parse_wk(html: str, base_url: str) -> list[RawProduct]:
+    """Parse wukonghurtownia.pl Tailwind product cards (SKU + opak. + netto)."""
+    products: list[RawProduct] = []
+    starts = [m.start() for m in re.finditer(r"SKU\s*<!--", html, re.I)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(html)
+        chunk = html[start:end]
+        sku_match = re.search(
+            r"SKU\s*<!--\s*-->(?P<sku>[^<]{1,80}?)<!--\s*-->\s*·\s*opak\.\s*(?P<pack>\d+)\s*szt",
+            chunk,
+            re.I | re.S,
+        )
+        if not sku_match:
+            continue
+        name_match = re.search(
+            r"opak\.\s*\d+\s*szt</div><div[^>]*>(?P<name>[^<]{5,300}?)</div>",
+            chunk,
+            re.I | re.S,
+        )
+        price_match = re.search(
+            r"font-bold[^>]*>(?P<price>[0-9][0-9\s.,]*)<!--\s*-->\s*zł",
+            chunk,
+            re.I | re.S,
+        )
+        image_match = re.search(r"https://media\.wukonghurtownia\.pl/[^\"'\\\s]+?\.webp", chunk, re.I)
+        link_match = re.search(r"href=\"([^\"]*/produkt/[^\"]+)\"", chunk, re.I)
+        sku = sku_match.group("sku").strip().upper()
+        if not sku:
+            continue
+        sku = _numeric_sku("wk", sku)
+        price = parse_price(price_match.group("price")) if price_match else None
+        badge = _badge_from_text(chunk)
+        products.append(
+            RawProduct(
+                sku=sku,
+                name=name_match.group("name").strip() if name_match else sku,
+                price=price,
+                source_url=_absolute(base_url, link_match.group(1) if link_match else base_url),
+                image_urls=[_absolute(base_url, image_match.group(0))] if image_match else [],
+                pack_size=int(sku_match.group("pack")),
+                price_basis="per_pack",
+                priority=1 if badge else 2,
+                badge=badge,
+            )
+        )
+    return products
+
+
+def parse_ikonka(html: str, base_url: str) -> list[RawProduct]:
+    """Parse ikonka.eu product boxes (SKU in .product-info, price may be hidden)."""
+    if html.lstrip().lower().startswith("<?xml") or "<product" in html[:4000].lower():
+        return parse_xml_feed(html, base_url)
+    products: list[RawProduct] = []
+    starts = [m.start() for m in re.finditer(r"<div[^>]*class=\"[^\"]*\bproduct-box\b[^\"]*\"", html, re.I)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(html)
+        block = html[start:end]
+        sku_match = re.search(
+            r"<ul[^>]*class=\"[^\"]*\bproduct-info\b[^\"]*\"[^>]*>\s*<li>\s*<span>([^<]+)</span>",
+            block,
+            re.I | re.S,
+        )
+        sku = sku_match.group(1).strip().upper() if sku_match else ""
+        if not sku:
+            id_match = re.search(r"data-product-id=[\"'](\d+)", block, re.I)
+            sku = _numeric_sku("ik", id_match.group(1) if id_match else "")
+        if not sku:
+            continue
+        name = _attr(r"<h3 class=\"product-name\">(.*?)</h3>", block)
+        image = _attr(r"<img[^>]+src=[\"'](https?[^'\"]+)", block)
+        price_text = _attr(r"<span class=\"base-price\"[^>]*>(.*?)</span>", block)
+        if price_text is None or not price_text.strip():
+            price_text = _attr(r"<span class=\"price\"[^>]*>(.*?)</span>", block)
+        price = parse_price(price_text)
+        link = _attr(r"data-type=\"product-url\" href=\"([^\"]+)\"", block)
+        badge = _badge_from_text(block)
+        products.append(
+            RawProduct(
+                sku=sku,
+                name=name or sku,
+                price=price,
+                source_url=_absolute(base_url, link or base_url),
+                image_urls=[_absolute(base_url, image)] if image else [],
+                pack_size=1,
+                price_basis="per_pack",
+                priority=1 if badge else 2,
+                badge=badge,
+            )
+        )
+    return products
+
+
+def parse_eh(html: str, base_url: str) -> list[RawProduct]:
+    """Parse ehurtwolka.pl figure cards (price per piece, pack in title)."""
+    products: list[RawProduct] = []
+    starts = [m.start() for m in re.finditer(r"<figure[^>]*class=\"[^\"]*\bcard-product-grid\b[^\"]*\"", html, re.I)]
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(html)
+        block = html[start:end]
+        id_match = re.search(r"image_view(\d+)", block, re.I) or re.search(r"(\d{6,})", block)
+        sku = _numeric_sku("eh", id_match.group(1) if id_match else "")
+        if not sku:
+            continue
+        name = _attr(r"class=\"title mb-2\"[^>]*>(.*?)</a>", block)
+        price_text = _attr(
+            r"<div class=\"price-wrap\">.*?<span[^>]*class=\"price\"[^>]*>(.*?)</span>",
+            block,
+        )
+        price = parse_price(price_text)
+        image = _attr(r"<img[^>]+src=[\"'](https?[^'\"]+)", block)
+        link = _attr(r"href=[\"'](https?[^'\"]+)['\"]", block)
+        badge = _badge_from_text(block)
+        per_unit = bool(re.search(r"/za\s+sztukę|za\s+sztukę", block, re.I))
+        products.append(
+            RawProduct(
+                sku=sku,
+                name=name or sku,
+                price=price,
+                source_url=_absolute(base_url, link or base_url),
+                image_urls=[_absolute(base_url, image)] if image else [],
+                pack_size=_pack_size_from_text(name or ""),
+                price_basis="per_unit" if per_unit else "per_pack",
+                priority=1 if badge else 2,
+                badge=badge,
+            )
+        )
+    return products
+
+
+def parse_xml_feed(html: str, base_url: str) -> list[RawProduct]:
+    """Minimal XML feed parser for T1_XML sources (product/item nodes)."""
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(html)
+    except ET.ParseError:
+        return []
+
+    def text_of(node: ET.Element, *names: str) -> str | None:
+        for child in node.iter():
+            tag = child.tag.split("}")[-1].lower()
+            if tag in names and (child.text or "").strip():
+                return child.text.strip()
+        return None
+
+    products: list[RawProduct] = []
+    for node in root.iter():
+        tag = node.tag.split("}")[-1].lower()
+        if tag not in {"product", "item", "offers"}:
+            continue
+        sku = text_of(node, "sku", "code", "partnumber", "id")
+        name = text_of(node, "name", "title")
+        price = parse_price(text_of(node, "price", "value"))
+        image = text_of(node, "image", "image_url", "picture")
+        if not sku or price is None:
+            continue
+        products.append(
+            RawProduct(
+                sku=_numeric_sku("xml", sku),
+                name=name or sku,
+                price=price,
+                source_url=base_url,
+                image_urls=[_absolute(base_url, image)] if image else [],
+                pack_size=1,
+                price_basis="per_pack",
+                priority=1 if _badge_from_text(name or "") else 2,
+                badge=_badge_from_text(name or ""),
+            )
+        )
+    return products
+
+
+
 def is_junk_sku(sku: str) -> bool:
     """Reject DDMMYY-<n> date codes and short/pure-numeric tokens."""
     sku = (sku or "").strip()
@@ -199,11 +543,26 @@ def build_offer(
     source_domain: str,
     source_name: str,
     category: str = DEFAULT_CATEGORY,
+    pack_size: int | None = None,
+    price_basis: str | None = None,
+    priority: int | None = None,
+    badge: str | None = None,
 ) -> dict | None:
     if raw.price is None:
         return None
     if is_junk_sku(raw.sku):
         return None
+
+    pack = int(pack_size or raw.pack_size or 1)
+    if pack < 1:
+        pack = 1
+    basis = price_basis or raw.price_basis or "per_pack"
+    if basis == "per_unit" and pack > 1:
+        pack_price = raw.price * pack
+        price_text = f"{raw.price:.2f} zł/szt. × {pack} = {pack_price:.2f} zł/paczka"
+    else:
+        pack_price = raw.price
+        price_text = f"{raw.price:.2f} zł"
 
     hala = booth = stall_name = None
     if raw.location_note:
@@ -213,7 +572,7 @@ def build_offer(
             booth = location.stall
             stall_name = f"{location.zone} / {location.stall}"
 
-    description = f"Cena ze źródła: {raw.price:.2f} zł. Źródło: {raw.source_url}"
+    description = f"Cena ze źródła: {price_text}. Źródło: {raw.source_url}"
     if raw.is_new:
         description += " Nowy."
     if raw.location_note and stall_name:
@@ -223,8 +582,8 @@ def build_offer(
         "sku": raw.sku,
         "name": raw.name,
         "category": category,
-        "pack_size": 1,
-        "pack_price": float(raw.price),
+        "pack_size": pack,
+        "pack_price": float(pack_price),
         "supplier_unit_netto": float(raw.price),
         "sell_netto_pln": float(raw.price),
         "image_url": raw.image_urls[0] if raw.image_urls else "",
@@ -232,6 +591,8 @@ def build_offer(
         "description": description,
         "stock_status": "out_of_stock" if raw.is_out_of_stock else "in_stock",
         "source_url": raw.source_url,
+        "priority": int(priority if priority is not None else (1 if (badge or raw.badge) else 2)),
+        "badge": badge or raw.badge or "",
         # Invariants: source price only, no markup, no price rounding.
         "markup_percent": 0,
         "price_rounding": 0,
@@ -306,7 +667,7 @@ def crawl_source(
         result.blocked = reason
         return result
 
-    parser_name = PARSERS.get(str(source.get("tier") or ""), "")
+    parser_name = str(source.get("parser") or PARSERS.get(str(source.get("tier") or ""), ""))
     parser = globals().get(parser_name, "") if parser_name else None
     if not callable(parser):
         result.blocked = f"NO_PARSER:{parser_name or 'UNKNOWN_TIER'}"
@@ -319,10 +680,9 @@ def crawl_source(
 
     blocked_domains = {d.lower().strip() for d in blacklist}
     source_host = (urlparse(url).netloc or "").lower()
+    offers: list[dict] = []
     seen: set[str] = set()
     for raw in raw_products:
-        if len(result.items) >= max_items:
-            break
         # Blacklist applies to image hosts / cross-sources, never to the source
         # being crawled, otherwise wc/wh would reject their own catalog.
         if any(
@@ -337,6 +697,10 @@ def crawl_source(
             source_code=str(source.get("id") or source_id),
             source_domain=str(source.get("domain") or source_host),
             source_name=str(source.get("name") or source_host),
+            pack_size=raw.pack_size,
+            price_basis=raw.price_basis,
+            priority=raw.priority,
+            badge=raw.badge,
         )
         if offer is None:
             if raw.price is None:
@@ -348,8 +712,12 @@ def crawl_source(
             result.skipped_duplicate += 1
             continue
         seen.add(offer["sku"])
-        result.items.append(offer)
+        offers.append(offer)
 
+    # HOT_HIT_FIRST: hot/new/bestseller items fill the per-source budget before
+        # ordinary rows. Ties keep the source order (stable sort).
+        offers.sort(key=lambda item: int(item.get("priority", 2)))
+    result.items = offers[:max_items]
     result.emitted = len(result.items)
     return result
 
@@ -366,14 +734,42 @@ def write_meta(path: Path, meta: dict) -> None:
     path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def resolve_source_ids(sources: Mapping[str, Any], source: str) -> list[str]:
+    """Resolve a --source value; "all" uses the curated sources.json order.
+
+    Explicit IDs/comma lists keep the requested order and are de-duped.
+    """
+    ordered = [str(s.get("id")) for s in sources.get("sources", [])]
+    available = set(ordered)
+    ids = ordered if source == "all" else [part.strip() for part in source.split(",") if part.strip()]
+    unknown = [sid for sid in ids if sid not in available]
+    if unknown:
+        print(f"UNKNOWN_SOURCE: {', '.join(unknown)}", file=sys.stderr)
+        raise SystemExit(2)
+    seen: set[str] = set()
+    unique: list[str] = []
+    for sid in ids:
+        if sid not in seen:
+            seen.add(sid)
+            unique.append(sid)
+    return unique
+
+
+def write_index(path: Path, index: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def run_crawl(
     sources: Mapping[str, Any],
     *,
     source_ids: Sequence[str],
     output: Path,
     meta_path: Path,
-    max_items: int = DEFAULT_MAX_ITEMS,
-    timeout: int = 20,
+        max_items: int = DEFAULT_MAX_ITEMS,
+        per_source_max: int | None = None,
+        index_path: Path | None = None,
+        timeout: int = 20,
     session: requests.Session | None = None,
     slow: SlowMode | None = None,
     sleep=None,
@@ -401,7 +797,8 @@ def run_crawl(
 
     blacklist = sources.get("blacklist_domains", [])
     all_items: list[dict] = []
-    meta_sources: list[dict] = []
+    source_records: list[dict] = []
+    sku_source: dict[str, str] = {}
     blocked_any = False
     found_total = 0
 
@@ -409,10 +806,14 @@ def run_crawl(
         remaining = max_items - len(all_items)
         if remaining <= 0:
             break
+        limit = max_items
+        if per_source_max is not None:
+            limit = min(limit, per_source_max)
+        limit = min(limit, remaining)
         result = crawl_source(
             session,
             source,
-            max_items=min(max_items, remaining),
+            max_items=max(1, limit),
             slow=slow,
             timeout=timeout,
             blacklist=blacklist,
@@ -429,14 +830,27 @@ def run_crawl(
                 f"no_price={result.skipped_no_price} "
                 f"junk_sku={result.skipped_junk_sku} dup={result.skipped_duplicate}"
             )
+        for item in result.items:
+            sku_source.setdefault(str(item.get("sku", "")).strip().upper(), result.source_id)
         all_items.extend(result.items)
         found_total += result.found
-        meta_sources.append(
+        skipped_total = (
+            result.skipped_no_price + result.skipped_junk_sku + result.skipped_duplicate
+        )
+        source_records.append(
             {
                 "id": result.source_id,
+                "source_code": result.source_id,
+                "source_domain": str(source.get("domain") or ""),
+                "source_name": str(source.get("name") or source.get("domain") or result.source_id),
                 "found": result.found,
                 "emitted": result.emitted,
-                "blocked": result.blocked,
+                "skipped_no_price": result.skipped_no_price,
+                "skipped_junk_sku": result.skipped_junk_sku,
+                "skipped_duplicate": result.skipped_duplicate,
+                "skipped": skipped_total,
+                "blocked": bool(result.blocked),
+                "blocked_reason": result.blocked,
             }
         )
 
@@ -444,12 +858,31 @@ def run_crawl(
     if duplicates:
         print(f"DEDUP: removed {duplicates} duplicate SKU line(s)")
 
-    blocked = blocked_any and not all_items
+    skipped_total = sum(int(record.get("skipped") or 0) for record in source_records)
     if all_items:
         write_jsonl(output, all_items)
     else:
-        output.unlink(missing_ok=True)
-        print("CRAWL_EMPTY: offers.jsonl not written; ingest skipped this run")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text("", encoding="utf-8")
+        print("CRAWL_EMPTY: offers.jsonl written with 0 rows")
+
+    index_sources: list[dict] = []
+    for record in source_records:
+        skus = [
+            item.get("sku")
+            for item in all_items
+            if sku_source.get(str(item.get("sku", "")).strip().upper()) == record["id"]
+        ]
+        index_sources.append({**record, "skus": skus, "total_source_items": record["found"]})
+
+    if index_path is not None:
+        write_index(
+            index_path,
+            {
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "sources": index_sources,
+            },
+        )
 
     primary = selected[0]
     write_meta(
@@ -461,10 +894,13 @@ def run_crawl(
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "total_found": found_total,
             "emitted": len(all_items),
-            "blocked": blocked,
+            "skipped": skipped_total,
+            "blocked": blocked_any and not all_items,
             "partial_block": blocked_any,
+            "blocked_sources": [record["id"] for record in source_records if record.get("blocked")],
             "max_items": max_items,
-            "sources": meta_sources,
+            "per_source_max": per_source_max,
+            "sources": source_records,
         },
     )
     return 0

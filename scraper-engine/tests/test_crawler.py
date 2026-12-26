@@ -234,10 +234,13 @@ def test_run_crawl_writes_valid_jsonl_and_meta(tmp_path):
     meta_data = json.loads(meta.read_text(encoding="utf-8"))
     assert meta_data["blocked"] is False
     assert meta_data["emitted"] == 3
+    assert meta_data["skipped"] == 1
     assert meta_data["sources"][0]["found"] == 4
+    assert meta_data["sources"][0]["skipped_junk_sku"] == 1
+    assert all("priority" in item and "badge" in item for item in lines)
 
 
-def test_run_crawl_blocked_writes_no_offers(tmp_path):
+def test_run_crawl_blocked_writes_empty_offers(tmp_path):
     session = FakeSession(FakeResponse(403, "forbidden"))
     out = tmp_path / "offers.jsonl"
     meta = tmp_path / "crawler_meta.json"
@@ -251,8 +254,12 @@ def test_run_crawl_blocked_writes_no_offers(tmp_path):
         slow=SlowMode(sleep=lambda s: None),
     )
     assert rc == 0
-    assert not out.exists()
-    assert json.loads(meta.read_text(encoding="utf-8"))["blocked"] is True
+    assert out.exists()
+    assert out.read_text(encoding="utf-8") == ""
+    meta_data = json.loads(meta.read_text(encoding="utf-8"))
+    assert meta_data["blocked"] is True
+    assert meta_data["blocked_sources"] == ["wc"]
+    assert meta_data["emitted"] == 0
 
 
 def test_cli_crawl_writes_jsonl_with_schema(tmp_path, monkeypatch):
