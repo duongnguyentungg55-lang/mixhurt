@@ -2,9 +2,9 @@ name: Daily Scrape Zero-VPS
 
 on:
   schedule:
-    - cron: "0 5 * * *" # T1/T2: 06:00 CET (zima) / 07:00 CEST
-    - cron: "0 12 * * *" # T1/T2: 13:00 CET / 14:00 CEST — lần chạy thứ hai
-    - cron: "30 4 * * 3,0" # T3 Playwright: 04:30 UTC Thứ Tư & Chủ Nhật
+    - cron: "0 5 * * *"     # T1/T2 — 06:00 CET (zima) / 07:00 CEST
+    - cron: "0 12 * * *"    # T1/T2 — 13:00 CET / 14:00 CEST
+    - cron: "30 4 * * 3,0"  # T3 Playwright — 04:30 UTC Thứ Tư & Chủ Nhật
   workflow_dispatch:
 
 concurrency:
@@ -15,8 +15,50 @@ permissions:
   contents: read
 
 jobs:
-  scrape:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule != '30 4 * * 3,0'
+  check-sources:
+    name: Check paused sources (Worker API)
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      paused_count: ${{ steps.check.outputs.paused_count }}
+      paused: ${{ steps.check.outputs.paused }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Query /api/admin/autopilot/status
+        id: check
+        env:
+          SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SCRAPER_INGEST_URL:-}" ] || [ -z "${SCRAPER_INGEST_API_KEY:-}" ]; then
+            echo "::error::Missing SCRAPER_INGEST_URL or SCRAPER_INGEST_API_KEY secret."
+            echo "paused_count=14" >> "$GITHUB_OUTPUT"
+            echo "paused=missing-secrets" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
+          curl -fsS -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" -o source-status.json
+          COUNT=$(jq '[.sources[] | select(.paused == true)] | length' source-status.json)
+          LIST=$(jq -r '[.sources[] | select(.paused == true)] | map(.domain) | join(", ")' source-status.json)
+          echo "paused_count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "paused=$LIST" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Source pause check"
+            echo ""
+            echo "- Paused sources: **${COUNT}**"
+            echo "- List: ${LIST:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  scrape-t12:
+    name: T1/T2 scrape (ubuntu-slim, Slow Mode)
+    needs: check-sources
+    if: |
+      always() && needs.check-sources.outputs.paused_count != '14' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.schedule == '0 5 * * *' ||
+       github.event.schedule == '0 12 * * *')
     runs-on: ubuntu-slim
     timeout-minutes: 60
     steps:
@@ -45,11 +87,6 @@ jobs:
         continue-on-error: true
         run: python -m scraper_engine.cli --mode probe
 
-      # Multi-source Slow Mode: ~100 SP/day, per-source cap 40, priority order
-      # from sources.json, checkpointed anti-bot pauses, internal cipher
-      # proposals, capped slow image prep. Ingest is a separate step below.
-      # continue-on-error keeps the run green when a source is temporarily
-      # blocked; the checkpoint skips it until cooldown.
       - name: Reset delta outputs
         working-directory: scraper-engine
         run: |
@@ -136,17 +173,20 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  scrape-tier3-playwright:
-    name: Tier 3 Playwright (Wed & Sun 04:30 UTC)
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 4 * * 3,0'
+  scrape-t3:
+    name: T3 Playwright (ubuntu-latest, Wed/Sun 04:30 UTC)
+    needs: check-sources
+    if: |
+      always() && needs.check-sources.outputs.paused_count != '14' &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '30 4 * * 3,0')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: 22
 
       - uses: actions/setup-python@v5
         with:
@@ -154,28 +194,49 @@ jobs:
           cache: pip
           cache-dependency-path: scraper-engine/requirements-lite.txt
 
-      - name: Install Playwright (Node) & Pillow
+      - name: Install Python deps, Pillow & Playwright chromium
         run: |
           set -euo pipefail
-          npm install --no-save playwright
-          npx playwright install --with-deps chromium
           pip install -r scraper-engine/requirements-lite.txt Pillow
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
 
-      - name: Verify T3 source config & run Slow Mode probe with WAL checkpoint
+      - name: Run T3 (JS-rendered source) with paused-source guard & WAL checkpoint
         working-directory: scraper-engine
-        continue-on-error: true
+        env:
+          SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           set -euo pipefail
-          python -m scraper_engine.cli --mode check
-          python -m scraper_engine.cli --mode probe || echo "::warning::T3 probe stopped early (anti-bot/rate-limit guard)."
+          STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
+          curl -fsS -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" -o source-status.json
+          if jq -e '.sources[] | select(.domain == "wolka24.com" and .paused == true)' source-status.json >/dev/null; then
+            echo "::warning::wolka24.com is paused — skipping T3."
+            exit 0
+          fi
+          python -m scraper_engine.cli --mode pipeline \
+            --source w24 \
+            --max-items 40 \
+            --output out/t3-offers.jsonl \
+            --meta out/t3-meta.json \
+            --index out/t3-index.json \
+            --checkpoint out/t3-paused.json \
+            --skip-ingest
           python -c "import sqlite3, pathlib; p = pathlib.Path('out/cache.db'); p.parent.mkdir(parents=True, exist_ok=True); c = sqlite3.connect(p); c.execute('PRAGMA wal_checkpoint(FULL);'); c.close(); print('WAL checkpoint OK')"
 
-      - name: Post-run SQLite WAL checkpoint summary
+      - name: Ingest T3 delta
+        working-directory: scraper-engine
         if: always()
+        env:
+          SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
-          {
-            echo "## Tier 3 Playwright Summary"
-            echo "- Schedule: Wed & Sun 04:30 UTC (ubuntu-latest)"
-            echo "- Mode: Slow Mode 1 thread, stops on 401/403/429/503/CAPTCHA"
-            echo "- Image target: badge #181B20 / #9CD400, .webp + .jpg <= 3.8 MB"
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          if [ ! -s out/t3-offers.jsonl ]; then
+            echo "::warning::out/t3-offers.jsonl missing or empty — skipping T3 ingest."
+            exit 0
+          fi
+          python -m scraper_engine.cli --mode ingest \
+            --input out/t3-offers.jsonl \
+            --index out/t3-index.json \
+            --source w24

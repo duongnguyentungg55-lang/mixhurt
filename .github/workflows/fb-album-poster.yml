@@ -52,23 +52,22 @@ jobs:
           path: fb-album-poster/out/plan.json
           if-no-files-found: warn
 
-      - name: Check Worker Autopilot switch
+      - name: Check autopilot_enabled (Worker/D1)
         id: autopilot
         env:
-          WORKER_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY || secrets.BOT_API_TOKEN }}
+          SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "${WORKER_API_KEY:-}" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo "No WORKER_API_KEY configured — falling back to FB_LIVE repo variable."
+          if [ -z "${SCRAPER_INGEST_URL:-}" ] || [ -z "${SCRAPER_INGEST_API_KEY:-}" ]; then
+            echo "::warning::Missing SCRAPER_INGEST_URL or SCRAPER_INGEST_API_KEY — skipping live publish."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          RESP=$(curl -fsS --max-time 15 \
-            -H "X-API-Key: ${WORKER_API_KEY}" \
-            "https://mixhurtwolka.shop/api/internal/autopilot/status" || echo '{}')
-          ENABLED=$(echo "$RESP" | jq -r 'if has("fb_auto_post_enabled") then .fb_auto_post_enabled else true end')
+          STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
+          ENABLED=$(curl -fsS --max-time 15 -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" | jq -r '.fb.autopilot_enabled // false')
           echo "enabled=${ENABLED}" >> "$GITHUB_OUTPUT"
-          echo "Worker FB Autopilot enabled=${ENABLED}"
+          echo "autopilot_enabled=${ENABLED}"
 
       - name: Live publish (opt-in)
         if: ${{ vars.FB_LIVE == 'true' && steps.autopilot.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}

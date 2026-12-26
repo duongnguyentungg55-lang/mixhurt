@@ -263,7 +263,7 @@ const JUNK_IMAGE_PATTERNS = [
   /avatar/i,
 ];
 
-const NAV_STOPWORDS = [
+const NAV_STOPWORDS = new Set([
   "nowości",
   "bestsellery",
   "sprzedaż hurtowa",
@@ -278,15 +278,14 @@ const NAV_STOPWORDS = [
   "kategorie",
   "sklep",
   "promocje",
-];
+]);
 
 function isJunkProductName(value) {
   const name = String(value ?? "").trim();
   if (name.length < 12) return true;
   if (/<[^>]*>/.test(name)) return true;
   if (/&(?:lt|gt|amp|#\d+);/i.test(name)) return true;
-  const lower = name.toLowerCase();
-  return NAV_STOPWORDS.some((word) => lower.includes(word));
+  return NAV_STOPWORDS.has(name.toLowerCase());
 }
 
 function isJunkImageUrl(value) {

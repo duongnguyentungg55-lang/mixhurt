@@ -125,17 +125,47 @@ describe("buildHotHitProposals", () => {
     expect(draft?.caption_pl).toContain("Kubek termiczny");
   });
 
-  it("rotates categories round-robin in score order", () => {
+  it("keeps each SKU's real category and interleaves categories round-robin", () => {
     const drafts = buildHotHitProposals(
       [
-        hotRow({ sku: "CAT-1", category: "Dom", score: 30 }),
-        hotRow({ sku: "CAT-2", category: "Zabawki", score: 20 }),
-        hotRow({ sku: "CAT-3", category: "AGD", score: 10 }),
+        hotRow({ sku: "DOM-90", category: "Dom", score: 90 }),
+        hotRow({ sku: "DOM-80", category: "Dom", score: 80 }),
+        hotRow({ sku: "ZAB-70", category: "Zabawki", score: 70 }),
       ],
       [],
       50,
     );
 
-    expect(drafts.map((draft) => draft.category)).toEqual(["Zabawki", "AGD", "Dom"]);
+    expect(drafts.map((draft) => draft.sku)).toEqual(["DOM-90", "ZAB-70", "DOM-80"]);
+    expect(drafts.map((draft) => draft.category)).toEqual(["Dom", "Zabawki", "Dom"]);
+  });
+
+  it("removes uppercase blocked domains from caption_pl", () => {
+    const [draft] = buildHotHitProposals(
+      [hotRow({ name_pl: "Kubek termiczny WOLKA-CENTRUM.EU 12 zł" })],
+      [],
+      50,
+    );
+
+    expect(draft?.caption_pl.toLowerCase()).not.toContain("wolka-centrum.eu");
+    expect(draft?.caption_pl).toContain("Kubek termiczny");
+  });
+
+  it("does not reject real names that merely contain nav words", () => {
+    const drafts = buildHotHitProposals(
+      [
+        hotRow({ sku: "CONTAINS-SKLEP", name_pl: "Kubek termiczny sklep" }),
+        hotRow({ sku: "CONTAINS-DOSTAWA", name_pl: "Kubek termiczny dostawa" }),
+        hotRow({ sku: "CONTAINS-PRODUKTY", name_pl: "Kubek termiczny produkty" }),
+      ],
+      [],
+      50,
+    );
+
+    expect(drafts.map((draft) => draft.sku)).toEqual([
+      "CONTAINS-SKLEP",
+      "CONTAINS-DOSTAWA",
+      "CONTAINS-PRODUKTY",
+    ]);
   });
 });
