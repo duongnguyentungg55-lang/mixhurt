@@ -26,7 +26,8 @@ jobs:
           cache-dependency-path: scraper-engine/requirements-lite.txt
 
       - name: Install lite deps
-        run: pip install -r scraper-engine/requirements-lite.txt pytest
+        working-directory: scraper-engine
+        run: pip install -r requirements-lite.txt pytest
 
       - name: Check source config
         working-directory: scraper-engine
@@ -41,14 +42,58 @@ jobs:
         continue-on-error: true
         run: python -m scraper_engine.cli --mode probe
 
+      # Slow Mode: 1 request, 5-12 s delay, stop on 403/429/CAPTCHA.
+      # continue-on-error keeps the run green when a source is temporarily
+      # blocked; the ingest step below then skips because no JSONL is written.
+      - name: Crawl delta (Slow Mode)
+        working-directory: scraper-engine
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          python -m scraper_engine.cli --mode crawl \
+            --source wc \
+            --max-items 50 \
+            --output out/offers.jsonl \
+            --meta out/crawler_meta.json
+
       - name: Ingest delta (if present)
         working-directory: scraper-engine
         if: hashFiles('scraper-engine/out/offers.jsonl') != ''
-        run: python -m scraper_engine.cli --mode ingest --input out/offers.jsonl
         env:
           SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
           SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ ! -s out/offers.jsonl ]; then
+            echo "offers.jsonl missing or empty — ingest skipped."
+            exit 0
+          fi
+          if [ -z "${SCRAPER_INGEST_URL:-}" ] || [ -z "${SCRAPER_INGEST_API_KEY:-}" ]; then
+            {
+              echo "## ⚠️ Ingest skipped"
+              echo ""
+              echo "Missing \`SCRAPER_INGEST_URL\` / \`SCRAPER_INGEST_API_KEY\` secrets."
+              echo "\`offers.jsonl\` has $(wc -l < out/offers.jsonl) ready row(s) for the next run."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Ingest skipped: SCRAPER_INGEST_URL / SCRAPER_INGEST_API_KEY not configured"
+            exit 0
+          fi
+          python -m scraper_engine.cli --mode ingest --input out/offers.jsonl
+
+      - name: Crawl summary
+        working-directory: scraper-engine
+        if: always()
+        run: |
+          if [ -f out/crawler_meta.json ]; then
+            python3 scripts/crawl_summary.py out/crawler_meta.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## Crawl summary (wc)"
+              echo ""
+              echo "No crawler_meta.json — crawl did not run or crashed."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Pipeline summary
         working-directory: scraper-engine
@@ -57,5 +102,5 @@ jobs:
             echo "Delta offers: $(wc -l < out/offers.jsonl) records — ingest step ran."
           else
             echo "No scraper-engine/out/offers.jsonl: ingest skipped."
-            echo "This workflow currently probes sources only; a producer/crawler step is required to create new offers before ingest."
+            echo "This workflow crawls the wc (wolka-centrum.eu) source; a producer/crawler step is required to create new offers before ingest."
           fi

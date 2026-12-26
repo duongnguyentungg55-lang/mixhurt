@@ -78,6 +78,9 @@ def _fold(text: str) -> str:
     """Lowercase, strip Vietnamese tone marks and punctuation noise for matching."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    # NFKD does not decompose đ/Đ (stroke), so map them explicitly or every
+    # Vietnamese note ("Chợ đêm") would fail to match the "cho dem" alias.
+    stripped = stripped.replace("đ", "d")
     return re.sub(r"[^a-z0-9]+", " ", stripped).strip()
 
 
