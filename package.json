@@ -16,7 +16,7 @@
     "update:hothit": "echo Chuyen den Admin Panel: Bestseller & FB Post -> nut Cap nhat Hot Hit hom nay"
   },
   "dependencies": {
-    "hono": "^4.13.23"
+    "hono": "^4.13.26"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.4",
