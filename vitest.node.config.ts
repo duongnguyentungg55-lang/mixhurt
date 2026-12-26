@@ -6,10 +6,11 @@ export default defineConfig({
   test: {
     environment: "node",
     include: [
-          "test/fb-validator.test.ts",
-          "test/broker-v2.test.ts",
-          "test/gemini.test.ts",
-          "test/cron-maintenance.test.ts",
-        ],
+      "test/fb-validator.test.ts",
+      "test/broker-v2.test.ts",
+      "test/gemini.test.ts",
+      "test/cron-maintenance.test.ts",
+      "test/hothit-proposals.test.ts",
+    ],
   },
 });
