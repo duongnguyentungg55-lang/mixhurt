@@ -1186,37 +1186,39 @@ app.post("/api/admin/scraper/ingest", async (c) => {
       );
 
       // 2. Upsert public_catalog (products table)
-      statements.push(
-        c.env.DB.prepare(
-          `INSERT INTO products (id, sku, category, name, name_pl, pack_size, pack_price, image_url, description, is_published, is_archived, is_daily_hot, hot_score, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)
-           ON CONFLICT(sku) DO UPDATE SET
-             name = excluded.name,
-             name_pl = excluded.name_pl,
-             pack_size = excluded.pack_size,
-             pack_price = excluded.pack_price,
-             image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE products.image_url END,
-             is_published = 1,
-             is_archived = 0,
-             is_daily_hot = excluded.is_daily_hot,
-             hot_score = excluded.hot_score,
-             updated_at = excluded.updated_at`
-        ).bind(
-          prodId,
-          sku,
-          category,
-          name,
-          name,
-          packSize,
-          packPrice,
-          primaryImageUrl,
-          desc,
-          isHotHit,
-          hotScore,
-          now,
-          now
-        )
-      );
+            statements.push(
+              c.env.DB.prepare(
+                `INSERT INTO products (id, sku, category, name, name_pl, pack_size, pack_price, image_url, description, is_published, is_archived, is_daily_hot, hot_score, created_at, updated_at, last_synced_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?, ?)
+                 ON CONFLICT(sku) DO UPDATE SET
+                   name = excluded.name,
+                   name_pl = excluded.name_pl,
+                   pack_size = excluded.pack_size,
+                   pack_price = excluded.pack_price,
+                   image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE products.image_url END,
+                   is_published = 1,
+                   is_archived = 0,
+                   is_daily_hot = excluded.is_daily_hot,
+                   hot_score = excluded.hot_score,
+                   updated_at = excluded.updated_at,
+                   last_synced_at = excluded.last_synced_at`,
+              ).bind(
+                prodId,
+                sku,
+                category,
+                name,
+                name,
+                packSize,
+                packPrice,
+                primaryImageUrl,
+                desc,
+                isHotHit,
+                hotScore,
+                now,
+                now,
+                now,
+              ),
+            );
 
       importedCount++;
     }
@@ -1227,17 +1229,22 @@ app.post("/api/admin/scraper/ingest", async (c) => {
   }
 
   // Record scraper run
-  await c.env.DB.prepare(
-    `INSERT INTO scraper_runs (id, source_domain, status, items_scraped, items_new, started_at, completed_at)
-     VALUES (?, ?, 'completed', ?, ?, ?, ?)`
-  ).bind(`run_${now}`, sourceDomain, items.length, importedCount, now, Date.now()).run().catch(() => undefined);
+    await c.env.DB.prepare(
+      `INSERT INTO scraper_runs (id, source_domain, status, items_scraped, items_new, started_at, completed_at)
+       VALUES (?, ?, 'completed', ?, ?, ?, ?)`
+    ).bind(`run_${now}`, sourceDomain, items.length, importedCount, now, Date.now()).run().catch(() => undefined);
 
-  return c.json({
-    ok: true,
-    count: importedCount,
-    skipped_no_price: skippedNoPrice,
-    sourceCode,
-  });
+    // Refresh /api/bootstrap (isolate memo + edge cache) so the storefront sees the
+    // new SKUs immediately, and refresh the Hot Hit ranking via hot_score on the rows above.
+    purgeBootstrapCache(c);
+
+    return c.json({
+      ok: true,
+      count: importedCount,
+      skipped_no_price: skippedNoPrice,
+      sourceCode,
+      cache_revalidated: true,
+    });
 });
 
 // GET /api/admin/scraper/checkpoint/:sourceCode
@@ -1292,6 +1299,278 @@ app.post("/api/admin/scraper/checkpoint/:sourceCode", async (c) => {
   ).run();
 
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Autopilot control plane (drives /command-center tabs; admin session + CSRF)
+// ---------------------------------------------------------------------------
+
+const AUTOPILOT_SOURCES: ReadonlyArray<{ id: string; name: string; domain: string }> = [
+  { id: "ik", name: "ikonka.eu", domain: "ikonka.eu" },
+  { id: "hw", name: "hurtowniawolka.com", domain: "hurtowniawolka.com" },
+  { id: "wc", name: "wolka-centrum.eu", domain: "wolka-centrum.eu" },
+  { id: "w24", name: "wolka24.com", domain: "wolka24.com" },
+  { id: "wh", name: "wolkahurt.pl", domain: "wolkahurt.pl" },
+  { id: "wht", name: "wolkahurtownia.pl", domain: "wolkahurtownia.pl" },
+  { id: "wk", name: "wukonghurtownia.pl", domain: "wukonghurtownia.pl" },
+  { id: "eh", name: "ehurtwolka.pl", domain: "ehurtwolka.pl" },
+  { id: "ch", name: "centrumhurt.pl", domain: "centrumhurt.pl" },
+  { id: "gd", name: "gdonline.pl", domain: "gdonline.pl" },
+  { id: "e24", name: "e24wolka.eu", domain: "e24wolka.eu" },
+  { id: "asg3", name: "asg3hurt.com", domain: "asg3hurt.com" },
+  { id: "hz", name: "hurtowniazabawek.pl", domain: "hurtowniazabawek.pl" },
+  { id: "hp", name: "hurtowniaprzemyslowa.pl", domain: "hurtowniaprzemyslowa.pl" },
+];
+
+async function ensureAutopilotSources(db: D1Database): Promise<void> {
+  const now = Date.now();
+  const statements = AUTOPILOT_SOURCES.map((s) =>
+    db
+      .prepare(
+        `INSERT INTO suppliers (id, name, domain, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(domain) DO UPDATE SET updated_at = excluded.updated_at`,
+      )
+      .bind(`sup_${s.id}`, s.name, s.domain, now, now),
+  );
+  if (statements.length > 0) await db.batch(statements);
+}
+
+async function writeAdminAudit(
+  db: D1Database,
+  action: string,
+  details: Record<string, unknown>,
+  performedBy: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO admin_audit_log (id, action, details_json, performed_by, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      `aal_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      action,
+      JSON.stringify(details),
+      performedBy,
+      Date.now(),
+    )
+    .run()
+    .catch(() => undefined);
+}
+
+app.get("/api/admin/autopilot/status", async (c) => {
+  if (!(await isAuthenticatedAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  const db = c.env.DB;
+  await ensureAutopilotSources(db);
+
+  const fb = await db
+    .prepare(
+      `SELECT id, page_id, page_name, autopilot_enabled, updated_at
+         FROM admin_fb_config WHERE id = 1`,
+    )
+    .first<{ id: number; page_id: string; page_name: string; autopilot_enabled: number; updated_at: number }>();
+
+  const sourceRows = await db
+    .prepare(
+      `SELECT s.id, s.name, s.domain,
+              c.last_sku, c.last_page, c.paused_antibot, c.paused, c.pause_reason, c.updated_at,
+              (SELECT r.status FROM scraper_runs r WHERE r.source_domain = s.domain ORDER BY r.started_at DESC LIMIT 1) AS last_status,
+              (SELECT r.items_scraped FROM scraper_runs r WHERE r.source_domain = s.domain ORDER BY r.started_at DESC LIMIT 1) AS last_items,
+              (SELECT r.started_at FROM scraper_runs r WHERE r.source_domain = s.domain ORDER BY r.started_at DESC LIMIT 1) AS last_started
+         FROM suppliers s
+        ORDER BY s.domain`,
+    )
+    .all<{
+      id: string;
+      name: string;
+      domain: string;
+      last_sku: string | null;
+      last_page: number;
+      paused_antibot: number;
+      paused: number;
+      pause_reason: string;
+      updated_at: number;
+      last_status: string | null;
+      last_items: number | null;
+      last_started: number | null;
+    }>();
+
+  const runs = await db
+    .prepare(
+      `SELECT id, source_domain, status, items_scraped, items_new, error_message, started_at, completed_at
+         FROM scraper_runs ORDER BY started_at DESC LIMIT 20`,
+    )
+    .all<{
+      id: string;
+      source_domain: string;
+      status: string;
+      items_scraped: number;
+      items_new: number;
+      error_message: string | null;
+      started_at: number;
+      completed_at: number | null;
+    }>();
+
+  const cipher = await db
+    .prepare(
+      `SELECT id, domain, cipher_method, status, is_active, created_at
+         FROM domain_cipher_rules
+        WHERE status = 'proposed_needs_approval'
+        ORDER BY created_at DESC LIMIT 50`,
+    )
+    .all<{ id: string; domain: string; cipher_method: string; status: string; is_active: number; created_at: number }>();
+
+  const alerts = await db
+    .prepare(
+      `SELECT id, severity, event_type, title, payload_json, occurrence_count, created_at, status
+         FROM admin_alerts WHERE status = 'open'
+        ORDER BY created_at DESC LIMIT 50`,
+    )
+    .all<{
+      id: string;
+      severity: string;
+      event_type: string;
+      title: string;
+      payload_json: string;
+      occurrence_count: number;
+      created_at: number;
+      status: string;
+    }>();
+
+  const heartbeat = await db
+    .prepare(`SELECT status, last_seen, jobs_json, metrics_json FROM system_heartbeat WHERE id = 1`)
+    .first<{ status: string; last_seen: number; jobs_json: string; metrics_json: string }>();
+
+  const counts = await db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM products WHERE is_archived = 0) AS active_products,
+              (SELECT COUNT(*) FROM products WHERE is_archived = 1) AS archived_products,
+              (SELECT COUNT(*) FROM fb_delayed_comments WHERE status = 'pending') AS pending_comments,
+              (SELECT COUNT(*) FROM domain_cipher_rules WHERE status = 'proposed_needs_approval') AS pending_cipher_rules`,
+    )
+    .first<{ active_products: number; archived_products: number; pending_comments: number; pending_cipher_rules: number }>();
+
+  return c.json({
+    ok: true,
+    fb: fb
+      ? {
+          page_id: fb.page_id,
+          page_name: fb.page_name,
+          autopilot_enabled: Number(fb.autopilot_enabled) !== 0,
+          updated_at: Number(fb.updated_at) || 0,
+        }
+      : { page_id: "", page_name: "", autopilot_enabled: true, updated_at: 0 },
+    sources: (sourceRows.results || []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      domain: r.domain,
+      paused: Number(r.paused) !== 0,
+      paused_antibot: Number(r.paused_antibot) !== 0,
+      pause_reason: r.pause_reason || "",
+      last_sku: r.last_sku || "",
+      last_page: Number(r.last_page) || 1,
+      updated_at: Number(r.updated_at) || 0,
+      last_status: r.last_status || "",
+      last_items: Number(r.last_items) || 0,
+      last_started: Number(r.last_started) || 0,
+    })),
+    runs: (runs.results || []).map((r) => ({ ...r, started_at: Number(r.started_at) || 0 })),
+    pending_cipher_rules: (cipher.results || []).map((r) => ({ ...r, created_at: Number(r.created_at) || 0 })),
+    alerts: (alerts.results || []).map((r) => ({ ...r, created_at: Number(r.created_at) || 0 })),
+    heartbeat: heartbeat
+      ? {
+          status: heartbeat.status,
+          last_seen: Number(heartbeat.last_seen) || 0,
+          jobs: JSON.parse(heartbeat.jobs_json || "{}"),
+          metrics: JSON.parse(heartbeat.metrics_json || "{}"),
+        }
+      : null,
+    counts: {
+      active_products: Number(counts?.active_products || 0),
+      archived_products: Number(counts?.archived_products || 0),
+      pending_comments: Number(counts?.pending_comments || 0),
+      pending_cipher_rules: Number(counts?.pending_cipher_rules || 0),
+    },
+  });
+});
+
+app.post("/api/admin/autopilot/fb-config", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  let body: { autopilot_enabled?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+  const enabled = body.autopilot_enabled === true;
+  const now = Date.now();
+  await c.env.DB.prepare(
+    `INSERT INTO admin_fb_config (id, page_id, page_name, page_token, autopilot_enabled, updated_at)
+     VALUES (1, '', '', '', ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       autopilot_enabled = excluded.autopilot_enabled,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(enabled ? 1 : 0, now)
+    .run();
+  await writeAdminAudit(c.env.DB, "FB_AUTOPILOT_TOGGLE", { autopilot_enabled: enabled }, "admin");
+  return c.json({ ok: true, autopilot_enabled: enabled });
+});
+
+app.post("/api/admin/autopilot/source", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  let body: { source?: unknown; paused?: unknown; reason?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+  const domain = String(body.source || "").trim().toLowerCase();
+  if (!domain) return c.json({ error: "Thiếu source." }, 400);
+  const paused = body.paused === true;
+  const now = Date.now();
+  await c.env.DB.prepare(
+    `INSERT INTO scraper_checkpoints (domain, last_sku, last_page, paused_antibot, paused, pause_reason, updated_at)
+     VALUES (?, '', 1, 0, ?, ?, ?)
+     ON CONFLICT(domain) DO UPDATE SET
+       paused = excluded.paused,
+       pause_reason = excluded.pause_reason,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(domain, paused ? 1 : 0, paused ? String(body.reason || "admin pause") : "", now)
+    .run();
+  await writeAdminAudit(c.env.DB, "SOURCE_TOGGLE", { domain, paused }, "admin");
+  return c.json({ ok: true, domain, paused });
+});
+
+app.post("/api/admin/autopilot/cipher", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+  let body: { id?: unknown; action?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+  const id = String(body.id || "");
+  const action = String(body.action || "");
+  if (!id || (action !== "approve" && action !== "reject")) {
+    return c.json({ error: "id/action không hợp lệ." }, 400);
+  }
+  const approve = action === "approve";
+  const now = Date.now();
+  const res = await c.env.DB.prepare(
+    `UPDATE domain_cipher_rules
+        SET status = ?, is_active = ?, updated_at = ?
+      WHERE id = ?`,
+  )
+    .bind(approve ? "approved" : "rejected", approve ? 1 : 0, now, id)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return c.json({ error: "Không tìm thấy quy tắc." }, 404);
+  await writeAdminAudit(c.env.DB, "CIPHER_RULE_DECISION", { id, action }, "admin");
+  return c.json({ ok: true, id, action });
 });
 
 // Canonical Wólka Kosowska 10-zone opening-hour route resolver (shared with Bot 5 & Command Center)
@@ -5960,6 +6239,166 @@ export async function runMaintenance(env: AppEnv, settings: ToolSettingsConfig):
   await checkD1UsageAndAlert(env, settings, dateKey);
 }
 
+// ---------------------------------------------------------------------------
+// Hourly autopilot: 48h stale archive + delayed-comment outbox + heartbeat
+// ---------------------------------------------------------------------------
+
+const STALE_HIDE_HOURS = 48;
+
+async function hideStaleProducts(db: D1Database, now: number): Promise<number> {
+  const cutoff = now - STALE_HIDE_HOURS * 3600_000;
+  const res = await db
+    .prepare(
+      `UPDATE products
+          SET is_archived = 1, updated_at = ?
+        WHERE is_archived = 0
+          AND last_synced_at IS NOT NULL
+          AND last_synced_at < ?`,
+    )
+    .bind(now, cutoff)
+    .run();
+  return res.meta?.changes ?? 0;
+}
+
+interface DelayedCommentRow {
+  id: string;
+  fb_post_id: string;
+  comment_text: string;
+  attempts: number;
+}
+
+async function drainFbDelayedComments(
+  env: AppEnv,
+  pageToken: string,
+  now: number,
+): Promise<{ posted: number; failed: number }> {
+  const db = env.DB;
+  const res = await db
+    .prepare(
+      `SELECT id, fb_post_id, comment_text, attempts
+         FROM fb_delayed_comments
+        WHERE status = 'pending'
+          AND publish_after_at IS NOT NULL
+          AND publish_after_at <= ?
+        ORDER BY publish_after_at ASC
+        LIMIT 20`,
+    )
+    .bind(now)
+    .all<DelayedCommentRow>();
+
+  let posted = 0;
+  let failed = 0;
+  for (const row of res.results || []) {
+    const ok = await postFbFirstComment(pageToken, row.fb_post_id, row.comment_text);
+    const attempts = Number(row.attempts) + 1;
+    if (ok) {
+      await db
+        .prepare(
+          `UPDATE fb_delayed_comments
+              SET status = 'posted', posted_at = ?, attempts = ?, last_error = NULL
+            WHERE id = ?`,
+        )
+        .bind(now, attempts, row.id)
+        .run();
+      await db
+        .prepare(
+          `UPDATE fb_post_queue SET status = 'POSTED', updated_at = ?
+            WHERE fb_post_id = ? AND status = 'WAIT_COMMENT'`,
+        )
+        .bind(now, row.fb_post_id)
+        .run();
+      posted += 1;
+    } else {
+      const nextAt = now + Math.min(30, attempts) * 60_000;
+      await db
+        .prepare(
+          `UPDATE fb_delayed_comments
+              SET attempts = ?, last_error = ?, publish_after_at = ?,
+                  status = CASE WHEN ? >= 5 THEN 'failed' ELSE 'pending' END
+            WHERE id = ?`,
+        )
+        .bind(attempts, "Graph API comment failed", nextAt, attempts, row.id)
+        .run();
+      failed += 1;
+    }
+  }
+  return { posted, failed };
+}
+
+async function writeSystemHeartbeat(
+  env: AppEnv,
+  jobs: Record<string, string>,
+  metrics: Record<string, unknown>,
+): Promise<void> {
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO system_heartbeat (id, status, last_seen, jobs_json, metrics_json)
+     VALUES (1, 'ok', ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       status = 'ok',
+       last_seen = excluded.last_seen,
+       jobs_json = excluded.jobs_json,
+       metrics_json = excluded.metrics_json`,
+  )
+    .bind(now, JSON.stringify(jobs), JSON.stringify(metrics))
+    .run();
+}
+
+async function runHourlyAutopilot(env: AppEnv): Promise<void> {
+  const now = Date.now();
+  const jobs: Record<string, string> = {};
+  const metrics: Record<string, unknown> = {};
+  let hasError = false;
+
+  try {
+    metrics.stale_hidden = await hideStaleProducts(env.DB, now);
+    jobs.stale_hide = "ok";
+  } catch (err) {
+    hasError = true;
+    jobs.stale_hide = "error";
+    metrics.stale_hide_error = err instanceof Error ? err.message : String(err);
+  }
+
+  const { pageToken } = resolveFbCredentials(env);
+  if (pageToken) {
+    try {
+      const result = await drainFbDelayedComments(env, pageToken, now);
+      jobs.delayed_comments = "ok";
+      metrics.delayed_comments_posted = result.posted;
+      metrics.delayed_comments_failed = result.failed;
+    } catch (err) {
+      hasError = true;
+      jobs.delayed_comments = "error";
+      metrics.delayed_comments_error = err instanceof Error ? err.message : String(err);
+    }
+  } else {
+    jobs.delayed_comments = "skipped_no_page_token";
+  }
+
+  try {
+    const fb = await env.DB.prepare("SELECT autopilot_enabled FROM admin_fb_config WHERE id = 1")
+      .first<{ autopilot_enabled: number }>();
+    metrics.autopilot_enabled = Number(fb?.autopilot_enabled ?? 1);
+  } catch {
+    metrics.autopilot_enabled = null;
+  }
+
+  try {
+    await writeSystemHeartbeat(env, jobs, metrics);
+  } catch (err) {
+    console.warn("[Autopilot] heartbeat write failed:", err);
+  }
+
+  if (hasError) {
+    await emitCronFailure(
+      env,
+      "autopilot_hourly",
+      new Error("one or more hourly autopilot jobs failed"),
+      "warn",
+    ).catch(() => undefined);
+  }
+}
+
 // ---- Cron handler: Warsaw-hour scan, windowed publish, hourly maintenance ----
 export async function scheduled(controller: ScheduledController, env: AppEnv, ctx: ExecutionContext): Promise<void> {
   const cron = controller?.cron || "";
@@ -5976,6 +6415,15 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
         );
       } catch (err) {
         await emitCronFailure(env, 'maintenance', err, 'critical');
+      }
+    }
+    if (cron === "0 * * * *") {
+      try {
+        await withCronLock(env.DB, 'autopilot_hourly', `hourly:${warsaw.dateKey}:${warsaw.hour}`, async () =>
+          runHourlyAutopilot(env),
+        );
+      } catch (err) {
+        await emitCronFailure(env, 'autopilot_hourly', err, 'warn');
       }
     }
 
@@ -6608,12 +7056,17 @@ async function processFbPostQueue(
       .run();
 
     if (hasComment) {
-      // Thả bình luận trễ 30s ngay trong cron waitUntil; nếu timeout vẫn còn WAIT_COMMENT để lần sau xử lý
-      await new Promise((resolve) => setTimeout(resolve, 30_000));
-      await postFbFirstComment(pageToken, result.postId, row.first_comment_pl);
+      // Ghi outbox +45s; cron hàng giờ (runHourlyAutopilot) thả bình luận và
+      // đóng lượt fb_post_queue khi xong. Tránh chờ 30s trong isolate.
+      const commentId = `fc_${result.postId}`;
+      const dueAt = ts + 45_000;
       await db
-        .prepare("UPDATE fb_post_queue SET status = 'POSTED', updated_at = ? WHERE id = ?")
-        .bind(Date.now(), row.id)
+        .prepare(
+          `INSERT OR IGNORE INTO fb_delayed_comments
+             (id, fb_post_id, comment_text, scheduled_at, publish_after_at, status, attempts, created_at)
+           VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)`,
+        )
+        .bind(commentId, result.postId, row.first_comment_pl || "", ts, dueAt, ts)
         .run();
     }
 
@@ -8203,6 +8656,8 @@ app.all("*", async (c) => {
         const productJsonLd: Record<string, unknown> = {
           "@context": "https://schema.org",
           "@type": "Product",
+          "@id": `${productUrl}#product`,
+          url: productUrl,
           sku: p.sku || p.id,
           name: p.name,
           category: p.category,
@@ -8214,6 +8669,7 @@ app.all("*", async (c) => {
             url: productUrl,
             priceCurrency: "PLN",
             price: p.packPrice.toFixed(2),
+            priceValidUntil: new Date(Date.now() + 365 * 86400_000).toISOString().slice(0, 10),
             availability:
               p.stock === "Wyprzedany"
                 ? "https://schema.org/OutOfStock"

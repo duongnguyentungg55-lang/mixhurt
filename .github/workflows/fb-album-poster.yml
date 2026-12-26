@@ -52,6 +52,24 @@ jobs:
           path: fb-album-poster/out/plan.json
           if-no-files-found: warn
 
+      - name: Check autopilot_enabled (Worker/D1)
+        env:
+          SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SCRAPER_INGEST_URL:-}" ] || [ -z "${SCRAPER_INGEST_API_KEY:-}" ]; then
+            echo "::error::Missing SCRAPER_INGEST_URL or SCRAPER_INGEST_API_KEY secret."
+            exit 1
+          fi
+          STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
+          ENABLED=$(curl -fsS -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" | jq -r '.fb.autopilot_enabled')
+          if [ "$ENABLED" != "true" ]; then
+            echo "::error::autopilot_enabled=false — refusing to publish FB album."
+            exit 1
+          fi
+          echo "autopilot_enabled=true — proceeding."
+
       - name: Live publish (opt-in)
         if: ${{ vars.FB_LIVE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
         env:
