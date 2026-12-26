@@ -606,7 +606,11 @@ def blacklist_domains() -> tuple[str, ...]:
         return ()
 
 
-def _contains_blacklist(value: Any, blacklist: Sequence[str]) -> bool:
+def _contains_blacklist(
+    value: Any,
+    blacklist: Sequence[str],
+    allow_url_domains: bool = False,
+) -> bool:
     if not blacklist:
         return False
     if isinstance(value, str):
@@ -614,13 +618,17 @@ def _contains_blacklist(value: Any, blacklist: Sequence[str]) -> bool:
         return any(domain in lowered for domain in blacklist)
     if isinstance(value, Mapping):
         for key, item in value.items():
-            if key in _URL_KEYS and isinstance(item, (str, list, tuple)):
+            if (
+                allow_url_domains
+                and key in _URL_KEYS
+                and isinstance(item, (str, list, tuple))
+            ):
                 continue
-            if _contains_blacklist(item, blacklist):
+            if _contains_blacklist(item, blacklist, allow_url_domains=allow_url_domains):
                 return True
         return False
     if isinstance(value, (list, tuple)):
-        return any(_contains_blacklist(item, blacklist) for item in value)
+        return any(_contains_blacklist(item, blacklist, allow_url_domains=allow_url_domains) for item in value)
     return False
 
 
@@ -634,17 +642,31 @@ def to_public_record(record: Mapping[str, Any] | None) -> dict:
 def assert_public_safe(
     record: Mapping[str, Any] | None,
     blacklist: Sequence[str] | None = None,
+    allow_url_domains: bool = False,
 ) -> None:
     """Raise ValueError if the record carries internal cipher fields or a
-    blacklisted domain outside source/image URLs."""
+    blacklisted domain.
+
+    By default URL domains are checked too (strict storefront behaviour).
+    Pass allow_url_domains=True only for non-public/internal contexts where
+    source_image URLs are expected to live on blacklisted supplier domains.
+    """
     if not record:
         return
     forbidden = FORBIDDEN_PUBLIC_KEYS & set(record)
     if forbidden:
         raise ValueError(f"internal fields in public output: {sorted(forbidden)}")
     domains = tuple(blacklist) if blacklist is not None else blacklist_domains()
-    if _contains_blacklist(record, domains):
+    if _contains_blacklist(record, domains, allow_url_domains=allow_url_domains):
         raise ValueError("blacklisted domain in public output")
+
+
+def assert_storefront_safe(
+    record: Mapping[str, Any] | None,
+    blacklist: Sequence[str] | None = None,
+) -> None:
+    """Strict guard for public/storefront output (allow_url_domains=False)."""
+    assert_public_safe(record, blacklist=blacklist, allow_url_domains=False)
 
 
 # ---------------------------------------------------------------------------

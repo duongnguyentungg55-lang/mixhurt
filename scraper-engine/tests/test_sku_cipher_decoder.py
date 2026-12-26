@@ -19,8 +19,9 @@ from scraper_engine.sku_cipher_decoder import (
     normalize_token,
     propose_decodes,
     to_public_record,
-    try_decode_token,
-)
+        try_decode_token,
+        assert_storefront_safe,
+    )
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "stall_rules.yaml"
 ROOT = Path(__file__).resolve().parents[1]
@@ -369,7 +370,20 @@ def test_public_record_keeps_safe_fields_and_allows_source_urls():
     assert public["sku"] == "X26QGI35"
     assert public["source_url"].startswith("https://wolka-centrum.eu/")
     assert "hala" not in public
-    assert_public_safe(public)  # source/image URLs are not blacklisted material
+    # Opt-in for internal/non-public contexts where supplier URLs are expected.
+    assert_public_safe(public, allow_url_domains=True)
+
+
+def test_storefront_guard_is_strict_by_default():
+    record = {
+        "sku": "X26QGI35",
+        "name": "Kozaki",
+        "source_url": "https://wolka-centrum.eu/nowosci/x.html",
+    }
+    with pytest.raises(ValueError):
+        assert_public_safe(record)  # allow_url_domains=False by default
+    with pytest.raises(ValueError):
+        assert_storefront_safe(record)  # source/image URLs are not blacklisted material
 
 
 def test_public_record_empty():
