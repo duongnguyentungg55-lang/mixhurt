@@ -1,0 +1,36 @@
+# SKU Cipher Decoder v6.1 — stall/boks normalization rules.
+# Loaded by scraper_engine.sku_cipher_decoder. Internal only: never serialize
+# these values into public/storefront payloads (see to_public_record/assert_public_safe).
+version: 6.1
+
+stall_pattern: '^[A-Z](?:[1-9]|[1-9]\d)$'
+
+zones:
+  - { code: CHODEM, slot: "03:00", order: 1 }
+  - { code: EACC, slot: "05:00", order: 2 }
+  - { code: GD1, slot: "07:00", order: 3 }
+  - { code: GD2, slot: "07:00", order: 3 }
+  - { code: GD3, slot: "07:00", order: 3 }
+  - { code: GD4, slot: "07:00", order: 3 }
+  - { code: GD5, slot: "07:00", order: 3 }
+  - { code: GD6, slot: "07:00", order: 3 }
+  - { code: ASG, slot: "08:00", order: 4 }
+  - { code: EUROPEAN, slot: "08:30", order: 5 }
+
+legacy_zone_aliases:
+  COS: legacy_cos_unmapped
+
+noise_tokens: [XL, XXL, B2B, A4, S, M, L, X, PL, UE, EU]
+
+noise_phrases:
+  - "Wysyłka 24h PL & UE"
+  - "Papier A4"
+  - zapchany
+
+domain_date_sku_exclude:
+  wk: '^\d{6}-\d+$'
+
+domain_only_sources:
+  - ik
+  - hz
+  - hp
