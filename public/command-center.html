@@ -229,6 +229,10 @@
           <i data-lucide="bot" class="w-4 h-4"></i>
           <span>Tự Động Hóa 06:00, 12:00 & 19:30–20:30</span>
         </button>
+        <button onclick="UI.switchTab('autopilot-control')" id="tab-autopilot-control" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+          <i data-lucide="router" class="w-4 h-4"></i>
+          <span>Điều Khiển 24/7</span>
+        </button>
         <button onclick="UI.switchTab('hothit')" id="tab-hothit" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
           <i data-lucide="trending-up" class="w-4 h-4"></i>
                     <span>🔥 Bestseller Hot Hit</span>
@@ -946,6 +950,105 @@
               <li>Vào biểu tượng đồng hồ <strong>Triggers (Trình kích hoạt)</strong> &rarr; tạo 3 lịch chạy hàng ngày (<strong>Day timer</strong>): <strong>06:00–07:00</strong>, <strong>12:00–13:00</strong> và <strong>19:30–20:30</strong>.</li>
             </ol>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4B: ĐIỀU KHIỂN AUTOPILOT 24/7 (trực quan trên web) ==================== -->
+    <section id="view-autopilot-control" class="hidden space-y-4">
+      <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-extrabold text-white flex items-center gap-2">
+              <i data-lucide="router" class="w-4 h-4 text-mhw-lime"></i>
+              Điều Khiển Autopilot 24/7
+            </h2>
+            <p class="text-[11px] text-mhw-muted">
+              Toàn bộ công tắc đọc/ghi trực tiếp D1 qua /api/admin/autopilot/* (Admin HttpOnly + CSRF). Không cần mở code.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="apHeartbeat" class="px-2.5 py-1 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] font-mono text-mhw-muted">Heartbeat: —</span>
+            <button type="button" onclick="AutopilotControl.load()" class="px-3 py-1.5 rounded-lg bg-mhw-limeHover text-mhw-bg text-xs font-bold">Làm mới</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px] font-mono">
+          <div class="rounded-xl bg-mhw-bg border border-mhw-border p-2"><div class="text-mhw-muted">SP đang bán</div><div id="apActiveProducts" class="text-base font-bold text-white">—</div></div>
+          <div class="rounded-xl bg-mhw-bg border border-mhw-border p-2"><div class="text-mhw-muted">Đã ẩn (48h)</div><div id="apArchived" class="text-base font-bold text-white">—</div></div>
+          <div class="rounded-xl bg-mhw-bg border border-mhw-border p-2"><div class="text-mhw-muted">Comment chờ</div><div id="apPendingComments" class="text-base font-bold text-white">—</div></div>
+          <div class="rounded-xl bg-mhw-bg border border-mhw-border p-2"><div class="text-mhw-muted">Quy tắc mã sạp chờ</div><div id="apPendingCipher" class="text-base font-bold text-white">—</div></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <!-- FB auto-post switch -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <h3 class="text-sm font-extrabold text-white flex items-center gap-2">
+            <i data-lucide="facebook" class="w-4 h-4 text-blue-400"></i> Đăng Facebook tự động
+          </h3>
+          <p class="text-[11px] text-mhw-muted">Cờ <code>autopilot_enabled</code> trong <code>admin_fb_config</code>. Khi tạm dừng, cron không đẩy proposal/queue lên Fanpage.</p>
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="apFbEnabled" class="accent-[#9CD400] w-4 h-4" onchange="AutopilotControl.setFb(this.checked)" />
+            <span id="apFbLabel" class="text-xs font-bold text-white">Đang tải...</span>
+          </label>
+          <div id="apFbPage" class="text-[11px] font-mono text-mhw-muted">—</div>
+        </div>
+
+        <!-- Sources -->
+        <div class="xl:col-span-2 bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-white flex items-center gap-2">
+              <i data-lucide="globe" class="w-4 h-4 text-mhw-lime"></i> 14 nguồn cào & nhật ký
+            </h3>
+            <span class="text-[11px] font-mono text-mhw-muted">Pause/Mở lại mỗi nguồn · gần nhất 20 run</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-[11px]">
+              <thead>
+                <tr class="text-left text-mhw-muted border-b border-mhw-border">
+                  <th class="py-2 pr-2">Nguồn</th>
+                  <th class="py-2 pr-2">Trạng thái</th>
+                  <th class="py-2 pr-2">Lần chạy cuối</th>
+                  <th class="py-2 pr-2">Sản phẩm</th>
+                  <th class="py-2">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="apSourcesBody" class="font-mono"></tbody>
+            </table>
+          </div>
+          <div id="apRuns" class="pt-2 border-t border-mhw-border text-[11px] font-mono text-mhw-muted space-y-1 max-h-40 overflow-y-auto"></div>
+        </div>
+
+        <!-- Cipher approval queue -->
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <h3 class="text-sm font-extrabold text-white flex items-center gap-2">
+            <i data-lucide="key-round" class="w-4 h-4 text-amber-400"></i> Hàng đợi mã sạp
+          </h3>
+          <p class="text-[11px] text-mhw-muted">Quy tắc <code>proposed_needs_approval</code> — duyệt để bật decoding, từ chối để bỏ.</p>
+          <div id="apCipherBody" class="space-y-2 max-h-[42vh] overflow-y-auto pr-1"></div>
+        </div>
+      </div>
+
+      <!-- Alerts + pickup route -->
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div class="xl:col-span-2 bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <h3 class="text-sm font-extrabold text-white flex items-center gap-2">
+            <i data-lucide="bell-alert" class="w-4 h-4 text-rose-400"></i> Cảnh báo đang mở (admin_alerts)
+          </h3>
+          <div id="apAlertsBody" class="space-y-2 max-h-64 overflow-y-auto pr-1 text-[11px]"></div>
+        </div>
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+          <h3 class="text-sm font-extrabold text-white flex items-center gap-2">
+            <i data-lucide="route" class="w-4 h-4 text-emerald-400"></i> Tuyến nhặt hàng Wólka
+          </h3>
+          <div class="text-[11px] font-mono leading-relaxed text-mhw-muted">
+            <div><span class="text-mhw-lime">03:00</span> Chợ đêm / PCH</div>
+            <div><span class="text-mhw-lime">05:00</span> EACC</div>
+            <div><span class="text-mhw-lime">07:00</span> GD1–GD6</div>
+            <div><span class="text-mhw-lime">08:00</span> ASG</div>
+            <div><span class="text-mhw-lime">08:30+</span> EUROPEAN</div>
+          </div>
+          <div class="text-[11px] text-mhw-muted">Quầy A1..Z99 · 10 khu · 03:00 → 08:30+</div>
         </div>
       </div>
     </section>
@@ -3478,11 +3581,188 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
     })();
 
     /**
+     * 12B. AUTOPILOT CONTROL PLANE — /api/admin/autopilot/* (D1 trực tiếp)
+     */
+    const AutopilotControl = (() => {
+      let timer = null;
+
+      const api = async (path, options = {}) => {
+        const res = await fetch(path, {
+          ...options,
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        });
+        if (!res.ok) {
+          let msg = `HTTP ${res.status}`;
+          try { msg = (await res.json()).error || msg; } catch (e) { /* ignore */ }
+          throw new Error(msg);
+        }
+        return res.json();
+      };
+
+      const fmtTime = (ms) => {
+        if (!ms) return '—';
+        try {
+          return new Date(ms).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' });
+        } catch (e) {
+          return new Date(ms).toISOString();
+        }
+      };
+
+      const badge = (ok, okText, badText) => ok
+        ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${okText}</span>`
+        : `<span class="px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30">${badText}</span>`;
+
+      const sourceBadge = (s) => {
+        if (s.paused) return badge(false, '', 'TẠM DỪNG');
+        if (s.paused_antibot) return '<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30">ANTIBOT</span>';
+        return badge(true, 'ONLINE', '');
+      };
+
+      const render = (d) => {
+        const hb = d.heartbeat;
+        const hbEl = document.getElementById('apHeartbeat');
+        if (hbEl) {
+          hbEl.textContent = hb
+            ? `Heartbeat: ${hb.status} · ${fmtTime(hb.last_seen)}`
+            : 'Heartbeat: chưa có (chờ cron 0 * * * *)';
+        }
+
+        const setText = (id, value) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = value;
+        };
+        setText('apActiveProducts', d.counts?.active_products ?? '—');
+        setText('apArchived', d.counts?.archived_products ?? '—');
+        setText('apPendingComments', d.counts?.pending_comments ?? '—');
+        setText('apPendingCipher', d.counts?.pending_cipher_rules ?? '—');
+
+        const fb = d.fb || {};
+        const cb = document.getElementById('apFbEnabled');
+        if (cb) cb.checked = fb.autopilot_enabled !== false;
+        const lbl = document.getElementById('apFbLabel');
+        if (lbl) lbl.textContent = fb.autopilot_enabled === false ? 'ĐANG TẠM DỪNG' : 'ĐANG BẬT';
+        const pg = document.getElementById('apFbPage');
+        if (pg) pg.textContent = fb.page_name || fb.page_id || 'Chưa cấu hình Page';
+
+        const body = document.getElementById('apSourcesBody');
+        if (body) {
+          const rows = (d.sources || []).map((s) => `
+            <tr class="border-b border-mhw-border/60 align-middle">
+              <td class="py-2 pr-2">
+                <div class="text-white font-bold">${String(s.name).replace(/[<>&]/g, '')}</div>
+                <div class="text-mhw-muted">${String(s.domain).replace(/[<>&]/g, '')}</div>
+              </td>
+              <td class="py-2 pr-2">${sourceBadge(s)}</td>
+              <td class="py-2 pr-2">${s.last_status ? `${String(s.last_status)} · ${fmtTime(s.last_started)}` : '—'}</td>
+              <td class="py-2 pr-2">${s.last_items ?? '—'}</td>
+              <td class="py-2">
+                <button type="button" onclick="AutopilotControl.toggleSource(${JSON.stringify(s.domain)}, ${s.paused ? 'false' : 'true'})"
+                  class="px-2 py-1 rounded-lg ${s.paused ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'} text-white text-[11px] font-bold">
+                  ${s.paused ? 'Mở lại' : 'Tạm dừng'}
+                </button>
+              </td>
+            </tr>`).join('');
+          body.innerHTML = rows || '<tr><td colspan="5" class="py-4 text-center text-mhw-muted">Chưa có nguồn.</td></tr>';
+        }
+
+        const runsEl = document.getElementById('apRuns');
+        if (runsEl) {
+          runsEl.innerHTML = ((d.runs || []).slice(0, 12).map((r) =>
+            `<div>• ${String(r.source_domain)} — ${String(r.status)} — ${Number(r.items_scraped) || 0} SP — ${fmtTime(r.started_at)}</div>`
+          ).join('') || '<div>Chưa có lượt chạy nào.</div>');
+        }
+
+        const cipherEl = document.getElementById('apCipherBody');
+        if (cipherEl) {
+          const rows = (d.pending_cipher_rules || []).map((r) => `
+            <div class="border border-mhw-border rounded-xl p-2 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-white font-bold">${String(r.domain).replace(/[<>&]/g, '')}</div>
+                <div class="text-mhw-muted">${String(r.cipher_method)} · ${String(r.status)}</div>
+              </div>
+              <div class="flex gap-1.5">
+                <button type="button" onclick="AutopilotControl.decideCipher(${JSON.stringify(r.id)}, 'approve')"
+                  class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold">Duyệt</button>
+                <button type="button" onclick="AutopilotControl.decideCipher(${JSON.stringify(r.id)}, 'reject')"
+                  class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold">Từ chối</button>
+              </div>
+            </div>`).join('');
+          cipherEl.innerHTML = rows || '<div class="text-mhw-muted">Không có quy tắc nào chờ duyệt.</div>';
+        }
+
+        const alertsEl = document.getElementById('apAlertsBody');
+        if (alertsEl) {
+          const sev = (s) => s === 'critical'
+            ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+            : s === 'warn'
+              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              : 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+          const rows = (d.alerts || []).slice(0, 20).map((a) => `
+            <div class="border border-mhw-border rounded-xl p-2 flex items-start justify-between gap-2">
+              <div>
+                <div class="text-white font-bold">${String(a.title).replace(/[<>&]/g, '')}</div>
+                <div class="text-mhw-muted">${String(a.event_type)} · x${Number(a.occurrence_count) || 1} · ${fmtTime(a.created_at)}</div>
+              </div>
+              <span class="px-2 py-0.5 rounded-lg border text-[10px] font-bold ${sev(a.severity)}">${String(a.severity).toUpperCase()}</span>
+            </div>`).join('');
+          alertsEl.innerHTML = rows || '<div class="text-mhw-muted">Không có cảnh báo mở.</div>';
+        }
+      };
+
+      const load = async () => {
+        try {
+          render(await api('/api/admin/autopilot/status'));
+        } catch (err) {
+          const el = document.getElementById('apHeartbeat');
+          if (el) el.textContent = 'Lỗi tải: ' + err.message;
+        }
+      };
+
+      const setFb = async (enabled) => {
+        try {
+          await api('/api/admin/autopilot/fb-config', { method: 'POST', body: JSON.stringify({ autopilot_enabled: enabled }) });
+          await load();
+        } catch (err) {
+          alert('Lỗi: ' + err.message);
+        }
+      };
+
+      const toggleSource = async (domain, paused) => {
+        try {
+          await api('/api/admin/autopilot/source', { method: 'POST', body: JSON.stringify({ source: domain, paused }) });
+          await load();
+        } catch (err) {
+          alert('Lỗi: ' + err.message);
+        }
+      };
+
+      const decideCipher = async (id, action) => {
+        try {
+          await api('/api/admin/autopilot/cipher', { method: 'POST', body: JSON.stringify({ id, action }) });
+          await load();
+        } catch (err) {
+          alert('Lỗi: ' + err.message);
+        }
+      };
+
+      const start = () => {
+        if (timer) clearInterval(timer);
+        load();
+        timer = setInterval(() => {
+          if (document.visibilityState === 'visible') load();
+        }, 60000);
+      };
+
+      return { load, start, setFb, toggleSource, decideCipher };
+    })();
+
+    /**
      * 13. UI NAVIGATION & CONFIG MANAGER
      */
     const UI = (() => {
       const switchTab = (tabName) => {
-        ['workspace', 'trends', 'vision', 'autopilot', 'hothit', 'alerts', 'tools', 'settings'].forEach(t => {
+        ['workspace', 'trends', 'vision', 'autopilot', 'autopilot-control', 'hothit', 'alerts', 'tools', 'settings'].forEach(t => {
           const view = document.getElementById(`view-${t}`);
           if (view) view.classList.toggle('hidden', t !== tabName);
           const btn = document.getElementById(`tab-${t}`);
@@ -3494,6 +3774,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         });
         if (tabName === 'alerts') AlertsPanel.load();
         if (tabName === 'autopilot') AutoPilot.syncUI();
+        if (tabName === 'autopilot-control') AutopilotControl.start();
         if (tabName === 'tools') ToolsHub.refreshAll();
         if (tabName === 'settings') ToolSettings.load();
       };
