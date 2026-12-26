@@ -207,7 +207,7 @@ const FB_HASHTAGS =
 
 // Câu hỏi mở + CTA mềm
 function fbCta() {
-  return `\n\nNapisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.\n\nKontakt hurtowy: WhatsApp +48 880 659 992`;
+  return `\n\nNapisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.`;
 }
 
 function validateFbPostSafety(caption, firstComment) {
@@ -300,8 +300,8 @@ function generateFbCaption({ productName, category, source, hookIndex = 0 }) {
   return `${hook}\n\n${categoryLine}\n\nDostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.${fbCta()}`;
 }
 
-function generateFbFirstComment({ productName, shopUrl = "https://mixhurtwolka.shop", phone = "+48 880 659 992" }) {
-  return `🔗 Sklep internetowy: ${shopUrl}\n💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992\n\nZapytaj o hurtową cenę i dostępność "${productName}" w naszym magazynie w Wólce Kosowskiej.\n\n${FB_HASHTAGS}`;
+function generateFbFirstComment({ productName, shopUrl = "https://mixhurtwolka.shop" }) {
+  return `🔗 Sklep internetowy: ${shopUrl}\n📩 Messenger: https://m.me/61597170003642\n\nZapytaj o hurtową cenę i dostępność "${productName}" w naszym magazynie w Wólce Kosowskiej.\n\n${FB_HASHTAGS}`;
 }
 
 // Kiểm tra khoảng cách đợi giữa các bài (3.5 giờ min)

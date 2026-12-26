@@ -1851,12 +1851,10 @@ Kategoria: ${product.category_group}. Źródło: ${product.source}.
 
 Dostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.
 
-Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.
-
-Kontakt hurtowy: WhatsApp +48 880 659 992`;
+Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.`;
 
   const fallbackFirstComment = `🔗 Sklep internetowy: https://mixhurtwolka.shop
-💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992
+📩 Messenger: https://m.me/61597170003642
 
 Zapytaj o hurtową cenę i dostępność "${product.name_pl}" w naszym magazynie w Wólce Kosowskiej.
 
@@ -2007,12 +2005,10 @@ Kategoria: ${fbpostCurrentPreview.category_group}. Źródło: ${fbpostCurrentPre
 
 Dostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.
 
-Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.
-
-Kontakt hurtowy: WhatsApp +48 880 659 992`;
+Napisz HURT w komentarzu lub na Messengerze — wyślemy aktualną ofertę hurtową i zdjęcia z magazynu.`;
 
   const fallbackFirstComment = `🔗 Sklep internetowy: https://mixhurtwolka.shop
-💬 WhatsApp — ceny hurtowe: https://wa.me/48880659992
+📩 Messenger: https://m.me/61597170003642
 
 Zapytaj o hurtową cenę i dostępność "${fbpostCurrentPreview.name_pl}" w naszym magazynie w Wólce Kosowskiej.
 
@@ -2212,7 +2208,7 @@ function openQuickView(id: string) {
               </div>
             </div>
             <p class="text-[11px] text-slate-500 text-center">${formatPackBreakdownHtml(p)}</p>`
-                : `<p class="text-[11px] text-center text-amberbrand-600 font-semibold" translate="no">${escapeHtml(t("contact_wa_quote"))} • +48 880 659 992</p>`
+                : `<p class="text-[11px] text-center text-amberbrand-600 font-semibold" translate="no">${escapeHtml(t("contact_wa_quote"))}</p>`
             }
           </div>
         </div>
@@ -2814,7 +2810,7 @@ function buildOrderMessage(orderCode?: string): string {
     lines.push(`Kod rabatowy (${state.promoCode}): -${formatPLN(c.promoDiscount)}`);
   }
   if (c.hasUnpriced && c.finalTotal <= 0) {
-    lines.push(`💰 RAZEM NETTO (BEZ VAT): wycena indywidualna (kontakt WhatsApp)`);
+    lines.push(`💰 RAZEM NETTO (BEZ VAT): wycena indywidualna (kontakt Messenger)`);
   } else if (c.hasUnpriced) {
     lines.push(`💰 RAZEM NETTO (BEZ VAT): ${formatPLN(c.finalTotal)} + wycena indywidualna`);
     lines.push(`🧾 RAZEM BRUTTO (Z VAT 23%): ${formatGrossPLN(c.finalTotal)} + wycena indywidualna`);
@@ -3884,7 +3880,8 @@ async function restoreDefaultProducts() {
 
 async function saveAdminSettings(e: SubmitEvent) {
   e.preventDefault();
-  const whatsapp = (document.getElementById("setWhatsapp") as HTMLInputElement).value
+  const waEl = document.getElementById("setWhatsapp") as HTMLInputElement | null;
+  const whatsapp = (waEl?.value ?? state.settings.whatsapp ?? "")
     .replace(/\D/g, "")
     .trim();
   const messengerId = (document.getElementById("setMessenger") as HTMLInputElement).value.trim();

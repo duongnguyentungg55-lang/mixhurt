@@ -534,12 +534,11 @@
         <div id="emptyState" class="hidden hero-aurora text-white text-center py-12 px-6 rounded-3xl shadow-2xl max-w-2xl mx-auto">
             <div class="text-4xl mb-3">📸</div>
             <p class="font-display font-bold text-xl sm:text-2xl" data-i18n="empty_title">Brak produktów dla wybranych filtrów</p>
-            <p class="text-sm text-white/85 mt-1.5 mb-6" data-i18n="empty_sub">Prześlij zdjęcie w AI Foto lub napisz na WhatsApp / Messenger — sprawdzimy stan magazynowy i przygotujemy ofertę!</p>
+            <p class="text-sm text-white/85 mt-1.5 mb-6" data-i18n="empty_sub">Prześlij zdjęcie w AI Foto lub napisz na Messenger — sprawdzimy stan magazynowy i przygotujemy ofertę!</p>
             <div class="flex flex-wrap items-center justify-center gap-2.5">
                 <button type="button" data-action="open-image-search" class="btn-cta px-5 py-2.5 text-white text-xs sm:text-sm font-extrabold rounded-xl cursor-pointer">
                     📷 <span data-i18n="hero_cta_ai">Szukaj zdjęciem AI</span>
                 </button>
-                <a href="https://wa.me/48880659992" target="_blank" rel="noopener" class="px-5 py-2.5 rounded-xl text-white text-xs sm:text-sm font-extrabold bg-[#00B871] hover:opacity-95 transition">WhatsApp</a>
                 <a href="https://m.me/61597170003642" target="_blank" rel="noopener" class="btn-sec px-5 py-2.5 rounded-xl text-white text-xs sm:text-sm font-extrabold">Messenger</a>
                 <button type="button" data-action="reset-filters" class="px-4 py-2.5 bg-white/20 hover:bg-white/30 text-white text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer" data-i18n="empty_show_all">
                     Pokaż wszystkie produkty
@@ -554,10 +553,9 @@
                 <div class="md:col-span-8 space-y-2.5">
                     <span class="inline-block text-[11px] font-mono font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-white/15 border border-white/25" data-i18n="mid_badge">Szybka wycena ze zdjęcia</span>
                     <h2 class="font-display font-bold text-2xl sm:text-3xl leading-tight" data-i18n="mid_title">Masz zdjęcie produktu do wyceny hurtowej?</h2>
-                    <p class="text-sm text-white/85 max-w-xl" data-i18n="mid_sub">Prześlij zdjęcie do AI Foto, aby znaleźć pasujące SKU w naszej bazie 15 000+ produktów — lub wyślij prosto na WhatsApp / Messenger po cenę kartonową / paletową.</p>
+                    <p class="text-sm text-white/85 max-w-xl" data-i18n="mid_sub">Prześlij zdjęcie do AI Foto, aby znaleźć pasujące SKU w naszej bazie 15 000+ produktów — lub wyślij prosto na Messenger po cenę kartonową / paletową.</p>
                     <div class="flex flex-wrap gap-2.5 pt-2">
                         <button type="button" data-action="open-image-search" class="btn-cta px-5 py-2.5 rounded-xl text-white text-xs sm:text-sm font-extrabold cursor-pointer" data-i18n="mid_cta_ai">📷 Otwórz AI Foto</button>
-                        <a href="https://wa.me/48880659992" target="_blank" rel="noopener" class="px-5 py-2.5 rounded-xl text-white text-xs sm:text-sm font-extrabold bg-[#00B871] hover:opacity-95 transition">WhatsApp</a>
                         <a href="https://m.me/61597170003642" target="_blank" rel="noopener" class="btn-sec px-5 py-2.5 rounded-xl text-white text-xs sm:text-sm font-extrabold">Messenger</a>
                     </div>
                 </div>
@@ -625,9 +623,6 @@
                 <div>
                     <h4 class="font-display font-bold text-sm uppercase tracking-wider mb-3" data-i18n="footer_contact">Szybki kontakt</h4>
                     <div class="space-y-2">
-                        <a id="footerWaLink" href="https://wa.me/48880659992" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#00B871] hover:opacity-95 text-xs sm:text-sm text-white font-bold transition" data-i18n="footer_wa_btn">
-                            WhatsApp Hurtownia
-                        </a>
                         <a id="footerMsgLink" href="https://m.me/61597170003642" target="_blank" rel="noopener" class="btn-sec flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm text-white font-bold transition" data-i18n="footer_msg_btn">
                             Messenger Hurtownia
                         </a>
@@ -644,24 +639,6 @@
             </div>
         </div>
     </footer>
-
-    <!-- FLOATING WHATSAPP BUTTON (RIGHT SIDE) -->
-    <a
-        id="floatingWaLink"
-        href="https://wa.me/48880659992"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Kontakt przez WhatsApp"
-        data-i18n-aria="wa_float_aria"
-        title="Napisz do nas na WhatsApp"
-        data-i18n-title="wa_float_title"
-        class="floating-wa-btn fixed right-3 sm:right-6 bottom-4 md:bottom-5 z-40 inline-flex items-center justify-center gap-2 text-white font-bold text-sm w-12 h-12 sm:w-auto sm:h-auto p-0 sm:px-4 sm:py-2.5 rounded-full border-2 border-white/90 transition duration-200 hover:scale-105 active:scale-95"
-    >
-        <svg class="w-6 h-6 shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20.52 3.48A11.86 11.86 0 0012.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.15 1.6 5.96L0 24l6.33-1.66a11.87 11.87 0 005.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zM12.07 21.8h-.01a9.87 9.87 0 01-5.04-1.38l-.36-.21-3.76.99 1-3.66-.24-.38a9.86 9.86 0 01-1.52-5.26c0-5.46 4.44-9.9 9.91-9.9 2.65 0 5.14 1.03 7.01 2.9a9.84 9.84 0 012.9 7.01c0 5.46-4.44 9.89-9.89 9.89zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.21 5.09 4.5.71.31 1.27.49 1.7.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/>
-        </svg>
-        <span class="hidden sm:inline pr-1">WhatsApp</span>
-    </a>
 
     <!-- MOBILE STICKY BOTTOM CART SUMMARY BAR -->
     <div id="mobileFloatingCart" class="hidden md:hidden fixed bottom-4 inset-x-4 z-40">
@@ -809,10 +786,6 @@
                     </div>
 
                     <div class="space-y-2.5 pb-2">
-                        <button type="button" data-action="order-whatsapp" class="w-full py-3.5 px-4 rounded-2xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2.5 cursor-pointer">
-                            <span data-i18n="cart_order_wa">Wyślij zamówienie na WhatsApp</span>
-                        </button>
-
                         <button type="button" data-action="order-messenger" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#0084FF] to-[#6366F1] hover:opacity-95 text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2.5 cursor-pointer">
                             <span data-i18n="cart_order_msg">Wyślij zamówienie na Messenger</span>
                         </button>
@@ -1075,11 +1048,7 @@
 
                         <form id="adminSettingsForm" class="space-y-4">
                             <div class="p-5 rounded-2xl bg-surface border border-line space-y-3.5">
-                                <h4 class="font-display font-bold text-base text-navy-900">Ustawienia WhatsApp, Messenger i paska górnego</h4>
-                                <div>
-                                    <label for="setWhatsapp" class="block text-xs font-semibold text-slate-600 mb-1" translate="no">Numer WhatsApp Admina</label>
-                                    <input type="text" id="setWhatsapp" required class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="48880659992">
-                                </div>
+                                <h4 class="font-display font-bold text-base text-navy-900">Ustawienia Messenger i paska górnego</h4>
                                 <div>
                                     <label for="setMessenger" class="block text-xs font-semibold text-slate-600 mb-1" translate="no">ID lub nazwa strony Facebook Messenger</label>
                                     <input type="text" id="setMessenger" required class="w-full px-3.5 py-2.5 rounded-2xl border border-line bg-white text-sm font-mono focus:outline-none focus:border-navy-900" placeholder="61597170003642">
@@ -1304,7 +1273,7 @@
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-600 mb-1">Bình luận đầu tiên (First Comment)</label>
                                     <textarea id="fbPreviewFirstComment" rows="6" class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-xl text-sm outline-none transition font-sans"></textarea>
-                                    <p class="text-[10px] text-slate-400 mt-1">Đăng sau 30-60 giây, chứa link shop + WhatsApp + hashtag.</p>
+                                    <p class="text-[10px] text-slate-400 mt-1">Đăng sau 30-60 giây, chứa link shop + Messenger + hashtag.</p>
                                 </div>
                             </div>
                             <div class="mb-4">

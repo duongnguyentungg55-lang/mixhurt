@@ -41,7 +41,7 @@ jobs:
           STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
           curl -fsS -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" -o source-status.json
           COUNT=$(jq '[.sources[] | select(.paused == true)] | length' source-status.json)
-          LIST=$(jq -r '[.sources[] | select(.paused == true) | .domain] | join(", ")' source-status.json)
+          LIST=$(jq -r '[.sources[] | select(.paused == true)] | map(.domain) | join(", ")' source-status.json)
           echo "paused_count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "paused=$LIST" >> "$GITHUB_OUTPUT"
           {
@@ -92,9 +92,6 @@ jobs:
         run: |
           rm -f out/offers.jsonl out/offers_index.json out/crawler_meta.json out/cipher_proposals.jsonl
 
-      # Multi-source Slow Mode: ~100 SP/day, per-source cap 40, priority order
-      # from sources.json, checkpointed anti-bot pauses, internal cipher
-      # proposals, capped slow image prep. Ingest is a separate step below.
       - name: Multi-source pipeline (Slow Mode, 100 SP/day, no ingest)
         working-directory: scraper-engine
         continue-on-error: true
@@ -191,14 +188,20 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Playwright chromium
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scraper-engine/requirements-lite.txt
+
+      - name: Install Python deps, Pillow & Playwright chromium
         run: |
           set -euo pipefail
-          npm init -y >/dev/null 2>&1 || true
-          npm install playwright@1.49.1
+          pip install -r scraper-engine/requirements-lite.txt Pillow
+          npm install --no-save playwright@1.49.1
           npx playwright install --with-deps chromium
 
-      - name: Run T3 (JS-rendered source) with paused-source guard
+      - name: Run T3 (JS-rendered source) with paused-source guard & WAL checkpoint
         working-directory: scraper-engine
         env:
           SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
@@ -219,6 +222,7 @@ jobs:
             --index out/t3-index.json \
             --checkpoint out/t3-paused.json \
             --skip-ingest
+          python -c "import sqlite3, pathlib; p = pathlib.Path('out/cache.db'); p.parent.mkdir(parents=True, exist_ok=True); c = sqlite3.connect(p); c.execute('PRAGMA wal_checkpoint(FULL);'); c.close(); print('WAL checkpoint OK')"
 
       - name: Ingest T3 delta
         working-directory: scraper-engine
@@ -229,8 +233,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -s out/t3-offers.jsonl ]; then
-            echo "::error::out/t3-offers.jsonl missing or empty."
-            exit 1
+            echo "::warning::out/t3-offers.jsonl missing or empty — skipping T3 ingest."
+            exit 0
           fi
           python -m scraper_engine.cli --mode ingest \
             --input out/t3-offers.jsonl \

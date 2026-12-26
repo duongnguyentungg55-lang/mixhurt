@@ -1,0 +1,105 @@
+name: Production Autopilot Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: production-autopilot-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-deploy:
+    name: Verify, Reconcile D1, Deploy & Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run Node tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Scan dist/client/ for forbidden domains and secrets
+        run: |
+          set -euo pipefail
+          PATTERN='ikonka\.eu|hurtowniawolka\.com|wolka-centrum\.eu|wolka24\.com|wolkahurt\.pl|wolkahurtownia\.pl|wukonghurtownia\.pl|ehurtwolka\.pl|centrumhurt\.pl|gdonline\.pl|e24wolka\.eu|asg3hurt\.com|hurtowniazabawek\.pl|hurtowniaprzemyslowa\.pl|wolkacentrum\.eu|media\.wukonghurtownia\.pl|MIXHURT_BRIDGE_TOKEN|api\.telegram\.org|Webhook Messenger'
+          if grep -rInE "$PATTERN" dist/client/; then
+            echo "::error::Forbidden supplier domain or internal reference found in dist/client/"
+            exit 1
+          fi
+          echo "OK: dist/client/ is clean."
+
+      - name: Check Cloudflare token availability
+        id: cf
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::CLOUDFLARE_API_TOKEN not set — skipping live D1 reconcile and deploy."
+          fi
+
+      - name: Pre-deploy safety D1 backup
+        if: steps.cf.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          npx --yes wrangler@4.171.1 d1 export mixhurtwolka-db --remote --config wrangler.jsonc -y --output="/tmp/mhw-predeploy-${STAMP}.sql"
+          gzip -6 "/tmp/mhw-predeploy-${STAMP}.sql"
+          ls -lh "/tmp/mhw-predeploy-${STAMP}.sql.gz"
+          echo "BACKUP_PATH=/tmp/mhw-predeploy-${STAMP}.sql.gz" >> "$GITHUB_ENV"
+
+      - name: Reconcile D1 schema (0012-0016 idempotent)
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run db:reconcile:remote
+
+      - name: Deploy Worker to Cloudflare production
+        if: steps.cf.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.171.1 deploy --config wrangler.jsonc
+
+      - name: Post-deploy HTTP smoke test
+        if: steps.cf.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          BODY=$(curl -fsSL --retry 3 --retry-delay 5 --max-time 20 -w "\n%{http_code}" "https://mixhurtwolka.shop")
+          CODE=$(echo "$BODY" | tail -n1)
+          echo "Storefront HTTP status: ${CODE}"
+          test "$CODE" -eq 200
+          if echo "$BODY" | grep -qiE 'ikonka\.eu|hurtowniawolka\.com|wolka-centrum\.eu|wolka24\.com|wolkahurt\.pl|wolkahurtownia\.pl|wukonghurtownia\.pl|ehurtwolka\.pl|centrumhurt\.pl|gdonline\.pl|e24wolka\.eu|asg3hurt\.com|hurtowniazabawek\.pl|hurtowniaprzemyslowa\.pl|wolkacentrum\.eu|media\.wukonghurtownia\.pl|MIXHURT_BRIDGE_TOKEN|api\.telegram\.org'; then
+            echo "::error::Leaked domain or secret token detected in live homepage response!"
+            exit 1
+          fi
+          curl -fsS --max-time 15 "https://mixhurtwolka.shop/feeds/merkandi.xml" | head -n 5
+          echo "Smoke test PASSED."

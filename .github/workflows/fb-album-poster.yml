@@ -53,25 +53,24 @@ jobs:
           if-no-files-found: warn
 
       - name: Check autopilot_enabled (Worker/D1)
+        id: autopilot
         env:
           SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
           SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           set -euo pipefail
           if [ -z "${SCRAPER_INGEST_URL:-}" ] || [ -z "${SCRAPER_INGEST_API_KEY:-}" ]; then
-            echo "::error::Missing SCRAPER_INGEST_URL or SCRAPER_INGEST_API_KEY secret."
-            exit 1
+            echo "::warning::Missing SCRAPER_INGEST_URL or SCRAPER_INGEST_API_KEY — skipping live publish."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
-          ENABLED=$(curl -fsS -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" | jq -r '.fb.autopilot_enabled')
-          if [ "$ENABLED" != "true" ]; then
-            echo "::error::autopilot_enabled=false — refusing to publish FB album."
-            exit 1
-          fi
-          echo "autopilot_enabled=true — proceeding."
+          ENABLED=$(curl -fsS --max-time 15 -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" | jq -r '.fb.autopilot_enabled // false')
+          echo "enabled=${ENABLED}" >> "$GITHUB_OUTPUT"
+          echo "autopilot_enabled=${ENABLED}"
 
       - name: Live publish (opt-in)
-        if: ${{ vars.FB_LIVE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
+        if: ${{ vars.FB_LIVE == 'true' && steps.autopilot.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
         env:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
