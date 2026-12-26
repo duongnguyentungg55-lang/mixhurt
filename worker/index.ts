@@ -615,10 +615,8 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
 const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v4";
 const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v2";
 const MERKANDI_FEED_CACHE_URL = "https://mixhurtwolka.shop/__cache/merkandi-xml-v1";
-const WHATSAPP_DISPLAY = "+48 880 659 992";
-const WHATSAPP_URL = "https://wa.me/48880659992";
 const MESSENGER_URL = "https://m.me/61597170003642";
-const UNIFIED_FIRST_COMMENT_FOOTER = `🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp (${WHATSAPP_DISPLAY}): ${WHATSAPP_URL}\n📩 Messenger: ${MESSENGER_URL}`;
+const UNIFIED_FIRST_COMMENT_FOOTER = `🔗 Sklep internetowy: https://mixhurtwolka.shop\n📩 Messenger: ${MESSENGER_URL}`;
 const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
 const IMAGE_SEARCH_RATE_LIMIT = 12;
 const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
@@ -7800,8 +7798,8 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   }
 
   function messengerDetectLanguage(text: string): "pl" | "vi" | "en" {
-    const viKw = ["giá", "sản phẩm", "hàng", "mua", "bao nhiêu", "liên hệ", "whatsapp", "zalo", "thùng", "palet"];
-    const plKw = ["cena", "produkt", "towar", "kupić", "ile kosztuje", "kontakt", "whatsapp", "hurtowy", "karton", "sztuki"];
+    const viKw = ["giá", "sản phẩm", "hàng", "mua", "bao nhiêu", "liên hệ", "messenger", "thùng", "palet"];
+    const plKw = ["cena", "produkt", "towar", "kupić", "ile kosztuje", "kontakt", "messenger", "hurtowy", "karton", "sztuki"];
     const lower = text.toLowerCase();
     let v = 0, p = 0;
     for (const kw of viKw) if (lower.includes(kw)) v++;
@@ -7820,10 +7818,10 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   ): Promise<string> {
     if (!env.AI) {
       return language === "pl"
-        ? `Dziękujemy za wiadomość! Skontaktuj się hurtowo przez WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) lub stronę mixhurtwolka.shop.`
+        ? `Dziękujemy za wiadomość! Skontaktuj się hurtowo przez Messenger (${MESSENGER_URL}) lub stronę mixhurtwolka.shop.`
         : language === "vi"
-          ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Vui lòng liên hệ WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) hoặc mixhurtwolka.shop để hỏi giá sỉ.`
-          : `Thank you for messaging Mix Hurt Wolka! Please contact WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) or mixhurtwolka.shop for wholesale prices.`;
+          ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Vui lòng liên hệ Messenger (${MESSENGER_URL}) hoặc mixhurtwolka.shop để hỏi giá sỉ.`
+          : `Thank you for messaging Mix Hurt Wolka! Please contact Messenger (${MESSENGER_URL}) or mixhurtwolka.shop for wholesale prices.`;
     }
 
     const histText = history.map((h) => `${h.role}: ${h.content}`).join("\n");
@@ -7838,7 +7836,7 @@ app.post("/api/admin/fb/auto-post", async (c) => {
 
   ZASADY BEZWZGLĘDNE:
   1. ${langInstruction}
-  2. NIGDY nie podawaj cen hurtowych, zł, PLN, VAT, netto ani brutto. Kieruj klienta do WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) lub mixhurtwolka.shop.
+  2. NIGDY nie podawaj cen hurtowych, zł, PLN, VAT, netto ani brutto. Kieruj klienta do Messenger (${MESSENGER_URL}) lub mixhurtwolka.shop.
   3. Zapytaj klienta o: ilość kartonów/palet, typ towaru (Zabawki/AGD/Inne) oraz adres dostawy (Polska/UE).
   4. Styl: profesjonalny, przyjazny, skłaniający do kontaktu hurtowego i złożenia zamówienia.
   5. Odpowiedź krótka — maksymalnie 4-5 zdań.
@@ -7860,10 +7858,10 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     } catch { /* fallback below */ }
 
     return language === "pl"
-      ? `Dziękujemy za wiadomość! Aby poznać hurtowe ceny i dostępność, napisz na WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) lub odwiedź mixhurtwolka.shop. Jaka ilość kartonów/palet Cię interesuje i jaki adres dostawy?`
+      ? `Dziękujemy za wiadomość! Aby poznać hurtowe ceny i dostępność, napisz na Messenger (${MESSENGER_URL}) lub odwiedź mixhurtwolka.shop. Jaka ilość kartonów/palet Cię interesuje i jaki adres dostawy?`
       : language === "vi"
-        ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Để biết giá sỉ và sẵn có, vui lòng nhắn WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) hoặc ghé mixhurtwolka.shop. Bạn quan tâm loại hàng nào và số lượng thùng/palet, giao đến đâu?`
-        : `Thank you for messaging Mix Hurt Wolka! For wholesale prices and availability, WhatsApp ${WHATSAPP_DISPLAY} (${WHATSAPP_URL}), Messenger (${MESSENGER_URL}) or visit mixhurtwolka.shop. What quantity of cartons/pallets and delivery address?`;
+        ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Để biết giá sỉ và sẵn có, vui lòng nhắn Messenger (${MESSENGER_URL}) hoặc ghé mixhurtwolka.shop. Bạn quan tâm loại hàng nào và số lượng thùng/palet, giao đến đâu?`
+        : `Thank you for messaging Mix Hurt Wolka! For wholesale prices and availability, message us on Messenger (${MESSENGER_URL}) or visit mixhurtwolka.shop. What quantity of cartons/pallets and delivery address?`;
   }
 
   function messengerEscapeHtml(text: string): string {
@@ -8392,13 +8390,13 @@ app.get("/api/internal/bot/price", async (c) => {
   let suggestedReplyPl = "";
   if (decision === "ASK_ADMIN" || decision === "BELOW_FLOOR_ASK_ADMIN" || decision === "NOT_FOUND") {
     suggestedReplyPl =
-      "Zapytaj o cenę hurtową — napisz na WhatsApp +48 880 659 992 lub odwiedź mixhurtwolka.shop.";
+      `Zapytaj o cenę hurtową — napisz na Messenger (${MESSENGER_URL}) lub odwiedź mixhurtwolka.shop.`;
   } else if (decision === "OUT_OF_STOCK") {
     suggestedReplyPl =
-      "Produkt jest wyprzedany. Zapytaj o dostępność na WhatsApp +48 880 659 992.";
+      `Produkt jest wyprzedany. Zapytaj o dostępność na Messenger (${MESSENGER_URL}).`;
   } else {
     suggestedReplyPl =
-      `Cena hurtowa: ${pack_price?.toFixed(2)} PLN za opakowanie. Napisz na WhatsApp +48 880 659 992.`;
+      `Cena hurtowa: ${pack_price?.toFixed(2)} PLN za opakowanie. Napisz na Messenger (${MESSENGER_URL}).`;
   }
 
   return c.json({

@@ -172,7 +172,7 @@
             </span>
           </div>
           <p class="text-[11px] sm:text-xs text-mhw-muted flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span class="hidden sm:inline">Wólka Kosowska • +48 880 659 992</span>
+            <span class="hidden sm:inline">Wólka Kosowska • Messenger</span>
             <span class="inline-flex items-center gap-1 text-mhw-lime">
               <span class="w-2 h-2 rounded-full bg-mhw-lime live-dot"></span>
               <span id="activeModelBadge" class="font-mono text-[10px] sm:text-[11px]">gemini-4-hydrogen</span>
@@ -392,7 +392,7 @@
                 <i data-lucide="share-2" class="w-4 h-4 text-mhw-lime"></i>
                 Trình Soạn & Đăng Bài Fanpage Hurtownia MixHurt Wólka
               </h2>
-              <p class="text-xs text-mhw-muted mt-0.5">100% Język Polski B2B • Ẩn giá công khai • Hotline +48 880 659 992 & CTA Messenger/WhatsApp</p>
+              <p class="text-xs text-mhw-muted mt-0.5">100% Język Polski B2B • Ẩn giá công khai • CTA Messenger</p>
             </div>
             <a href="https://www.facebook.com/mixhurtwolka" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-[#1877F2]/15 hover:bg-[#1877F2]/25 text-[#4599FF] border border-[#1877F2]/30 text-xs font-semibold flex items-center gap-1.5 transition">
               <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
@@ -473,8 +473,8 @@
             <div class="xl:col-span-7 space-y-3">
               <!-- Quick Snippets -->
               <div class="flex flex-wrap gap-1.5">
-                <button type="button" onclick="FBComposer.insertSnippet('\n💬 Napisz do nas na Messengerze lub WhatsApp — zapytaj o cenę hurtową!\n📞 Telefon: +48 880 659 992')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-mhw-lime border border-mhw-border">
-                  + CTA & SĐT +48 880 659 992
+                <button type="button" onclick="FBComposer.insertSnippet('\n💬 Napisz do nas na Messengerze — zapytaj o cenę hurtową!')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-mhw-lime border border-mhw-border">
+                  + CTA Messenger
                 </button>
                 <button type="button" onclick="FBComposer.insertSnippet('\n📦 Sprzedaż hurtowa – całe kartony oraz palety.')" class="px-2 py-1 rounded bg-mhw-elevated hover:bg-mhw-border text-[11px] text-gray-300 border border-mhw-border">
                   + Kartony & Palety
@@ -507,7 +507,7 @@
                     </span>
                     <span id="fbFirstCommentCharCount" class="text-[10px] font-mono text-mhw-muted">0 ký tự</span>
                   </div>
-                  <textarea id="fbFirstComment" rows="10" oninput="AntiShadowban.check()" placeholder="Link sản phẩm mixhurtwolka.shop + link WhatsApp + địa chỉ ul. Nadrzeczna 16, Wólka Kosowska (đăng trễ 45s sau bài chính)..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-sky-400"></textarea>
+                  <textarea id="fbFirstComment" rows="10" oninput="AntiShadowban.check()" placeholder="Link sản phẩm mixhurtwolka.shop + link Messenger (https://m.me/61597170003642) + địa chỉ ul. Nadrzeczna 16, Wólka Kosowska (đăng trễ 45s sau bài chính)..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-sky-400"></textarea>
                 </div>
               </div>
 
@@ -1021,7 +1021,7 @@
         <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-extrabold text-white">Cảnh báo hệ thống (Bot 4 — Thay thế Telegram)</h2>
+              <h2 class="text-sm font-extrabold text-white">Cảnh báo hệ thống (Bot 4 — D1 Alerts)</h2>
               <p class="text-[11px] text-mhw-muted">Nguồn: /api/admin/alerts (admin session, no-store, tối đa 50 dòng). Polling 90s, tự dừng khi tab ẩn.</p>
             </div>
             <div class="flex items-center gap-2">
@@ -1061,7 +1061,7 @@
         <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-extrabold text-white">Trung tâm điều hành từng bộ Tool riêng lẻ (v6.1 Zero-VPS / No-Telegram)</h2>
+              <h2 class="text-sm font-extrabold text-white">Trung tâm điều hành từng bộ Tool riêng lẻ (v6.1 Zero-VPS)</h2>
               <p class="text-[11px] text-mhw-muted">Tất cả API đều bảo vệ bằng phiên Admin + CSRF + Timing-Safe X-API-Key. Không lộ secret ra trình duyệt.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -1324,11 +1324,7 @@
               <h3 class="text-sm font-extrabold text-white">0. Storefront, Liên hệ &amp; Quy tắc Giá</h3>
               <span class="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 text-[10px] font-mono">Zero-Markup 0% • Grosz</span>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label class="space-y-1">
-                <span class="text-mhw-muted">Số WhatsApp</span>
-                <input id="tsWhatsapp" type="text" placeholder="48880659992" class="w-full px-3 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
-              </label>
+            <div class="grid grid-cols-1 gap-3">
               <label class="space-y-1">
                 <span class="text-mhw-muted">Messenger Page ID / Username</span>
                 <input id="tsMessenger" type="text" placeholder="mixhurtwolka" class="w-full px-3 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
@@ -1497,7 +1493,7 @@
           <!-- Bot 4: Alerts & Audit -->
           <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
             <div class="flex items-center justify-between gap-2 border-b border-mhw-border pb-2">
-              <h3 class="text-sm font-extrabold text-white">4. Bot 4 — Cài đặt Cảnh báo &amp; Lưu trữ (No-Telegram)</h3>
+              <h3 class="text-sm font-extrabold text-white">4. Bot 4 — Cài đặt Cảnh báo &amp; Lưu trữ (D1 Alerts)</h3>
               <span class="px-2 py-0.5 rounded bg-mhw-bg border border-mhw-border text-mhw-muted text-[10px] font-mono">admin_alerts</span>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1884,10 +1880,10 @@
       const FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
       const SYSTEM_RULES_PL = `
-Jesteś głównym strategiem e-commerce B2B oraz copywriterem dla hurtowni Hurtownia MixHurt Wólka (Wólka Kosowska, Polska, strona główna: https://mixhurtwolka.shop, telefon/WhatsApp: +48 880 659 992, Facebook: https://www.facebook.com/mixhurtwolka).
+Jesteś głównym strategiem e-commerce B2B oraz copywriterem dla hurtowni Hurtownia MixHurt Wólka (Wólka Kosowska, Polska, strona główna: https://mixhurtwolka.shop, Facebook: https://www.facebook.com/mixhurtwolka).
 KRYTYCZNE ZASADY BIZNESOWE:
 1. WSZYSTKIE opisy produktów, tytuły, posty na Facebooka, hashtagi i wezwania do działania (CTA) MUSZĄ być napisane w 100% w naturalnym, profesjonalnym języku polskim handlowym B2B. Zero języka wietnamskiego lub angielskiego w treściach dla klienta.
-2. ZAKAZ PODAWANIA CEN PUBLICZNYCH w postach na Facebooka oraz w opisach SEO na stronę internetową! Nigdy nie obiecuj cen na stronie www. Zamiast ceny zawsze kieruj klienta naturalnie do WhatsApp/Messenger: "Zapytaj o cenę hurtową" lub "Zapytaj o ofertę na Messengerze lub WhatsApp (+48 880 659 992)".
+2. ZAKAZ PODAWANIA CEN PUBLICZNYCH w postach na Facebooka oraz w opisach SEO na stronę internetową! Nigdy nie obiecuj cen na stronie www. Zamiast ceny zawsze kieruj klienta naturalnie do Messengera: "Zapytaj o cenę hurtową" lub "Zapytaj o ofertę na Messengerze (https://m.me/61597170003642)".
 3. Podkreślaj sprzedaż hurtową (całe kartony oraz palety), szybką wysyłkę w 24h na terenie Polski i UE (kurier DPD, InPost oraz przesyłki za pobraniem – COD) oraz odbiór osobisty w Wólce Kosowskiej.
 4. Jeśli analizujesz zdjęcia z hurtowni, ignoruj znaki wodne obcych boksów i opisuj wyłącznie sam towar pod marką Hurtownia MixHurt Wólka.
 5. NIGDY nie zaczynaj posta od całych wyrażeń W WIELKICH LITERACH (np. "HIT SPRZEDAŻOWY:", "NOWOŚĆ TYGODNIA:"). Zacznij od naturalnego hooka w języku polskim.
@@ -2095,7 +2091,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
           throw new Error(data?.error || 'Lỗi Graph API khi đăng bài.');
         }
 
-        // BƯỚC 2: Tự động chờ 45 giây rồi thả First Comment (link sản phẩm + WhatsApp + địa chỉ)
+        // BƯỚC 2: Tự động chờ 45 giây rồi thả First Comment (link sản phẩm + Messenger + địa chỉ)
         if (firstComment) {
           await new Promise(resolve => setTimeout(resolve, 45000));
           try {
@@ -2258,10 +2254,10 @@ KRYTYCZNE ZASADY BIZNESOWE:
       let attachedImages = [];
 
       const TEMPLATES = {
-        official_intro: `🇵🇱 WITAMY NA OFICJALNYM PROFILU HURTOWNI MIXHURT WÓLKA! 📦\n\nSzukasz sprawdzonego dostawcy w Wólce Kosowskiej z szybką wysyłką i szerokim asortymentem na sezon? Zapraszamy do współpracy hurtowej!\n\n🔹 CO OFERUJEMY?\n✅ AGD i wyposażenie domu\n✅ Zabawki (m.in. modele autek, zestawy prezentowe)\n✅ Artykuły dekoracyjne, kubki i pomysły na prezenty\n✅ KOLEKCJA SEZONOWA – ozdoby, świecące domki i zestawy upominkowe ✨\n\n🔹 ZASADY WSPÓŁPRACY (B2B):\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i UE (kurier DPD, InPost oraz przesyłki za pobraniem – COD)\n📍 Lokalizacja: Wólka Kosowska\n\n🔹 JAK ZAMÓWIĆ LUB OTRZYMAĆ KATALOG?\n💬 Napisz do nas bezpośrednio na Messengerze lub WhatsApp (zapytaj o cenę hurtową!)\n📞 Telefon: +48 880 659 992\n🌐 Katalog: https://mixhurtwolka.shop\n\n#WólkaKosowska #MixHurtWolka #HurtowniaWielobranżowa #HurtowniaAGD #HurtowniaZabawek #SprzedażHurtowa #Kartony #Palety #ZaopatrzenieSklepów #HurtPolska`,
-        new_arrival: `🔥 NOWA DOSTAWA AGD I WYPOSAŻENIA DOMU W HURTOWNI MIXHURT WÓLKA! 🔥\n\nŚwieża partia hitów sprzedażowych już dostępna od ręki w naszym magazynie w Wólce Kosowskiej! Wysoka jakość, atrakcyjne opakowania detaliczne i wysoka marża dla Twojego sklepu.\n\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i UE (kurier DPD, InPost, COD)\n📍 Odbiór osobisty: Wólka Kosowska\n\n💬 Zapytaj o cenę hurtową i pełny katalog na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop\n\n#MixHurtWolka #WólkaKosowska #HurtowniaAGD #WyposażenieDomu #NowaDostawa #B2BPolska #Kartony #Palety`,
-        toys_seasonal: `🎁 HIT SEZONU: ZABAWKI I ZESTAWY PREZENTOWE W HURTOWNI MIXHURT WÓLKA! 🚗✨\n\nZatowaruj swój sklep w najlepiej rotujące modele autek, zabawki edukacyjne, kubki oraz gotowe zestawy upominkowe poszukiwane przez klientów w całej Polsce i UE!\n\n📦 Sprzedaż wyłącznie hurtowa: pełne kartony i palety\n🚚 Ekspresowa wysyłka w 24h (DPD / InPost / Przesyłka pobraniowa COD)\n🧾 Wystawiamy faktury VAT\n\n💬 Napisz na Messengerze lub WhatsApp — zapytaj o cenę hurtową!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop\n\n#HurtowniaZabawek #ZestawyPrezentowe #MixHurtWolka #WólkaKosowska #SprzedażHurtowa #ZaopatrzenieSklepów #HurtPolska`,
-        clearance: `⚡ ZATOWAROWANIE B2B — PEŁNE KARTONY I PALETY GOTOWE DO WYSYŁKI W 24H! ⚡\n\nSzukasz stałego dostawcy AGD, zabawek i artykułów dekoracyjnych prosto z Wólki Kosowskiej? W MixHurt Wólka realizujemy zamówienia hurtowe tego samego dnia!\n\n✅ Towar dostępny od ręki w magazynie\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i całej Unii Europejskiej (DPD, InPost, COD)\n\n💬 Zapytaj o cenę hurtową na Messengerze lub WhatsApp!\n📞 Telefon: +48 880 659 992\n🌐 https://mixhurtwolka.shop\n\n#MixHurtWolka #WólkaKosowska #HurtowniaWielobranżowa #Kartony #Palety #B2BEU #DostawcaB2B`
+        official_intro: `🇵🇱 WITAMY NA OFICJALNYM PROFILU HURTOWNI MIXHURT WÓLKA! 📦\n\nSzukasz sprawdzonego dostawcy w Wólce Kosowskiej z szybką wysyłką i szerokim asortymentem na sezon? Zapraszamy do współpracy hurtowej!\n\n🔹 CO OFERUJEMY?\n✅ AGD i wyposażenie domu\n✅ Zabawki (m.in. modele autek, zestawy prezentowe)\n✅ Artykuły dekoracyjne, kubki i pomysły na prezenty\n✅ KOLEKCJA SEZONOWA – ozdoby, świecące domki i zestawy upominkowe ✨\n\n🔹 ZASADY WSPÓŁPRACY (B2B):\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i UE (kurier DPD, InPost oraz przesyłki za pobraniem – COD)\n📍 Lokalizacja: Wólka Kosowska\n\n🔹 JAK ZAMÓWIĆ LUB OTRZYMAĆ KATALOG?\n💬 Napisz do nas bezpośrednio na Messengerze (zapytaj o cenę hurtową!)\n🌐 Katalog: https://mixhurtwolka.shop\n\n#WólkaKosowska #MixHurtWolka #HurtowniaWielobranżowa #HurtowniaAGD #HurtowniaZabawek #SprzedażHurtowa #Kartony #Palety #ZaopatrzenieSklepów #HurtPolska`,
+        new_arrival: `🔥 NOWA DOSTAWA AGD I WYPOSAŻENIA DOMU W HURTOWNI MIXHURT WÓLKA! 🔥\n\nŚwieża partia hitów sprzedażowych już dostępna od ręki w naszym magazynie w Wólce Kosowskiej! Wysoka jakość, atrakcyjne opakowania detaliczne i wysoka marża dla Twojego sklepu.\n\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i UE (kurier DPD, InPost, COD)\n📍 Odbiór osobisty: Wólka Kosowska\n\n💬 Zapytaj o cenę hurtową i pełny katalog na Messengerze!\n🌐 https://mixhurtwolka.shop\n\n#MixHurtWolka #WólkaKosowska #HurtowniaAGD #WyposażenieDomu #NowaDostawa #B2BPolska #Kartony #Palety`,
+        toys_seasonal: `🎁 HIT SEZONU: ZABAWKI I ZESTAWY PREZENTOWE W HURTOWNI MIXHURT WÓLKA! 🚗✨\n\nZatowaruj swój sklep w najlepiej rotujące modele autek, zabawki edukacyjne, kubki oraz gotowe zestawy upominkowe poszukiwane przez klientów w całej Polsce i UE!\n\n📦 Sprzedaż wyłącznie hurtowa: pełne kartony i palety\n🚚 Ekspresowa wysyłka w 24h (DPD / InPost / Przesyłka pobraniowa COD)\n🧾 Wystawiamy faktury VAT\n\n💬 Napisz na Messengerze — zapytaj o cenę hurtową!\n🌐 https://mixhurtwolka.shop\n\n#HurtowniaZabawek #ZestawyPrezentowe #MixHurtWolka #WólkaKosowska #SprzedażHurtowa #ZaopatrzenieSklepów #HurtPolska`,
+        clearance: `⚡ ZATOWAROWANIE B2B — PEŁNE KARTONY I PALETY GOTOWE DO WYSYŁKI W 24H! ⚡\n\nSzukasz stałego dostawcy AGD, zabawek i artykułów dekoracyjnych prosto z Wólki Kosowskiej? W MixHurt Wólka realizujemy zamówienia hurtowe tego samego dnia!\n\n✅ Towar dostępny od ręki w magazynie\n📦 Sprzedaż hurtowa – całe kartony oraz palety\n🚚 Wysyłka w 24h na terenie Polski i całej Unii Europejskiej (DPD, InPost, COD)\n\n💬 Zapytaj o cenę hurtową na Messengerze!\n🌐 https://mixhurtwolka.shop\n\n#MixHurtWolka #WólkaKosowska #HurtowniaWielobranżowa #Kartony #Palety #B2BEU #DostawcaB2B`
       };
 
       const applyTemplate = (key) => {
@@ -2392,7 +2388,7 @@ KRYTYCZNE ZASADY BIZNESOWE:
             ? '- NIE wstawiaj ŻADNYCH linków URL (ani https://...) w treści głównego posta! Linki do sprawdzenia ceny każdego produktu są przypisane bezpośrednio w opisie każdego zdjęcia — napisz wyraźnie w poście: "👇 Kliknij w wybrane zdjęcie, aby otworzyć link produktu i sprawdzić aktualną cenę hurtową!"'
             : '- ZERO cen publicznych w treści posta!';
 
-          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie dla tematu: "${topic}"\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n${linkRule}\n- ZERO cen publicznych w treści głównego posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Sekcja "Logistyka i dostawa" skróć do 1-2 krótkich linii, za każdym razem zmieniaj sposób przekazywania.\n- 70% treści to mocne strony produktu dla właścicieli sklepów Live i butików oraz opis pakietów/kartonów.\n- Nie zaczynaj od WIELKICH LITER (np. "HIT SPRZEDAŻOWY:"). Użyj naturalnego hooka po polsku.\n- Ogranicz do 3-5 emoji i 3-5 hashtagów SEO niszowych (#hurtowniawolka #wolkakosowska #odziezhurt #hurtb2b #hitnalive).\n- Zakończ CTA: "💬 Zapytaj o ofertę na Messengerze lub WhatsApp! 📞 Telefon: +48 880 659 992" (bez linków w treści głównej!).\n- Zwróć wynik w formacie:\nPOST_GŁÓWNY:\n[treść posta głównego bez linków i cen]\n\nKOMENTARZ_PIERWSZY:\n[link do mixhurtwolka.shop + link WhatsApp + adres ul. Nadrzeczna 16, Wólka Kosowska]\n- Zwróć wyłącznie gotową treść bez wstępu.`;
+          const prompt = `${GeminiService.SYSTEM_RULES_PL}\n\nSprawdź informacje o produkcie dla tematu: "${topic}"\nNapisz angażujący, sprzedażowy post B2B na fanpage Facebook "Hurtownia MixHurt Wólka" w 100% po polsku.\nZASADY OBOWIĄZKOWE:\n${linkRule}\n- ZERO cen publicznych w treści głównego posta!\n- Zaznacz sprzedaż hurtową (całe kartony oraz palety) i wysyłkę 24h w Polsce i UE (DPD, InPost, COD).\n- Sekcja "Logistyka i dostawa" skróć do 1-2 krótkich linii, za każdym razem zmieniaj sposób przekazywania.\n- 70% treści to mocne strony produktu dla właścicieli sklepów Live i butików oraz opis pakietów/kartonów.\n- Nie zaczynaj od WIELKICH LITER (np. "HIT SPRZEDAŻOWY:"). Użyj naturalnego hooka po polsku.\n- Ogranicz do 3-5 emoji i 3-5 hashtagów SEO niszowych (#hurtowniawolka #wolkakosowska #odziezhurt #hurtb2b #hitnalive).\n- Zakończ CTA: "💬 Zapytaj o ofertę na Messengerze!" (bez linków w treści głównej!).\n- Zwróć wynik w formacie:\nPOST_GŁÓWNY:\n[treść posta głównego bez linków i cen]\n\nKOMENTARZ_PIERWSZY:\n[link do mixhurtwolka.shop + link Messenger https://m.me/61597170003642 + adres ul. Nadrzeczna 16, Wólka Kosowska]\n- Zwróć wyłącznie gotową treść bez wstępu.`;
 
 
           const result = await GeminiService.callWithRetry({
@@ -2691,7 +2687,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
       "internalRetailPln": "Cena detaliczna na Allegro/Empik (np. 49,99 PLN brutto)",
       "trendReasonPl": "Krótkie uzasadnienie trendu na rynku PL i w grupach FB po polsku (2 zdania)",
       "duplicateCheck14d": "Czy produkt nie był publikowany w ciągu ostatnich 14 dni (tak/nie)",
-      "fbPostPl": "Gotowy, pełny post sprzedażowy B2B na Facebooka po polsku dla Hurtownia MixHurt Wólka (BEZ PODAWANIA CEN, całe kartony/palety, wysyłka 24h DPD/InPost/COD, CTA Messenger + tel. +48 880 659 992, link https://mixhurtwolka.shop)"
+      "fbPostPl": "Gotowy, pełny post sprzedażowy B2B na Facebooka po polsku dla Hurtownia MixHurt Wólka (BEZ PODAWANIA CEN, całe kartony/palety, wysyłka 24h DPD/InPost/COD, CTA Messenger, link https://mixhurtwolka.shop)"
     }
   ]
 }`;
@@ -3056,8 +3052,8 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         if (!item) return;
         // Đưa bài chính vào textarea chính (không link, không giá)
         document.getElementById('fbPostText').value = item.fbPostPl;
-        // Đưa link + WhatsApp + địa chỉ vào First Comment
-        const firstComment = `🌐 Xem sản phẩm: https://mixhurtwolka.shop\n💬 Zapytaj o cenę hurtową przez WhatsApp lub Messenger\n🏪 Hurtownia MixHurt Wólka, ul. Nadrzeczna 16, Wólka Kosowska`;
+        // Đưa link + Messenger + địa chỉ vào First Comment
+        const firstComment = `🌐 Xem sản phẩm: https://mixhurtwolka.shop\n💬 Zapytaj o cenę hurtową przez Messenger (https://m.me/61597170003642)\n🏪 Hurtownia MixHurt Wólka, ul. Nadrzeczna 16, Wólka Kosowska`;
         document.getElementById('fbFirstComment').value = firstComment;
         // Cập nhật bộ đếm ký tự
         document.getElementById('fbMainCharCount').textContent = item.fbPostPl.length + ' znaków';
@@ -3175,8 +3171,8 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
   "internalMarketPln": "Porównanie z rynkiem PL / Allegro / mixhurtwolka.shop",
   "marginAssessment": "Krótka ocena marży i potencjału rotacji (dla właściciela)",
   "polishSeoTitle": "Tytuł produktu na stronę mixhurtwolka.shop po polsku (BEZ CENY)",
-  "polishWebDescription": "Profesjonalny opis produktu B2B na stronę internetową mixhurtwolka.shop w 100% po polsku (cechy produktu, pakowanie karton/paleta, wysyłka 24h DPD/InPost/COD, CTA Messenger + tel. +48 880 659 992 — BEZ PODAWANIA CEN)",
-  "polishFbCaption": "Gotowy post sprzedażowy B2B na Facebooka Hurtownia MixHurt Wólka w 100% po polsku (BEZ PODAWANIA CEN, CTA Messenger + tel. +48 880 659 992, link https://mixhurtwolka.shop, hashtagi)"
+  "polishWebDescription": "Profesjonalny opis produktu B2B na stronę internetową mixhurtwolka.shop w 100% po polsku (cechy produktu, pakowanie karton/paleta, wysyłka 24h DPD/InPost/COD, CTA Messenger — BEZ PODAWANIA CEN)",
+  "polishFbCaption": "Gotowy post sprzedażowy B2B na Facebooka Hurtownia MixHurt Wólka w 100% po polsku (BEZ PODAWANIA CEN, CTA Messenger, link https://mixhurtwolka.shop, hashtagi)"
 }`;
 
           const parts = [{ text: prompt }];
@@ -3418,7 +3414,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             let statusMsg = `Đã soạn bài ${slot} lúc ${new Date().toLocaleTimeString('vi-VN')}`;
             if (cfg.fbPageId && cfg.fbToken && cfg.fbToken.startsWith('EAA')) {
               const firstComment = `🌐 Xem sản phẩm: https://mixhurtwolka.shop
-💬 Zapytaj o cenę hurtową przez WhatsApp: wa.me/84909999999 lub Messenger: m.me/mixhurtwolka
+💬 Zapytaj o cenę hurtową przez Messenger: https://m.me/61597170003642
 🏪 Hurtownia MixHurt Wólka, ul. Nadrzeczna 16, Wólka Kosowska`;
               const pub = await MetaGraphService.publishPost(topPost, [], null, firstComment);
               statusMsg += ` & ĐĂNG LÊN PAGE (ID: ${pub.id})`;
@@ -3460,7 +3456,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
     + "KROK 2: Sprawdź dopasowanie i ofertę na stronie https://mixhurtwolka.shop (jeśli danego produktu nie ma na mixhurtwolka.shop, sprawdź wewnętrzną bazę dostawców). "
     + "KROK 3: Napisz JEDEN gotowy post sprzedażowy B2B na Facebooka w 100% po polsku. "
     + "ZASADY: ZERO cen publicznych w poście! Podkreśl sprzedaż hurtową (całe kartony oraz palety), wysyłkę w 24h na terenie Polski i UE (DPD, InPost, COD). "
-    + "Zakończ CTA: '💬 Napisz do nas na Messengerze lub WhatsApp — zapytaj o cenę hurtową! 📞 Telefon: +48 880 659 992 🌐 https://mixhurtwolka.shop' oraz hashtagami #WólkaKosowska #MixHurtWolka #SprzedażHurtowa. "
+    + "Zakończ CTA: '💬 Napisz do nas na Messengerze — zapytaj o cenę hurtową! 🌐 https://mixhurtwolka.shop' oraz hashtagami #WólkaKosowska #MixHurtWolka #SprzedażHurtowa. "
     + "Zwróć wyłącznie treść posta bez żadnego wstępu.";
 
   var geminiUrl = "https://generativelanguage.googleapis.com/v1beta/models/${modelVal}:generateContent";
@@ -3608,7 +3604,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         const priceBrutto = ((product.pack_price || 0) * 1.23).toFixed(2).replace('.', ',') + ' zł';
         const pack = product.pack_size || 0;
         const sku = product.sku || '';
-        const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: https://wa.me/48880659992\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller #${sku.replace(/[^A-Za-z0-9]/g, '')}`;
+        const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: https://m.me/61597170003642\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller #${sku.replace(/[^A-Za-z0-9]/g, '')}`;
 
         navigator.clipboard.writeText(fbText).then(() => {
           showToast('Đã copy nội dung đăng Facebook!', 'success');
@@ -3804,7 +3800,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           `${hook} — ${name} już dostępne od ręki w hurtowni MixHurt Wólka.`,
           `📦 Pakiet hurtowy: ${pack} szt. | SKU: ${sku}`,
           `🏪 Sprzedaż hurtowa B2B (kartony oraz palety), wysyłka 24h PL & UE (DPD, InPost, COD).`,
-          `📩 Zapytaj o cenę hurtową przez WhatsApp lub Messenger — bez podawania cen publicznych.`,
+          `📩 Zapytaj o cenę hurtową przez Messenger — bez podawania cen publicznych.`,
           `#hurtowniawolka #wolkakosowska #${sku.replace(/[^A-Za-z0-9]/g, '')} #hurtb2b #${cat.replace(/\s+/g, '').toLowerCase()} #hitnalive`
         ].join('\n');
         return post;
@@ -5287,7 +5283,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             const st = d.store || {};
             const fb = d.facebook || {};
 
-            setVal('tsWhatsapp', st.whatsapp || '48880659992');
+            /* WhatsApp UI removed; Messenger is primary channel */
             setVal('tsMessenger', st.messengerId || 'mixhurtwolka');
             setVal('tsAnnouncement', st.announcementText || '');
             setVal('tsNewAdminPass', '');
@@ -5453,7 +5449,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
 
           const saveStorefront = async () => {
             const badge = document.getElementById('tsStatusBadge');
-            const wa = document.getElementById('tsWhatsapp')?.value.trim();
+            const wa = '';
             const msg = document.getElementById('tsMessenger')?.value.trim();
             const ann = document.getElementById('tsAnnouncement')?.value.trim();
             const np = document.getElementById('tsNewAdminPass')?.value || '';
@@ -5462,7 +5458,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 body: JSON.stringify({
-                  whatsapp: wa,
+                  ...(wa ? { whatsapp: wa } : {}),
                   messengerId: msg,
                   announcementText: ann,
                   ...(np ? { newPassword: np } : {}),
@@ -5481,7 +5477,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             if (!window.confirm('Khôi phục biểu mẫu cài đặt Tool về mặc định chuẩn v3.0? (Bấm "Lưu cài đặt Tool (D1)" để ghi vào DB)')) return;
             applyToForm({
               settings: {},
-              store: { whatsapp: '48880659992', messengerId: 'mixhurtwolka', announcementText: '' },
+              store: { messengerId: '61597170003642', announcementText: '' },
               facebook: { pageId: '1487853314410075', hasToken: false },
               baselineMarker: { since_date: '2026-12-24' },
             });
