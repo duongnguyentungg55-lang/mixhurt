@@ -3,6 +3,7 @@ name: Daily Scrape Zero-VPS
 on:
   schedule:
     - cron: "0 5 * * *" # 06:00 CET (zima) / 07:00 CEST
+    - cron: "0 12 * * *" # 13:00 CET / 14:00 CEST — lần chạy thứ hai
   workflow_dispatch:
 
 concurrency:
@@ -33,7 +34,7 @@ jobs:
         working-directory: scraper-engine
         run: python -m scraper_engine.cli --mode check
 
-      - name: Test scraper modules (Slow Mode, locations, cipher, images)
+      - name: Test scraper modules (Slow Mode, locations, cipher, images, multi-source)
         working-directory: scraper-engine
         run: python -m pytest -q tests
 
@@ -42,44 +43,54 @@ jobs:
         continue-on-error: true
         run: python -m scraper_engine.cli --mode probe
 
-      # Slow Mode: 1 request, 5-12 s delay, stop on 403/429/CAPTCHA.
+      # Multi-source Slow Mode: ~100 SP/day, per-source cap 40, priority order
+      # from sources.json, checkpointed anti-bot pauses, internal cipher
+      # proposals, capped slow image prep. Ingest is a separate step below.
       # continue-on-error keeps the run green when a source is temporarily
-      # blocked; the ingest step below then skips because no JSONL is written.
-      - name: Crawl delta (Slow Mode)
+      # blocked; the checkpoint skips it until cooldown.
+      - name: Reset delta outputs
+        working-directory: scraper-engine
+        run: |
+          rm -f out/offers.jsonl out/offers_index.json out/crawler_meta.json out/cipher_proposals.jsonl
+
+      - name: Multi-source pipeline (Slow Mode, 100 SP/day, no ingest)
         working-directory: scraper-engine
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
-          python -m scraper_engine.cli --mode crawl \
-            --source wc \
-            --max-items 50 \
+          python -m scraper_engine.cli --mode pipeline \
+            --source all \
+            --max-items 100 \
+            --per-source-max 40 \
             --output out/offers.jsonl \
-            --meta out/crawler_meta.json
+            --meta out/crawler_meta.json \
+            --index out/offers_index.json \
+            --checkpoint out/paused_antibot.json \
+            --proposals out/cipher_proposals.jsonl \
+            --images-dir out/images \
+            --images-limit 20 \
+            --skip-ingest
 
-      - name: Ingest delta (if present)
+      - name: Ingest delta
         working-directory: scraper-engine
-        if: hashFiles('scraper-engine/out/offers.jsonl') != ''
+        if: always()
         env:
           SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
           SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
-          GOOGLE_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           set -euo pipefail
           if [ ! -s out/offers.jsonl ]; then
-            echo "offers.jsonl missing or empty — ingest skipped."
-            exit 0
+            echo "::error::out/offers.jsonl missing or empty — nothing to ingest."
+            exit 1
           fi
           if [ -z "${SCRAPER_INGEST_URL:-}" ] || [ -z "${SCRAPER_INGEST_API_KEY:-}" ]; then
-            {
-              echo "## ⚠️ Ingest skipped"
-              echo ""
-              echo "Missing \`SCRAPER_INGEST_URL\` / \`SCRAPER_INGEST_API_KEY\` secrets."
-              echo "\`offers.jsonl\` has $(wc -l < out/offers.jsonl) ready row(s) for the next run."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "Ingest skipped: SCRAPER_INGEST_URL / SCRAPER_INGEST_API_KEY not configured"
-            exit 0
+            echo "::error::Missing SCRAPER_INGEST_URL or SCRAPER_INGEST_API_KEY secret."
+            exit 1
           fi
-          python -m scraper_engine.cli --mode ingest --input out/offers.jsonl
+          python -m scraper_engine.cli --mode ingest \
+            --input out/offers.jsonl \
+            --index out/offers_index.json \
+            --source all
 
       - name: Crawl summary
         working-directory: scraper-engine
@@ -89,18 +100,36 @@ jobs:
             python3 scripts/crawl_summary.py out/crawler_meta.json >> "$GITHUB_STEP_SUMMARY"
           else
             {
-              echo "## Crawl summary (wc)"
+              echo "## Crawl summary"
               echo ""
-              echo "No crawler_meta.json — crawl did not run or crashed."
+              echo "No crawler_meta.json — pipeline did not run or crashed."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Pipeline summary
+      - name: Multi-source / checkpoint / proposals summary
         working-directory: scraper-engine
+        if: always()
         run: |
-          if [ -f out/offers.jsonl ]; then
-            echo "Delta offers: $(wc -l < out/offers.jsonl) records — ingest step ran."
-          else
-            echo "No scraper-engine/out/offers.jsonl: ingest skipped."
-            echo "This workflow crawls the wc (wolka-centrum.eu) source; a producer/crawler step is required to create new offers before ingest."
-          fi
+          {
+            echo "## Multi-source pipeline"
+            echo ""
+            if [ -f out/offers_index.json ]; then
+              echo "- Sources in index: $(jq -r '.sources | length' out/offers_index.json 2>/dev/null || echo '?')"
+              echo "- Offers in delta: $(wc -l < out/offers.jsonl 2>/dev/null || echo 0)"
+            else
+              echo "- No offers_index.json (nothing crawled or crawl empty)."
+            fi
+            if [ -f out/paused_antibot.json ]; then
+              echo "- Paused sources: $(jq -r '.sources | keys | join(", ")' out/paused_antibot.json 2>/dev/null || echo 'see checkpoint')"
+            else
+              echo "- No paused_antibot checkpoint."
+            fi
+            if [ -f out/cipher_proposals.jsonl ]; then
+              echo "- Cipher proposals (internal, proposed): $(wc -l < out/cipher_proposals.jsonl)"
+            else
+              echo "- No cipher proposals file."
+            fi
+            if [ -f out/images/manifest.jsonl ]; then
+              echo "- Prepared images: $(wc -l < out/images/manifest.jsonl)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
