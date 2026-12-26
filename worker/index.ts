@@ -1131,6 +1131,7 @@ app.post("/api/admin/scraper/ingest", async (c) => {
   // Process items in D1 batches (chunks of 20 to stay well under param & statement limits)
   const chunkSize = 20;
   let importedCount = 0;
+  let skippedNoPrice = 0;
 
   for (let i = 0; i < items.length; i += chunkSize) {
     const chunk = items.slice(i, i + chunkSize);
@@ -1143,7 +1144,12 @@ app.post("/api/admin/scraper/ingest", async (c) => {
       const name = (item.name || "").trim() || sku;
       const category = normalizeCategory(item.category, "Odzież");
       const packSize = Math.max(1, Math.floor(Number(item.pack_size) || 1));
-      const packPrice = Math.max(0.01, Math.round((Number(item.pack_price) || Number(item.sell_netto_pln) || 10) * 100) / 100);
+      const rawPackPrice = Number(item.pack_price ?? item.sell_netto_pln ?? 0);
+      if (!Number.isFinite(rawPackPrice) || rawPackPrice <= 0) {
+        skippedNoPrice += 1;
+        continue;
+      }
+      const packPrice = Math.round(rawPackPrice * 100) / 100;
       const isHotHit = item.is_hot_hit ? 1 : 0;
       const hotScore = Math.max(0, Math.floor(Number(item.hot_score) || (isHotHit ? 90 : 50)));
       const imageUrls = Array.isArray(item.image_urls) && item.image_urls.length > 0 ? item.image_urls : (item.image_url ? [item.image_url] : []);
@@ -1182,10 +1188,11 @@ app.post("/api/admin/scraper/ingest", async (c) => {
       // 2. Upsert public_catalog (products table)
       statements.push(
         c.env.DB.prepare(
-          `INSERT INTO products (id, sku, category, name, pack_size, pack_price, image_url, description, is_published, is_archived, is_daily_hot, hot_score, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)
+          `INSERT INTO products (id, sku, category, name, name_pl, pack_size, pack_price, image_url, description, is_published, is_archived, is_daily_hot, hot_score, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, ?)
            ON CONFLICT(sku) DO UPDATE SET
              name = excluded.name,
+             name_pl = excluded.name_pl,
              pack_size = excluded.pack_size,
              pack_price = excluded.pack_price,
              image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE products.image_url END,
@@ -1198,6 +1205,7 @@ app.post("/api/admin/scraper/ingest", async (c) => {
           prodId,
           sku,
           category,
+          name,
           name,
           packSize,
           packPrice,
@@ -1224,7 +1232,12 @@ app.post("/api/admin/scraper/ingest", async (c) => {
      VALUES (?, ?, 'completed', ?, ?, ?, ?)`
   ).bind(`run_${now}`, sourceDomain, items.length, importedCount, now, Date.now()).run().catch(() => undefined);
 
-  return c.json({ ok: true, count: importedCount, sourceCode });
+  return c.json({
+    ok: true,
+    count: importedCount,
+    skipped_no_price: skippedNoPrice,
+    sourceCode,
+  });
 });
 
 // GET /api/admin/scraper/checkpoint/:sourceCode
@@ -5165,7 +5178,7 @@ app.post("/api/admin/hot-hit/scan-multi-source", async (c) => {
   try {
     const result = await callSkill(
       "competitor-news-monitor",
-      { forceRefresh: true, targetCount: 1220 },
+      { forceRefresh: true, targetCount: 100 },
       c.env,
       undefined as any
     );
@@ -5956,12 +5969,6 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
   ctx.waitUntil((async () => {
     const settings = await loadToolSettings(env.DB);
 
-    try {
-      await runScheduledSkills({ cron }, env, ctx, settings);
-    } catch (err) {
-      await emitCronFailure(env, 'skills', err, 'warn');
-    }
-
     if (cron === "0 * * * *") {
       try {
         await withCronLock(env.DB, 'maintenance', `maintenance:${warsaw.dateKey}`, async () =>
@@ -5992,6 +5999,15 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
         );
       } catch (err) {
         await emitCronFailure(env, 'publish', err, 'critical');
+      }
+    }
+
+    // Skills run only on the hourly cron, and only after maintenance/scan/publish.
+    if (cron === "0 * * * *") {
+      try {
+        await runScheduledSkills({ cron }, env, ctx, settings);
+      } catch (err) {
+        await emitCronFailure(env, 'skills', err, 'warn');
       }
     }
   })());
@@ -6043,35 +6059,117 @@ const HOT_HOOKS = [
 const FIRST_COMMENT_FOOTER =
   "🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — warunki hurtowe: https://wa.me/48880659992";
 
-const DAILY_PROPOSAL_COLUMNS = [
-  "id",
-  "sku",
-  "name_pl",
-  "category",
-  "pack_size",
-  "badge",
-  "trend_score",
-  "hook_type",
-  "hook_pl",
-  "caption_pl",
-  "first_comment_pl",
-  "images_json",
-  "suggested_slot_cet",
-  "seo_score",
-  "status",
-  "created_at",
-  "updated_at",
+const PROPOSAL_BLOCKED_DOMAINS = [
+  "ikonka.eu",
+  "hurtowniawolka.com",
+  "wolka-centrum.eu",
+  "wolka24.com",
+  "wolkahurt.pl",
+  "wolkahurtownia.pl",
+  "wukonghurtownia.pl",
+  "ehurtwolka.pl",
+  "centrumhurt.pl",
+  "gdonline.pl",
+  "e24wolka.eu",
+  "asg3hurt.com",
+  "hurtowniazabawek.pl",
+  "hurtowniaprzemyslowa.pl",
+  "wolkacentrum.eu",
+  "media.wukonghurtownia.pl",
 ] as const;
 
+const PROPOSAL_NAV_STOPWORDS = [
+  "nowości",
+  "bestsellery",
+  "sprzedaż hurtowa",
+  "hurtownia",
+  "kontakt",
+  "o nas",
+  "regulamin",
+  "polityka prywatności",
+  "dostawa",
+  "zwroty",
+  "produkty",
+  "kategorie",
+  "sklep",
+  "promocje",
+] as const;
+
+const SYNTHETIC_PROPOSAL_SKU_RE = /-\d{12,}-\d+$/;
+
+function isJunkProposalImage(value: unknown): boolean {
+  const raw = String(value ?? "").trim();
+  if (!raw) return true;
+  const lower = raw.toLowerCase();
+  if (lower.includes("unsplash.com")) return true;
+  if (
+    lower.includes("polish.png") ||
+    lower.includes("nobckgr") ||
+    lower.includes("placeholder") ||
+    lower.includes("no-image") ||
+    lower.includes("/logo") ||
+    lower.includes("/icon") ||
+    lower.includes("/flag") ||
+    lower.includes("avatar")
+  ) {
+    return true;
+  }
+
+  const absolute = /^https:\/\//i.test(raw);
+  const relative = /^\/(?:api\/media\/|pimg\/)/i.test(raw);
+  if (!absolute && !relative) return true;
+
+  if (absolute) {
+    try {
+      const host = new URL(raw).hostname.toLowerCase();
+      if (PROPOSAL_BLOCKED_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isJunkProposalName(value: unknown): boolean {
+  const name = String(value ?? "").trim();
+  if (name.length < 12) return true;
+  if (/<[^>]*>/.test(name)) return true;
+  if (/&(?:lt|gt|amp|#\d+);/i.test(name)) return true;
+  const lower = name.toLowerCase();
+  return PROPOSAL_NAV_STOPWORDS.some((word) => lower.includes(word));
+}
+
+function isSyntheticProposalSku(sku: string): boolean {
+  return SYNTHETIC_PROPOSAL_SKU_RE.test(sku);
+}
+
 function cleanProposalText(value: unknown, fallback: string): string {
-  const text = String(value ?? "").trim();
+  let text = String(value ?? "").trim();
   if (!text) return fallback;
-  // Never let a source string carry a price or an internal location field.
-  return text
-    .replace(/\b\d+[.,]?\d*\s*(?:zł|PLN|netto|brutto)(?!\w)/gi, "")
-    .replace(/\b(?:supplier_unit_netto|hala|boks|stoisko)\b/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim() || fallback;
+  text = text.replace(/https?:\/\/\S+/gi, " ");
+  text = text.replace(/\bwww\.[^\s]+/gi, " ");
+  text = text.replace(/unsplash\.com/gi, " ");
+  text = text.replace(/\b\d+[.,]?\d*\s*(?:zł|pln|netto|brutto|vat)(?!\w)/gi, " ");
+  text = text.replace(/\b(?:cena|rabat|promocja)\b/gi, " ");
+  text = text.replace(/\b(?:zł|pln|netto|brutto|vat)\b/gi, " ");
+  text = text.replace(/\b(?:supplier_unit_netto|hala|boks|stoisko)\b/gi, " ");
+  for (const domain of PROPOSAL_BLOCKED_DOMAINS) text = text.split(domain).join(" ");
+  return text.replace(/\s{2,}/g, " ").trim() || fallback;
+}
+
+function cleanProposalCaption(value: unknown): string {
+  let text = String(value ?? "").trim();
+  text = text.replace(/https?:\/\/\S+/gi, " ");
+  text = text.replace(/\bwww\.[^\s]+/gi, " ");
+  text = text.replace(/unsplash\.com/gi, " ");
+  text = text.replace(/\b\d+[.,]?\d*\s*(?:zł|pln|netto|brutto|vat)(?!\w)/gi, " ");
+  text = text.replace(/\b(?:cena|rabat|promocja)\b/gi, " ");
+  text = text.replace(/\b(?:zł|pln|netto|brutto|vat)\b/gi, " ");
+  text = text.replace(/\b(?:supplier_unit_netto|hala|boks|stoisko)\b/gi, " ");
+  for (const domain of PROPOSAL_BLOCKED_DOMAINS) text = text.split(domain).join(" ");
+  return text.replace(/\s{2,}/g, " ").trim();
 }
 
 export function buildHotHitProposals(
@@ -6090,25 +6188,36 @@ export function buildHotHitProposals(
     if (String(row.status ?? "").trim() !== "Chưa đăng") continue;
     const sku = String(row.sku ?? "").trim().toUpperCase();
     if (!sku || existing.has(sku) || selected.has(sku)) continue;
+    if (isSyntheticProposalSku(sku)) continue;
+    if (isJunkProposalName(row.name_pl)) continue;
+    if (isJunkProposalImage(row.image_url)) continue;
     selected.set(sku, row);
   }
 
-  const candidates = Array.from(selected.entries())
-    .sort((a, b) => {
-      const aScore = Number(a[1].score ?? 0);
-      const bScore = Number(b[1].score ?? 0);
-      return (Number.isFinite(bScore) ? bScore : 0) - (Number.isFinite(aScore) ? aScore : 0);
-    })
-    .slice(0, Math.max(0, Math.trunc(limit)));
+  const sorted = Array.from(selected.entries()).sort((a, b) => {
+    const aScore = Number(a[1].score ?? 0);
+    const bScore = Number(b[1].score ?? 0);
+    return (Number.isFinite(bScore) ? bScore : 0) - (Number.isFinite(aScore) ? aScore : 0);
+  });
 
-  return candidates.map(([sku, row], index) => {
+  const sourceCategories = sorted.map(([, row]) =>
+    cleanProposalText(row.category || row.category_group, "Akcesoria"),
+  );
+  const rotatedCategories = sourceCategories.map(
+    (_, index) => sourceCategories[(index + 1) % sourceCategories.length] || "Akcesoria",
+  );
+
+  return sorted.slice(0, Math.max(0, Math.trunc(limit))).map(([sku, row], index) => {
     const name = cleanProposalText(row.name_pl, sku);
-    const category = cleanProposalText(row.category || row.category_group, "Akcesoria");
+    const category = rotatedCategories[index] || "Akcesoria";
     const rawScore = Number(row.score ?? 0);
     const score = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 0;
     const hook = HOT_HOOKS[index % HOT_HOOKS.length];
     const imageUrl = String(row.image_url ?? "").trim();
     const packSize = String(row.pack_size ?? 5).trim() || "5";
+    const caption = cleanProposalCaption(
+      `${hook} ${name}. ${category}. Zapytaj o warunki hurtowe i dostępność — wysyłka PL/EU.`,
+    );
 
     return {
       id: `dp_hot_${sku}`,
@@ -6120,7 +6229,7 @@ export function buildHotHitProposals(
       trend_score: score,
       hook_type: "B",
       hook_pl: hook,
-      caption_pl: `${hook} ${name}. ${category}. Zapytaj o warunki hurtowe i dostępność — wysyłka PL/EU.`,
+      caption_pl: caption,
       first_comment_pl: FIRST_COMMENT_FOOTER,
       images_json: JSON.stringify(imageUrl ? [imageUrl] : []),
       suggested_slot_cet: slotCet,
@@ -6130,15 +6239,6 @@ export function buildHotHitProposals(
       updated_at: now,
     };
   });
-}
-
-async function assertDailyProposalsSchema(db: D1Database): Promise<void> {
-  const info = await db.prepare("PRAGMA table_info(daily_proposals)").all<{ name: string }>();
-  const present = new Set((info.results || []).map((column) => column.name));
-  const missing = DAILY_PROPOSAL_COLUMNS.filter((column) => !present.has(column));
-  if (missing.length > 0) {
-    throw new Error(`daily_proposals missing columns: ${missing.join(", ")}`);
-  }
 }
 
 // ---- Quét wolka-centrum.eu & đẩy sản phẩm mới vào sync_queue (D1, single source of truth) ----
@@ -6212,54 +6312,101 @@ async function scanAndSyncProducts(
     inserted++;
   }
 
-  // Hot Hit queue: proposals come from hot_hit_cache, never from `products`.
-  // A SKU already in products is still proposed when it has no
-  // PROPOSED/APPROVED/PUBLISHED daily_proposal; only existing proposals skip it.
+  // Hot Hit queue: proposals come from hot_hit_cache and catalog products.
+  // Dedupe by SKU against daily_proposals and post_history; a SKU already in
+  // products is still proposed when it has no active proposal/post.
   const slotCet = warsawParts().hour < 12 ? "07:30-08:30" : "19:30-20:30";
+  const dedupDays = Math.max(1, Number(settings?.facebook?.dedup_sku_days ?? 14));
+  const cutoff = now - dedupDays * 24 * 60 * 60 * 1000;
+
   const proposalSkusRes = await db
     .prepare("SELECT sku FROM daily_proposals WHERE status IN ('PROPOSED', 'APPROVED', 'PUBLISHED')")
     .all<{ sku: string }>();
-  const existingProposalSkus = (proposalSkusRes.results || []).map((row) => row.sku);
+  const postedSkusRes = await db
+    .prepare("SELECT sku FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?")
+    .bind(cutoff)
+    .all<{ sku: string }>();
+  const existingProposalSkus = Array.from(
+    new Set(
+      [...(proposalSkusRes.results || []), ...(postedSkusRes.results || [])].map((row) =>
+        String(row.sku ?? "").trim().toUpperCase(),
+      ),
+    ),
+  );
+
   const hotRowsRes = await db
     .prepare("SELECT * FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 200")
     .all<HotHitCacheRow>();
+
+  const productCandidatesRes = await db
+    .prepare(
+      `SELECT sku, name, category, pack_size, image_url, badge, hot_score
+       FROM products
+       WHERE is_published = 1 AND is_archived = 0 AND pack_price > 0 AND image_url != ''
+       ORDER BY updated_at DESC
+       LIMIT 200`
+    )
+    .all<{
+      sku: string;
+      name: string;
+      category: string;
+      pack_size: number;
+      image_url: string;
+      badge: string;
+      hot_score: number | null;
+    }>();
+
+  const productRows: HotHitCacheRow[] = (productCandidatesRes.results || []).map((row) => ({
+    sku: row.sku,
+    name_pl: row.name,
+    category_group: row.category,
+    category: row.category,
+    pack_size: row.pack_size,
+    image_url: row.image_url,
+    badge: row.badge || "NOWOŚĆ",
+    score: row.hot_score ?? 50,
+    status: "Chưa đăng",
+  }));
+
   const drafts = buildHotHitProposals(
-    hotRowsRes.results || [],
+    [...(hotRowsRes.results || []), ...productRows],
     existingProposalSkus,
-    50,
+    20,
     slotCet,
     now,
   );
+
   let proposalsInserted = 0;
   if (drafts.length > 0) {
-    await assertDailyProposalsSchema(db);
-    for (const draft of drafts) {
-      const result = await db.prepare(
+    const insertStatement = (draft: DailyProposalDraft) =>
+      db.prepare(
         `INSERT OR IGNORE INTO daily_proposals
           (id, sku, name_pl, category, pack_size, badge, trend_score, hook_type, hook_pl, caption_pl, first_comment_pl, images_json, suggested_slot_cet, seo_score, status, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-        .bind(
-          draft.id,
-          draft.sku,
-          draft.name_pl,
-          draft.category,
-          draft.pack_size,
-          draft.badge,
-          draft.trend_score,
-          draft.hook_type,
-          draft.hook_pl,
-          draft.caption_pl,
-          draft.first_comment_pl,
-          draft.images_json,
-          draft.suggested_slot_cet,
-          draft.seo_score,
-          draft.status,
-          draft.created_at,
-          draft.updated_at,
-        )
-        .run();
-      proposalsInserted += Number(result.meta?.changes ?? 0);
+      ).bind(
+        draft.id,
+        draft.sku,
+        draft.name_pl,
+        draft.category,
+        draft.pack_size,
+        draft.badge,
+        draft.trend_score,
+        draft.hook_type,
+        draft.hook_pl,
+        draft.caption_pl,
+        draft.first_comment_pl,
+        draft.images_json,
+        draft.suggested_slot_cet,
+        draft.seo_score,
+        draft.status,
+        draft.created_at,
+        draft.updated_at,
+      );
+
+    for (let index = 0; index < drafts.length; index += 20) {
+      const chunk = drafts.slice(index, index + 20);
+      const results = await db.batch(chunk.map(insertStatement));
+      for (const result of results) proposalsInserted += Number(result.meta?.changes ?? 0);
     }
   }
 
@@ -6267,7 +6414,7 @@ async function scanAndSyncProducts(
     `[Cron 06:00 CET] Scan complete: ${scraped.length} sản phẩm mới, ${inserted} đã chèn vào sync_queue (D1); ` +
       `hot-hit proposals: ${proposalsInserted}/${drafts.length} vào daily_proposals.`
   );
-  }
+}
 
 interface FbPostQueueRow {
   id: string;
@@ -6481,7 +6628,10 @@ async function publishScheduledPosts(
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM post_history WHERE date = ? AND status = 'PUBLISHED') +
-         (SELECT COUNT(*) FROM fb_post_queue WHERE status = 'POSTED' AND posted_at >= ?) AS cnt`,
+         (SELECT COUNT(*) FROM fb_post_queue q
+          WHERE q.status = 'POSTED' AND q.posted_at >= ?
+            AND (q.fb_post_id IS NULL
+                 OR q.fb_post_id NOT IN (SELECT ph.fb_post_id FROM post_history ph WHERE ph.fb_post_id IS NOT NULL))) AS cnt`,
     )
     .bind(today, startOfDayMs)
     .first<{ cnt: number }>();
@@ -6531,10 +6681,7 @@ async function publishScheduledPosts(
       .first<{ ok: number }>();
 
     if (recentCat) {
-      await db
-        .prepare("UPDATE daily_proposals SET status = 'REJECTED', updated_at = ? WHERE id = ?")
-        .bind(now, proposal.id)
-        .run();
+      // Same category today: skip without marking the proposal REJECTED.
       continue;
     }
 
@@ -6635,8 +6782,16 @@ function hms(ts: number): string {
 }
 
 // ---- Auto-post FB album (2 bước chuẩn thuật toán) ----
+async function readMediaAssetDataUrl(env: AppEnv, id: string): Promise<string | null> {
+  const row = await env.DB.prepare("SELECT content_type, data_base64 FROM media_assets WHERE id = ?")
+    .bind(id)
+    .first<MediaRow>();
+  if (!row || !ALLOWED_MEDIA_TYPES.has(row.content_type) || !row.data_base64) return null;
+  return `data:${row.content_type};base64,${row.data_base64}`;
+}
+
 async function autoPostFbAlbum(
-  _env: AppEnv,
+  env: AppEnv,
   pageId: string,
   pageToken: string,
   payload: {
@@ -6662,20 +6817,26 @@ async function autoPostFbAlbum(
     if (rawImgUrl.startsWith("data:")) {
       dataUrl = rawImgUrl;
     } else {
-      const resolvedUrl = rawImgUrl.startsWith("/")
-        ? `https://mixhurtwolka.shop${rawImgUrl}`
-        : rawImgUrl;
-      try {
-        const imgRes = await fetch(resolvedUrl);
-        if (imgRes.ok) {
-          const arrayBuffer = await imgRes.arrayBuffer();
-          const bytes = new Uint8Array(arrayBuffer);
-          const base64 = bytesToBase64(bytes);
-          const contentType = imgRes.headers.get("content-type") || "image/webp";
-          dataUrl = `data:${contentType};base64,${base64}`;
+      const mediaMatch = rawImgUrl.match(/(?:^|\/)api\/media\/([^/?#]+)/i);
+      if (mediaMatch) {
+        dataUrl = (await readMediaAssetDataUrl(env, decodeURIComponent(mediaMatch[1]))) || "";
+      }
+      if (!dataUrl) {
+        const resolvedUrl = rawImgUrl.startsWith("/")
+          ? `https://mixhurtwolka.shop${rawImgUrl}`
+          : rawImgUrl;
+        try {
+          const imgRes = await fetch(resolvedUrl);
+          if (imgRes.ok) {
+            const arrayBuffer = await imgRes.arrayBuffer();
+            const bytes = new Uint8Array(arrayBuffer);
+            const base64 = bytesToBase64(bytes);
+            const contentType = imgRes.headers.get("content-type") || "image/webp";
+            dataUrl = `data:${contentType};base64,${base64}`;
+          }
+        } catch {
+          // Fall through to the next image.
         }
-      } catch {
-        continue;
       }
     }
 

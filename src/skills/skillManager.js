@@ -251,11 +251,54 @@ function validateFbPostSafety(caption, firstComment) {
   return { safe, score, issues };
 }
 
+const JUNK_IMAGE_PATTERNS = [
+  /unsplash\.com/i,
+  /polish\.png/i,
+  /nobckgr/i,
+  /placeholder/i,
+  /no-image/i,
+  /\/logo/i,
+  /\/icon/i,
+  /\/flag/i,
+  /avatar/i,
+];
+
+const NAV_STOPWORDS = [
+  "nowości",
+  "bestsellery",
+  "sprzedaż hurtowa",
+  "hurtownia",
+  "kontakt",
+  "o nas",
+  "regulamin",
+  "polityka prywatności",
+  "dostawa",
+  "zwroty",
+  "produkty",
+  "kategorie",
+  "sklep",
+  "promocje",
+];
+
+function isJunkProductName(value) {
+  const name = String(value ?? "").trim();
+  if (name.length < 12) return true;
+  if (/<[^>]*>/.test(name)) return true;
+  if (/&(?:lt|gt|amp|#\d+);/i.test(name)) return true;
+  const lower = name.toLowerCase();
+  return NAV_STOPWORDS.some((word) => lower.includes(word));
+}
+
+function isJunkImageUrl(value) {
+  const raw = String(value ?? "").trim();
+  if (!/^https:\/\//i.test(raw)) return true;
+  return JUNK_IMAGE_PATTERNS.some((pattern) => pattern.test(raw));
+}
+
 function generateFbCaption({ productName, category, source, hookIndex = 0 }) {
   const hook = FB_HOOK_TEMPLATES[hookIndex % FB_HOOK_TEMPLATES.length](productName);
   const categoryLine = category ? `Kategoria: ${category}.` : "";
-  const sourceLine = source ? `Źródło: ${source}.` : "";
-  return `${hook}\n\n${categoryLine} ${sourceLine}\n\nDostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.${fbCta()}`;
+  return `${hook}\n\n${categoryLine}\n\nDostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.${fbCta()}`;
 }
 
 function generateFbFirstComment({ productName, shopUrl = "https://mixhurtwolka.shop", phone = "+48 880 659 992" }) {
@@ -371,10 +414,15 @@ async function getCatalogFallback(db, limit = 1220) {
   try {
     const rows = await db
       .prepare(
-        `SELECT sku, name, category, pack_size, pack_price, badge, stock, image_url, description, created_at
+        `SELECT sku, name, category, pack_size, pack_price, badge, stock, image_url, description, updated_at
          FROM products
          WHERE stock = 'Dostępny'
-         ORDER BY created_at DESC
+           AND is_published = 1
+           AND is_archived = 0
+           AND pack_price > 0
+           AND image_url != ''
+           AND image_url NOT LIKE '%unsplash.com%'
+         ORDER BY updated_at DESC
          LIMIT ?`
       )
       .bind(limit)
@@ -423,10 +471,11 @@ async function scrapeSource(source) {
       itemInner.match(/<a[^>]*>([^<]{5,120})<\/a>/);
     const name = nameMatch ? nameMatch[1].trim() : "";
 
-    if (!name || name.length < 5) continue;
+    if (!name || isJunkProductName(name)) continue;
 
     // Ảnh
     const imageUrl = extractFirstImage(itemHtml, source.url);
+    if (!imageUrl || isJunkImageUrl(imageUrl)) continue;
 
     // Mô tả ngắn / pack size
     const descMatch = itemInner.match(/<p[^>]*>([^<]{0,200})<\/p>/);
@@ -457,32 +506,6 @@ async function scrapeSource(source) {
       fetched_at: new Date().toISOString(),
     });
     count++;
-  }
-
-  // Nếu không tìm thấy qua regex cấu trúc, fallback: lấy tên từ alt text / title attributes
-  if (products.length === 0) {
-    const titleMatches = html.match(/<img[^>]+alt=["']([^"']{5,120})["']/gi);
-    if (titleMatches) {
-      for (const m of titleMatches) {
-        const alt = m.match(/alt=["']([^"']+)["']/);
-        if (alt && alt[1].length >= 5) {
-          products.push({
-            sku: `${source.name.replace(/[^a-z0-9]/gi, "-").toUpperCase()}-img-${Date.now()}-${products.length}`,
-            name_pl: alt[1].trim(),
-            category_group: categorizeGroup(alt[1]),
-            category: categorizeGroup(alt[1]),
-            source: source.name,
-            pack_size: extractPackSize(alt[1]),
-            image_url: extractFirstImage(m, source.url),
-            badge: "",
-            stock: "Dostępny",
-            score: baseHotHitScore({ packSize: 5, source: source.name }),
-            status: "Chưa đăng",
-            fetched_at: new Date().toISOString(),
-          });
-        }
-      }
-    }
   }
 
   console.log(`[competitor-news-monitor] Nguồn ${source.name}: ${products.length} sản phẩm.`);
@@ -543,26 +566,25 @@ async function cacheHotHitProducts(db, products) {
     ).run();
 
     const now = new Date().toISOString();
-    const stmt = db.prepare(
-      `INSERT INTO hot_hit_cache (id, sku, name_pl, category_group, category, source, pack_size, image_url, badge, stock, score, status, fetched_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(sku) DO UPDATE SET
-         name_pl=excluded.name_pl,
-         category_group=excluded.category_group,
-         category=excluded.category,
-         source=excluded.source,
-         pack_size=excluded.pack_size,
-         image_url=excluded.image_url,
-         badge=excluded.badge,
-         stock=excluded.stock,
-         score=excluded.score,
-         status=excluded.status,
-         fetched_at=excluded.fetched_at,
-         updated_at=excluded.updated_at`
-    );
+    const insertSql = `
+      INSERT INTO hot_hit_cache (id, sku, name_pl, category_group, category, source, pack_size, image_url, badge, stock, score, status, fetched_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(sku) DO UPDATE SET
+        name_pl=excluded.name_pl,
+        category_group=excluded.category_group,
+        category=excluded.category,
+        source=excluded.source,
+        pack_size=excluded.pack_size,
+        image_url=excluded.image_url,
+        badge=excluded.badge,
+        stock=excluded.stock,
+        score=excluded.score,
+        status=excluded.status,
+        fetched_at=excluded.fetched_at,
+        updated_at=excluded.updated_at`;
 
-    for (const p of products) {
-      await stmt.bind(
+    const statements = products.map((p) =>
+      db.prepare(insertSql).bind(
         `hh_${p.sku}`,
         p.sku,
         p.name_pl,
@@ -577,7 +599,10 @@ async function cacheHotHitProducts(db, products) {
         p.status,
         p.fetched_at,
         now
-      ).run();
+      )
+    );
+    for (let index = 0; index < statements.length; index += 50) {
+      await db.batch(statements.slice(index, index + 50));
     }
     return true;
   } catch (err) {
@@ -601,7 +626,7 @@ registerSkill('competitor-news-monitor', async (payload, env, ctx) => {
     };
   }
 
-  const { forceRefresh = false, targetCount = 1220, sources = null } = payload || {};
+  const { forceRefresh = false, targetCount = 100, sources = null } = payload || {};
   const db = env.DB;
   const now = nowDate.toISOString();
   const today = warsawDateKey();
