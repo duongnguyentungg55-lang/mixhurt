@@ -5997,6 +5997,150 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
   })());
 }
 
+// ============================================================================
+// Hot Hit -> daily_proposals (internal queue, no prices, no internal fields)
+// ============================================================================
+
+interface HotHitCacheRow {
+  sku: string;
+  name_pl: string;
+  category_group?: string;
+  category?: string;
+  pack_size?: number | string | null;
+  image_url?: string;
+  badge?: string;
+  score?: number | string | null;
+  status?: string;
+}
+
+interface DailyProposalDraft {
+  id: string;
+  sku: string;
+  name_pl: string;
+  category: string;
+  pack_size: string;
+  badge: string;
+  trend_score: number;
+  hook_type: string;
+  hook_pl: string;
+  caption_pl: string;
+  first_comment_pl: string;
+  images_json: string;
+  suggested_slot_cet: string;
+  seo_score: number;
+  status: "PROPOSED";
+  created_at: number;
+  updated_at: number;
+}
+
+const HOT_HOOKS = [
+  "Sprawdź, co wraca w ofercie —",
+  "Ten hit schodzi z magazynu —",
+  "Nowość w Wólce Kosowskiej —",
+  "Polecane do zapakowania —",
+] as const;
+
+const FIRST_COMMENT_FOOTER =
+  "🔗 Sklep internetowy: https://mixhurtwolka.shop\n💬 WhatsApp — warunki hurtowe: https://wa.me/48880659992";
+
+const DAILY_PROPOSAL_COLUMNS = [
+  "id",
+  "sku",
+  "name_pl",
+  "category",
+  "pack_size",
+  "badge",
+  "trend_score",
+  "hook_type",
+  "hook_pl",
+  "caption_pl",
+  "first_comment_pl",
+  "images_json",
+  "suggested_slot_cet",
+  "seo_score",
+  "status",
+  "created_at",
+  "updated_at",
+] as const;
+
+function cleanProposalText(value: unknown, fallback: string): string {
+  const text = String(value ?? "").trim();
+  if (!text) return fallback;
+  // Never let a source string carry a price or an internal location field.
+  return text
+    .replace(/\b\d+[.,]?\d*\s*(?:zł|PLN|netto|brutto)(?!\w)/gi, "")
+    .replace(/\b(?:supplier_unit_netto|hala|boks|stoisko)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim() || fallback;
+}
+
+export function buildHotHitProposals(
+  rows: HotHitCacheRow[],
+  existingProposalSkus: Iterable<string>,
+  limit = 50,
+  slotCet = "07:30-08:30",
+  now = Date.now(),
+): DailyProposalDraft[] {
+  const existing = new Set(
+    Array.from(existingProposalSkus, (sku) => String(sku ?? "").trim().toUpperCase()),
+  );
+  const selected = new Map<string, HotHitCacheRow>();
+
+  for (const row of rows) {
+    if (String(row.status ?? "").trim() !== "Chưa đăng") continue;
+    const sku = String(row.sku ?? "").trim().toUpperCase();
+    if (!sku || existing.has(sku) || selected.has(sku)) continue;
+    selected.set(sku, row);
+  }
+
+  const candidates = Array.from(selected.entries())
+    .sort((a, b) => {
+      const aScore = Number(a[1].score ?? 0);
+      const bScore = Number(b[1].score ?? 0);
+      return (Number.isFinite(bScore) ? bScore : 0) - (Number.isFinite(aScore) ? aScore : 0);
+    })
+    .slice(0, Math.max(0, Math.trunc(limit)));
+
+  return candidates.map(([sku, row], index) => {
+    const name = cleanProposalText(row.name_pl, sku);
+    const category = cleanProposalText(row.category || row.category_group, "Akcesoria");
+    const rawScore = Number(row.score ?? 0);
+    const score = Number.isFinite(rawScore) ? Math.max(0, Math.min(100, rawScore)) : 0;
+    const hook = HOT_HOOKS[index % HOT_HOOKS.length];
+    const imageUrl = String(row.image_url ?? "").trim();
+    const packSize = String(row.pack_size ?? 5).trim() || "5";
+
+    return {
+      id: `dp_hot_${sku}`,
+      sku,
+      name_pl: name,
+      category,
+      pack_size: packSize,
+      badge: cleanProposalText(row.badge, "NOWOŚĆ") || "NOWOŚĆ",
+      trend_score: score,
+      hook_type: "B",
+      hook_pl: hook,
+      caption_pl: `${hook} ${name}. ${category}. Zapytaj o warunki hurtowe i dostępność — wysyłka PL/EU.`,
+      first_comment_pl: FIRST_COMMENT_FOOTER,
+      images_json: JSON.stringify(imageUrl ? [imageUrl] : []),
+      suggested_slot_cet: slotCet,
+      seo_score: score,
+      status: "PROPOSED",
+      created_at: now,
+      updated_at: now,
+    };
+  });
+}
+
+async function assertDailyProposalsSchema(db: D1Database): Promise<void> {
+  const info = await db.prepare("PRAGMA table_info(daily_proposals)").all<{ name: string }>();
+  const present = new Set((info.results || []).map((column) => column.name));
+  const missing = DAILY_PROPOSAL_COLUMNS.filter((column) => !present.has(column));
+  if (missing.length > 0) {
+    throw new Error(`daily_proposals missing columns: ${missing.join(", ")}`);
+  }
+}
+
 // ---- Quét wolka-centrum.eu & đẩy sản phẩm mới vào sync_queue (D1, single source of truth) ----
 async function scanAndSyncProducts(
   env: AppEnv,
@@ -6068,10 +6212,62 @@ async function scanAndSyncProducts(
     inserted++;
   }
 
-  console.log(
-    `[Cron 06:00 CET] Scan complete: ${scraped.length} sản phẩm mới, ${inserted} đã chèn vào sync_queue (D1).`
+  // Hot Hit queue: proposals come from hot_hit_cache, never from `products`.
+  // A SKU already in products is still proposed when it has no
+  // PROPOSED/APPROVED/PUBLISHED daily_proposal; only existing proposals skip it.
+  const slotCet = warsawParts().hour < 12 ? "07:30-08:30" : "19:30-20:30";
+  const proposalSkusRes = await db
+    .prepare("SELECT sku FROM daily_proposals WHERE status IN ('PROPOSED', 'APPROVED', 'PUBLISHED')")
+    .all<{ sku: string }>();
+  const existingProposalSkus = (proposalSkusRes.results || []).map((row) => row.sku);
+  const hotRowsRes = await db
+    .prepare("SELECT * FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 200")
+    .all<HotHitCacheRow>();
+  const drafts = buildHotHitProposals(
+    hotRowsRes.results || [],
+    existingProposalSkus,
+    50,
+    slotCet,
+    now,
   );
-}
+  let proposalsInserted = 0;
+  if (drafts.length > 0) {
+    await assertDailyProposalsSchema(db);
+    for (const draft of drafts) {
+      const result = await db.prepare(
+        `INSERT OR IGNORE INTO daily_proposals
+          (id, sku, name_pl, category, pack_size, badge, trend_score, hook_type, hook_pl, caption_pl, first_comment_pl, images_json, suggested_slot_cet, seo_score, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          draft.id,
+          draft.sku,
+          draft.name_pl,
+          draft.category,
+          draft.pack_size,
+          draft.badge,
+          draft.trend_score,
+          draft.hook_type,
+          draft.hook_pl,
+          draft.caption_pl,
+          draft.first_comment_pl,
+          draft.images_json,
+          draft.suggested_slot_cet,
+          draft.seo_score,
+          draft.status,
+          draft.created_at,
+          draft.updated_at,
+        )
+        .run();
+      proposalsInserted += Number(result.meta?.changes ?? 0);
+    }
+  }
+
+  console.log(
+    `[Cron 06:00 CET] Scan complete: ${scraped.length} sản phẩm mới, ${inserted} đã chèn vào sync_queue (D1); ` +
+      `hot-hit proposals: ${proposalsInserted}/${drafts.length} vào daily_proposals.`
+  );
+  }
 
 interface FbPostQueueRow {
   id: string;
