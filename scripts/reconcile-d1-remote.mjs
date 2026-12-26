@@ -66,12 +66,20 @@ export const FB_DELAYED_COMMENTS_DRIFT_COLUMNS = [
   { table: "fb_delayed_comments", name: "last_error", sql: "ALTER TABLE fb_delayed_comments ADD COLUMN last_error TEXT;" },
 ];
 
+export const DOMAIN_CIPHER_RULES_DRIFT_COLUMNS = [
+  { table: "domain_cipher_rules", name: "id", sql: "ALTER TABLE domain_cipher_rules ADD COLUMN id TEXT;" },
+  { table: "domain_cipher_rules", name: "status", sql: "ALTER TABLE domain_cipher_rules ADD COLUMN status TEXT DEFAULT 'proposed_needs_approval';" },
+  { table: "domain_cipher_rules", name: "is_active", sql: "ALTER TABLE domain_cipher_rules ADD COLUMN is_active INTEGER DEFAULT 1;" },
+  { table: "domain_cipher_rules", name: "created_at", sql: "ALTER TABLE domain_cipher_rules ADD COLUMN created_at INTEGER DEFAULT 0;" },
+];
+
 export const REQUIRED_CORE_OBJECTS = [
   "public_catalog",
   "admin_alerts",
   "fb_delayed_comments",
   "tool_settings",
   "cron_runs",
+  "system_heartbeat",
 ];
 
 /**
@@ -292,6 +300,14 @@ export function buildPostMigrationColumnFixes(tableColumns) {
       fixes.push(col);
     }
   }
+  const existingCipher = tableColumns?.domain_cipher_rules
+    ? new Set([...tableColumns.domain_cipher_rules].map((c) => c.toLowerCase()))
+    : new Set();
+  if (existingCipher.size > 0) {
+    for (const col of diffMissingColumns(existingCipher, DOMAIN_CIPHER_RULES_DRIFT_COLUMNS)) {
+      fixes.push(col);
+    }
+  }
   return fixes;
 }
 
@@ -426,11 +442,23 @@ function main() {
     executeSql(modeFlag, action.sql);
   }
 
-  // Apply 0014, 0015, 0016 (all IF NOT EXISTS) via standard wrangler migration runner.
+  // Repair legacy domain_cipher_rules drift before 0017 tries to index (status, created_at).
+  const cipherCols = getTableColumns(modeFlag, "domain_cipher_rules");
+  const preFixes = buildPostMigrationColumnFixes({ domain_cipher_rules: cipherCols });
+  for (const fix of preFixes) {
+    if (dryRun) {
+      console.log(`[reconcile-d1][dry-run] Pre-migration drift fix: ${fix.sql}`);
+    } else {
+      console.log(`[reconcile-d1] Adding missing column ${fix.table}.${fix.name}`);
+      executeSql(modeFlag, fix.sql);
+    }
+  }
+
+  // Apply 0014, 0015, 0016, 0017 via standard wrangler migration runner.
   if (dryRun) {
     console.log(`[reconcile-d1][dry-run] Would run: npx wrangler d1 migrations apply DB ${modeFlag} --config wrangler.jsonc --force`);
   } else {
-    console.log("[reconcile-d1] Running wrangler d1 migrations apply for remaining migrations (0014–0016)...");
+    console.log("[reconcile-d1] Running wrangler d1 migrations apply for remaining migrations (0014–0017)...");
     runWrangler(
       ["d1", "migrations", "apply", "DB", modeFlag, "--config", "wrangler.jsonc", "--force"],
       { capture: false },
