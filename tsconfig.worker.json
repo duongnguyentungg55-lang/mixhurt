@@ -15,5 +15,5 @@
     ]
   },
   "include": ["worker/**/*.ts", "test/**/*.ts"],
-  "exclude": ["fb-autopilot", "fb-album-poster", "scraper-engine", "node_modules", "dist"]
+  "exclude": ["fb-autopilot", "scraper-engine", "node_modules", "dist"]
 }

@@ -1,0 +1,25 @@
+{
+  "generated_at": "2026-12-27T22:18:36.511507+00:00",
+  "sources": [
+    {
+      "id": "wc",
+      "source_code": "wc",
+      "source_domain": "wolka-centrum.eu/nowosci.html",
+      "source_name": "wolka-centrum.eu",
+      "found": 4,
+      "emitted": 3,
+      "skipped_no_price": 0,
+      "skipped_junk_sku": 1,
+      "skipped_duplicate": 0,
+      "skipped": 1,
+      "blocked": false,
+      "blocked_reason": null,
+      "skus": [
+        "X26QGI35",
+        "ABC123",
+        "SP500"
+      ],
+      "total_source_items": 4
+    }
+  ]
+}

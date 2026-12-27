@@ -2477,7 +2477,7 @@ app.put("/api/admin/facebook/autopilot", async (c) => {
   return c.json({ ok: true, enabled: updated.facebook.auto_post_enabled, updatedAt: now });
 });
 
-// GET /api/internal/autopilot/status — Read by GitHub Actions fb-album-poster before live publishing
+// GET /api/internal/autopilot/status — Read by GitHub Actions fb-autopilot before live publishing
 app.get("/api/internal/autopilot/status", async (c) => {
   const authorized = await isAuthorizedScraperOrAdmin(c);
   if (!authorized) {
