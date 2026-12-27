@@ -511,7 +511,7 @@
                     </span>
                     <span id="fbFirstCommentCharCount" class="text-[10px] font-mono text-mhw-muted">0 ký tự</span>
                   </div>
-                  <textarea id="fbFirstComment" rows="10" oninput="AntiShadowban.check()" placeholder="Link sản phẩm mixhurtwolka.shop + link Messenger (https://m.me/61597170003642) + địa chỉ ul. Nadrzeczna 16, Wólka Kosowska (đăng trễ 45s sau bài chính)..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-sky-400"></textarea>
+                  <textarea id="fbFirstComment" rows="10" oninput="AntiShadowban.check()" placeholder="Link sản phẩm mixhurtwolka.shop + WhatsApp +48 880 659 992 (https://wa.me/48880659992) + Messenger (https://m.me/61597170003642) + địa chỉ ul. Nadrzeczna 16, Wólka Kosowska (đăng trễ 45s sau bài chính)..." class="w-full bg-mhw-bg border border-mhw-border rounded-xl p-3 text-sm text-white leading-relaxed focus:outline-none focus:border-sky-400"></textarea>
                 </div>
               </div>
 
@@ -3155,8 +3155,8 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         if (!item) return;
         // Đưa bài chính vào textarea chính (không link, không giá)
         document.getElementById('fbPostText').value = item.fbPostPl;
-        // Đưa link + Messenger + địa chỉ vào First Comment
-        const firstComment = `🌐 Xem sản phẩm: https://mixhurtwolka.shop\n💬 Zapytaj o cenę hurtową przez Messenger (https://m.me/61597170003642)\n🏪 Hurtownia MixHurt Wólka, ul. Nadrzeczna 16, Wólka Kosowska`;
+        // Đưa link + WhatsApp + Messenger + địa chỉ vào First Comment
+        const firstComment = `🌐 Katalog B2B: https://mixhurtwolka.shop\n📲 WhatsApp: https://wa.me/48880659992 (+48 880 659 992)\n💬 Messenger: https://m.me/61597170003642\n🏪 Magazyn: ul. Nadrzeczna 16, Wólka Kosowska (Pn–Sb 07:00–16:00)`;
         document.getElementById('fbFirstComment').value = firstComment;
         // Cập nhật bộ đếm ký tự
         document.getElementById('fbMainCharCount').textContent = item.fbPostPl.length + ' znaków';
@@ -3881,14 +3881,24 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
 
       const prepareFbPost = (product) => {
         const name = product.name || 'Produkt hurtowy';
-        const priceNetto = (product.pack_price || 0).toFixed(2).replace('.', ',') + ' zł';
-        const priceBrutto = ((product.pack_price || 0) * 1.23).toFixed(2).replace('.', ',') + ' zł';
-        const pack = product.pack_size || 0;
-        const sku = product.sku || '';
-        const fbText = `${name}\n\n💰 ${priceNetto} / pakiet (${pack} szt.)\n💰 ${priceBrutto} brutto (+23% VAT)\n\n📦 Hurtowy import z Wólki Kosowskiej — wysyłka 24h PL & UE.\n\n📩 Zamówienie: https://m.me/61597170003642\n🌐 mixhurtwolka.shop\n\n#MixHurtWolka #Hurtownia #Bestseller #${sku.replace(/[^A-Za-z0-9]/g, '')}`;
+        const pack = product.pack_size || 1;
+        const sku = (product.sku || '').trim().toUpperCase();
+        const safeTag = sku.replace(/[^A-Za-z0-9]/g, '') || 'Nowosc';
+        const fbText =
+          `📦 ${name} (${pack} szt. w pakiecie)\n\n` +
+          `Hurtowy import z Wólki Kosowskiej dla sklepów stacjonarnych, butików, sprzedawców Allegro oraz transmisji Live. ` +
+          `Wysyłka w 24h PL & UE (DPD, InPost, COD).\n\n` +
+          `📲 Zapytaj o cenę hurtową — szczegóły w pierwszym komentarzu lub na WhatsApp.\n\n` +
+          `#MixHurtWolka #WolkaKosowska #HurtB2B #${safeTag}`;
+        const firstComment =
+          `Kod: ${sku || 'MHW-B2B'}\n` +
+          `🌐 https://mixhurtwolka.shop/?produkt=${encodeURIComponent(sku)}&src=fb_album\n` +
+          `📲 WhatsApp: https://wa.me/48880659992 (+48 880 659 992)\n` +
+          `💬 Messenger: https://m.me/61597170003642\n` +
+          `🏪 Magazyn: ul. Nadrzeczna 16, Wólka Kosowska (Pn–Sb 07:00–16:00)`;
 
         navigator.clipboard.writeText(fbText).then(() => {
-          showToast('Đã copy nội dung đăng Facebook!', 'success');
+          showToast('Đã copy nội dung 0-giá đăng Facebook!', 'success');
         }).catch(() => {
           showToast('Không copy được nội dung', 'error');
         });
@@ -3897,8 +3907,11 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         UI.switchTab('workspace');
         const ta = document.getElementById('fbPostText');
         if (ta) ta.value = fbText;
+        const fc = document.getElementById('fbFirstComment');
+        if (fc) fc.value = firstComment;
+        if (typeof AntiShadowban !== 'undefined' && AntiShadowban.check) AntiShadowban.check();
         if (typeof FBComposer !== 'undefined' && FBComposer.updatePreview) FBComposer.updatePreview();
-        showToast('Đã chuyển nội dung sang trình đăng Facebook!', 'info');
+        showToast('Đã chuyển nội dung chuẩn 0-giá sang trình đăng Facebook!', 'info');
       };
 
       const render = (data) => {

@@ -3,3 +3,5 @@ fb-album-poster/
 scraper-engine/
 _retired_legacy/
 reports/
+mcp/
+.venv/

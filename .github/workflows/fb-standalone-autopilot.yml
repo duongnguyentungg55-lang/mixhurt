@@ -84,6 +84,9 @@ jobs:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MESSENGER_URL: ${{ vars.MESSENGER_URL || 'https://m.me/61597170003642' }}
+          COMMAND_CENTER_URL: ${{ vars.COMMAND_CENTER_URL || 'https://mixhurtwolka.shop' }}
+          BOT_API_TOKEN: ${{ secrets.BOT_API_TOKEN }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           set -euo pipefail
           ARGS=(--history fb-autopilot/post-history.json --out fb-autopilot/out/plan.json)

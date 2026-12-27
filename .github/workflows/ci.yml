@@ -62,7 +62,7 @@ jobs:
         run: npm run build
 
   python-bots:
-    name: Python Bots (scraper-engine & fb-album-poster)
+    name: Python Bots (scraper-engine & fb-autopilot)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -82,11 +82,5 @@ jobs:
         working-directory: scraper-engine
         run: python -m pytest -q tests
 
-      - name: Validate fb-album-poster dry-run
-        run: |
-          set -euo pipefail
-          MANIFEST="fb-album-poster/manifest.json"
-          if [ ! -f "$MANIFEST" ]; then
-            MANIFEST="fb-album-poster/manifest.example.json"
-          fi
-          python fb-album-poster/poster.py --manifest "$MANIFEST" --dry-run --out /tmp/fb-album-plan.json
+      - name: Run fb-autopilot pytest
+        run: python -m pytest -q fb-autopilot/tests/
