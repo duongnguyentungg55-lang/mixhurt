@@ -101,5 +101,7 @@ jobs:
             echo "::error::Leaked domain or secret token detected in live homepage response!"
             exit 1
           fi
-          curl -fsS --max-time 15 "https://mixhurtwolka.shop/feeds/merkandi.xml" | head -n 5
+          curl -fsS --max-time 15 "https://mixhurtwolka.shop/feeds/merkandi.xml" -o /tmp/merkandi.xml
+          head -n 5 /tmp/merkandi.xml
+          rm -f /tmp/merkandi.xml
           echo "Smoke test PASSED."
