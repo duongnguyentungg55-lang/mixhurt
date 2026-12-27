@@ -1073,7 +1073,7 @@ const adminAlertGuard: MiddlewareHandler<{ Bindings: AppEnv }> = async (c, next)
 app.route("/api/admin/alerts", createAdminAlertsRouter<{ Bindings: AppEnv }>(adminAlertGuard));
 
 async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
-  if (await hasValidAdminApiKey(c, [c.env.SCRAPER_INGEST_API_KEY, c.env.BRAIN_API_KEY])) {
+  if (await hasValidAdminApiKey(c, [c.env.SCRAPER_INGEST_API_KEY, c.env.BRAIN_API_KEY, c.env.BOT_API_TOKEN])) {
     return true;
   }
   return isAuthenticatedAdmin(c);
@@ -1438,11 +1438,18 @@ app.get("/api/admin/autopilot/status", async (c) => {
   const sourceRows = await db
     .prepare(
       `SELECT s.id, s.name, s.domain,
-              c.last_sku, c.last_page, c.paused_antibot, c.paused, c.pause_reason, c.updated_at,
+              COALESCE(cd.last_sku, cs.last_sku) AS last_sku,
+              COALESCE(cd.last_page, cs.last_page) AS last_page,
+              MAX(COALESCE(cd.paused_antibot, 0), COALESCE(cs.paused_antibot, 0)) AS paused_antibot,
+              MAX(COALESCE(cd.paused, 0), COALESCE(cs.paused, 0)) AS paused,
+              COALESCE(NULLIF(cd.pause_reason, ''), cs.pause_reason) AS pause_reason,
+              MAX(COALESCE(cd.updated_at, 0), COALESCE(cs.updated_at, 0)) AS updated_at,
               (SELECT r.status FROM scraper_runs r WHERE r.source_domain = s.domain ORDER BY r.started_at DESC LIMIT 1) AS last_status,
               (SELECT r.items_scraped FROM scraper_runs r WHERE r.source_domain = s.domain ORDER BY r.started_at DESC LIMIT 1) AS last_items,
               (SELECT r.started_at FROM scraper_runs r WHERE r.source_domain = s.domain ORDER BY r.started_at DESC LIMIT 1) AS last_started
          FROM suppliers s
+         LEFT JOIN scraper_checkpoints cd ON cd.domain = s.domain
+         LEFT JOIN scraper_checkpoints cs ON cs.domain = REPLACE(s.id, 'sup_', '') AND cs.domain != s.domain
         ORDER BY s.domain`,
     )
     .all<{

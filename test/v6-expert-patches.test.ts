@@ -293,4 +293,37 @@ describe("Expert v6.1 security, alerts, queue-clear, pick-route, and export patc
     expect(missingApi.status).toBe(404);
     expect(missingApi.headers.get("Content-Type") || "").toContain("application/json");
   });
+
+  it("serves GET /api/admin/autopilot/status via X-API-Key with scraper_checkpoints JOIN", async () => {
+    const unauth = await SELF.fetch("https://mixhurtwolka.shop/api/admin/autopilot/status", {
+      headers: { Origin: "https://mixhurtwolka.shop" },
+    });
+    expect(unauth.status).toBe(401);
+
+    await SELF.fetch("https://mixhurtwolka.shop/api/admin/scraper/checkpoint/wc", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": "test-bot-token-secret",
+      },
+      body: JSON.stringify({ last_sku: "MHW-777", last_page: 3, paused_antibot: 1 }),
+    });
+
+    const okRes = await SELF.fetch("https://mixhurtwolka.shop/api/admin/autopilot/status", {
+      headers: { "X-API-Key": "test-bot-token-secret" },
+    });
+    expect(okRes.status).toBe(200);
+    const body = (await okRes.json()) as {
+      ok: boolean;
+      fb: { autopilot_enabled: boolean };
+      sources: Array<{ domain: string; paused_antibot: boolean; last_sku: string }>;
+    };
+    expect(body.ok).toBe(true);
+    expect(typeof body.fb.autopilot_enabled).toBe("boolean");
+    expect(body.sources.length).toBeGreaterThanOrEqual(14);
+    const wc = body.sources.find((s) => s.domain === "wolka-centrum.eu");
+    expect(wc?.paused_antibot).toBe(true);
+    expect(wc?.last_sku).toBe("MHW-777");
+  });
 });
+
