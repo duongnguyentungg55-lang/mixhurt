@@ -63,7 +63,29 @@ jobs:
 
       - name: Install deps
         if: steps.cadence.outputs.should_run == 'true'
-        run: pip install requests
+        run: pip install requests Pillow
+
+      - name: Restore 14-day posted SKU history
+        if: steps.cadence.outputs.should_run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: fb-album-poster/out/posted_history.json
+          key: fb-posted-history-${{ github.run_id }}
+          restore-keys: |
+            fb-posted-history-
+
+      - name: Auto-build 20-photo manifest from live Hot Hit
+        if: steps.cadence.outputs.should_run == 'true'
+        run: |
+          if [ ! -f fb-album-poster/manifest.json ]; then
+            python fb-album-poster/build_manifest.py \
+              --site-url https://mixhurtwolka.shop \
+              --out fb-album-poster/manifest.json \
+              --media-dir fb-album-poster/media \
+              --count 20 \
+              --fetch-limit 120 \
+              --history fb-album-poster/out/posted_history.json
+          fi
 
       - name: Validate album (dry-run, always)
         if: steps.cadence.outputs.should_run == 'true'
@@ -112,8 +134,14 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_OUTBOX: fb-album-poster/out/first_comments.jsonl
         run: |
+          set -euo pipefail
+          if [ -z "${FB_PAGE_TOKEN:-}" ] || [ -z "${FB_PAGE_ID:-}" ]; then
+            echo "::warning::Missing FB_PAGE_TOKEN or FB_PAGE_ID secret on GitHub Actions — skipping live publish."
+            exit 0
+          fi
           test -f fb-album-poster/manifest.json
           python fb-album-poster/poster.py \
             --manifest fb-album-poster/manifest.json \
             --live \
             --sleep-45
+          python -c "import json, pathlib, sys; sys.path.insert(0, 'fb-album-poster'); import build_manifest; m = json.loads(pathlib.Path('fb-album-poster/manifest.json').read_text(encoding='utf-8')); build_manifest.save_posted_skus(pathlib.Path('fb-album-poster/out/posted_history.json'), [p['sku'] for p in m['photos']])"
