@@ -282,7 +282,15 @@ def tool_product_lookup(query: str, limit: int = 10) -> dict:
 
 
 _CATALOG_PAGE_LIMIT = 2000
-_CATALOG_MAX_PAGES = 5  # cap 10.000 dòng — đủ cho catalog hiện tại
+_CATALOG_MAX_PAGES = 10  # cap 20.000 dòng — catalog ~11.900 hiện tại, dư dư dả
+
+
+def _is_published_flag(p: dict) -> int:
+    """Worker public shape dùng camelCase (isPublished), admin shape dùng snake (is_published)."""
+    for key in ("is_published", "isPublished"):
+        if key in p:
+            return 1 if p.get(key) in (1, True, "1") else 0
+    return -1  # không có cờ → không đếm
 
 
 def _badge_class(p: dict) -> str:
@@ -320,14 +328,18 @@ def tool_catalog_stats() -> dict:
             if not isinstance(p, dict):
                 continue
             counts[_badge_class(p)] = counts.get(_badge_class(p), 0) + 1
-            if p.get("is_published") in (1, True):
+            flag = _is_published_flag(p)
+            if flag == 1:
                 published += 1
-            elif p.get("is_published") in (0, False):
+            elif flag == 0:
                 unpublished += 1
         fetched += len(products)
         if isinstance(data, dict) and isinstance(data.get("total"), int):
             total = data["total"]
-        if len(products) < _CATALOG_PAGE_LIMIT or (total is not None and fetched >= total):
+        if not products:
+            break
+        if (total is not None and fetched >= total) or len(products) < _CATALOG_PAGE_LIMIT:
+            truncated = False
             break
         truncated = True
     else:

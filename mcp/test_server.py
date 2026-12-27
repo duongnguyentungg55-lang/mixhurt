@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import unittest
+import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -185,6 +186,48 @@ class AlertsTests(unittest.TestCase):
         self.assertNotIn("wolka24.com", blob)
         self.assertEqual(out["count"], 1)
         self.assertEqual(out["audit_log"]["status"], "unavailable")
+
+
+class CatalogStatsTests(unittest.TestCase):
+    def _fake_pages(self, pages):
+        def fake(path):
+            parsed = dict(p.split("=", 1) for p in
+                         urllib.parse.urlsplit(path).query.split("&") if "=" in p)
+            page = int(parsed.get("page", 1))
+            if page in pages:
+                return 200, pages[page]
+            return 200, {"products": [], "total": 0}
+        return fake
+
+    def test_camel_case_published_counted(self):
+        page1 = {"products": [
+            {"sku": "A", "badge": "NOWOŚĆ", "isPublished": 1},
+            {"sku": "B", "badge": "", "isPublished": 0},
+            {"sku": "C", "badge": "HOT HIT", "is_published": 1},
+        ], "total": 3}
+        with mock.patch.object(server, "_fetch",
+                               side_effect=self._fake_pages({1: page1})):
+            out = server.tool_catalog_stats()
+        self.assertEqual(out["status"], "ok")
+        c = out["catalog"]
+        self.assertEqual(c["total_reported"], 3)
+        self.assertEqual(c["published"], 2)
+        self.assertEqual(c["unpublished"], 1)
+        self.assertFalse(c["truncated"])
+        self.assertEqual(c["badges"]["nowosc"], 1)
+        self.assertEqual(c["badges"]["hot_hit"], 1)
+        # dynamic_config: route settings bị chặn -> unavailable, không default cứng
+        self.assertEqual(out["dynamic_config"]["status"], "unavailable")
+
+    def test_multi_page_until_total(self):
+        pages = {
+            1: {"products": [{"sku": str(i), "badge": ""} for i in range(2000)], "total": 2500},
+            2: {"products": [{"sku": str(i), "badge": ""} for i in range(500)], "total": 2500},
+        }
+        with mock.patch.object(server, "_fetch", side_effect=self._fake_pages(pages)):
+            out = server.tool_catalog_stats()
+        self.assertEqual(out["catalog"]["fetched"], 2500)
+        self.assertFalse(out["catalog"]["truncated"])
 
 
 class FbQueueTests(unittest.TestCase):
