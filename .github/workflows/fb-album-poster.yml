@@ -2,10 +2,13 @@ name: FB Album Poster (Zero-VPS)
 
 on:
   schedule:
-    # 06:30 and 18:30 UTC — within the 07:30-08:30 / 19:30-20:30 CET gold windows
-    # in winter (CET = UTC+1); adjust to 05:30/17:30 in CEST if needed.
+    # Alternating 2/3 posts/day (UTC winter; CET = UTC+1):
+    # - Even UTC day index (2 posts/day): 06:30 UTC (07:30 CET) & 18:30 UTC (19:30 CET) -> 12h apart
+    # - Odd  UTC day index (3 posts/day): 06:30 UTC (07:30 CET), 13:00 UTC (14:00 CET), 19:30 UTC (20:30 CET) -> 6.5h apart
     - cron: "30 6 * * *"
+    - cron: "0 13 * * *"
     - cron: "30 18 * * *"
+    - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -25,16 +28,45 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 15
     steps:
+      - name: Check alternating 2/3-post cadence
+        id: cadence
+        run: |
+          set -euo pipefail
+          DAY_INDEX=$(( $(date -u +%s) / 86400 ))
+          PARITY=$(( DAY_INDEX % 2 ))
+          SCHED="${{ github.event.schedule }}"
+          SHOULD_RUN="true"
+          LIMIT=2
+          if [ "$PARITY" -eq 1 ]; then
+            LIMIT=3
+            # 3-post day skips 18:30 UTC slot (uses 06:30, 13:00, 19:30 UTC)
+            if [ "${{ github.event_name }}" = "schedule" ] && [ "$SCHED" = "30 18 * * *" ]; then
+              SHOULD_RUN="false"
+            fi
+          else
+            # 2-post day skips 13:00 and 19:30 UTC slots (uses 06:30, 18:30 UTC)
+            if [ "${{ github.event_name }}" = "schedule" ] && { [ "$SCHED" = "0 13 * * *" ] || [ "$SCHED" = "30 19 * * *" ]; }; then
+              SHOULD_RUN="false"
+            fi
+          fi
+          echo "limit=${LIMIT}" >> "$GITHUB_OUTPUT"
+          echo "should_run=${SHOULD_RUN}" >> "$GITHUB_OUTPUT"
+          echo "Cadence: day_index=${DAY_INDEX} parity=${PARITY} limit=${LIMIT} schedule='${SCHED}' should_run=${SHOULD_RUN}"
+
       - uses: actions/checkout@v4
+        if: steps.cadence.outputs.should_run == 'true'
 
       - uses: actions/setup-python@v5
+        if: steps.cadence.outputs.should_run == 'true'
         with:
           python-version: "3.12"
 
       - name: Install deps
+        if: steps.cadence.outputs.should_run == 'true'
         run: pip install requests
 
       - name: Validate album (dry-run, always)
+        if: steps.cadence.outputs.should_run == 'true'
         run: |
           MANIFEST="fb-album-poster/manifest.json"
           if [ ! -f "$MANIFEST" ]; then
@@ -46,6 +78,7 @@ jobs:
             --out fb-album-poster/out/plan.json
 
       - name: Upload plan artifact
+        if: steps.cadence.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: fb-album-plan
@@ -54,6 +87,7 @@ jobs:
 
       - name: Check autopilot_enabled (Worker/D1)
         id: autopilot
+        if: steps.cadence.outputs.should_run == 'true'
         env:
           SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
           SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
@@ -64,13 +98,15 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
+          BASE_URL="${SCRAPER_INGEST_URL%/}"
+          BASE_URL="${BASE_URL%/api/admin/scraper/ingest}"
+          STATUS_URL="${BASE_URL}/api/admin/autopilot/status"
           ENABLED=$(curl -fsS --max-time 15 -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" | jq -r '.fb.autopilot_enabled // false')
           echo "enabled=${ENABLED}" >> "$GITHUB_OUTPUT"
           echo "autopilot_enabled=${ENABLED}"
 
       - name: Live publish (opt-in)
-        if: ${{ vars.FB_LIVE == 'true' && steps.autopilot.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
+        if: ${{ steps.cadence.outputs.should_run == 'true' && vars.FB_LIVE == 'true' && steps.autopilot.outputs.enabled == 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
         env:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}

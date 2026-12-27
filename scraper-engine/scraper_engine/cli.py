@@ -167,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--proposals", default=str(DEFAULT_PROPOSALS), help="Propozycje szyfru (internal)")
     parser.add_argument("--images-dir", default=str(DEFAULT_IMAGES_DIR), help="Katalog obrazów")
     parser.add_argument("--images-limit", type=int, default=0, help="Max obrazów w pipeline (0 = off)")
+    parser.add_argument("--convert-images", action="store_true", help="pipeline: generuj WebP + JPG <= 3.8MB (wymaga Pillow)")
+    parser.add_argument("--hot-target", type=int, default=25, help="Cel Hot Hit/Nowość na zmianę (domyślnie 25 = 50/dzień)")
     parser.add_argument("--per-source-max", type=int, default=None, help="Maks. ofert na źródło")
     parser.add_argument(
         "--source",
@@ -178,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sources", default=str(DEFAULT_SOURCES))
     parser.add_argument("--timeout", type=int, default=20)
     parser.add_argument("--skip-ingest", action="store_true", help="pipeline: pomiń ingest")
+    parser.add_argument("--sync-checkpoints", action="store_true", help="pipeline: wyślij paused_antibot do Workera")
     parser.add_argument("--no-proposals", action="store_true", help="pipeline: pomiń propozycje cipher")
     parser.add_argument("--no-images", action="store_true", help="pipeline: pomiń przygotowanie obrazów")
     parser.add_argument("--reset-checkpoint", action="store_true", help="pipeline: wyczyść checkpoint paused_antibot")
@@ -191,6 +194,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.images_limit < 0:
         print("--images-limit musi być >= 0", file=sys.stderr)
+        return 2
+    if args.hot_target < 0:
+        print("--hot-target musi być >= 0", file=sys.stderr)
         return 2
 
     sources = load_sources(Path(args.sources))
@@ -236,9 +242,12 @@ def main(argv: list[str] | None = None) -> int:
         timeout=args.timeout,
         images_dir=Path(args.images_dir),
         images_limit=args.images_limit,
+        convert_images=args.convert_images,
+        hot_target=args.hot_target,
         do_proposals=not args.no_proposals,
         do_images=not args.no_images,
         skip_ingest=args.skip_ingest,
+        sync_checkpoints=args.sync_checkpoints,
         reset_checkpoint=args.reset_checkpoint,
     )
 

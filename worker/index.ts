@@ -34,6 +34,15 @@ import {
 } from "./adminAlerts";
 import { evaluateBrokerOrder, parseMerkandiFeed } from "./brokerV2";
 import {
+  buildControlledNetQuote,
+  extractSkuCandidates,
+  MESSENGER_TAKEOVER_HOURS,
+  prependAiDisclosureIfFirstTurn,
+  sanitizeMessengerOutput,
+  type ControlledQuoteResult,
+  type QuoteProduct,
+} from "./messengerGuard";
+import {
   handleSkillRoute,
   runScheduledSkills,
   callSkill,
@@ -1415,7 +1424,7 @@ async function writeAdminAudit(
 }
 
 app.get("/api/admin/autopilot/status", async (c) => {
-  if (!(await isAuthenticatedAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
+  if (!(await isAuthorizedScraperOrAdmin(c))) return c.json({ error: "Unauthorized" }, 401);
   const db = c.env.DB;
   await ensureAutopilotSources(db);
 
@@ -8083,59 +8092,120 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     return "en";
   }
 
+  const MESSENGER_BLOCKED_DOMAINS: readonly string[] = [
+    ...AUTOPILOT_SOURCES.map((s) => s.domain),
+    "wolkacentrum.eu",
+    "media.wukonghurtownia.pl",
+  ];
+
+  function messengerExtractCartons(text: string): number {
+    const m = String(text || "").match(/(\d{1,4})\s*(?:karton|kart\.?|pacz|pakiet|thùng|carton|box|boxes)/i);
+    if (!m) return 1;
+    return Math.max(1, Math.min(5000, parseInt(m[1], 10) || 1));
+  }
+
+  async function messengerLookupQuotes(db: any, userText: string): Promise<ControlledQuoteResult[]> {
+    const skus = extractSkuCandidates(userText);
+    if (!skus.length) return [];
+    const cartons = messengerExtractCartons(userText);
+    const quotes: ControlledQuoteResult[] = [];
+    for (const sku of skus) {
+      try {
+        const row = (await db
+          .prepare(
+            `SELECT sku, name, pack_size, pack_price, min_floor_price, stock, stock_status, bot_reply_mode
+             FROM products
+             WHERE UPPER(TRIM(sku)) = ? AND is_published = 1 AND is_archived = 0
+             LIMIT 1`,
+          )
+          .bind(sku)
+          .first()) as QuoteProduct | null;
+        if (row) quotes.push(buildControlledNetQuote(row, cartons));
+      } catch {
+        // Ignore missing optional columns on older schemas and continue
+      }
+    }
+    return quotes;
+  }
+
   async function messengerGenerateReply(
     env: AppEnv,
     history: Array<{ role: string; content: string }>,
     userText: string,
     hasImage: boolean,
-    language: "pl" | "vi" | "en"
+    language: "pl" | "vi" | "en",
+    quotes: ControlledQuoteResult[] = [],
   ): Promise<string> {
-    if (!env.AI) {
-      return language === "pl"
-        ? `Dziękujemy za wiadomość! Skontaktuj się hurtowo przez Messenger (${MESSENGER_URL}) lub stronę mixhurtwolka.shop.`
-        : language === "vi"
-          ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Vui lòng liên hệ Messenger (${MESSENGER_URL}) hoặc mixhurtwolka.shop để hỏi giá sỉ.`
-          : `Thank you for messaging Mix Hurt Wolka! Please contact Messenger (${MESSENGER_URL}) or mixhurtwolka.shop for wholesale prices.`;
-    }
-
+    const quoteBlock = quotes.length
+      ? `\nZWERYFIKOWANE WYCENY NETTO (PRZEKAZUJ DOKŁADNIE, NIE OBNIŻAJ PONIŻEJ):\n${quotes.map((q) => `- ${q.summary}`).join("\n")}\n`
+      : "";
     const histText = history.map((h) => `${h.role}: ${h.content}`).join("\n");
-    const imageNote = hasImage ? "\nKlient wysłał również zdjęcie produktu — rozpoznaj towar i zapytaj o ilość hurtową." : "";
+    const imageNote = hasImage
+      ? "\nKlient wysłał również zdjęcie produktu — rozpoznaj towar i zapytaj o ilość hurtową."
+      : "";
 
     const langInstruction =
-      language === "pl" ? "Odpowiadaj po polsku."
-        : language === "vi" ? "Trả lời bằng tiếng Việt."
-        : "Reply in English.";
+      language === "pl"
+        ? "Odpowiadaj po polsku."
+        : language === "vi"
+          ? "Trả lời bằng tiếng Việt."
+          : "Reply in English.";
 
-    const prompt = `Jesteś konsultantem hurtowym firmy Mix Hurt Wolka z Wólki Kosowskiej (Polska). Sprzedajesz hurtowo Zabawki, AGD, Odzież, Harkę sezonową i inne produkty.
+    const systemInstruction = `Jesteś automatycznym asystentem AI hurtowni B2B Mix Hurt Wolka (Wólka Kosowska, Polska).
+ZASADY BEZWZGLĘDNE:
+1. ${langInstruction}
+2. Możesz podawać WYŁĄCZNIE zweryfikowane ceny NETTO z sekcji ZWERYFIKOWANE WYCENY NETTO (jeśli sekcja jest pusta, NIE wymyślaj cen i poproś o kod SKU lub przekieruj do konsultanta).
+3. Nigdy nie schodź poniżej cen z sekcji wyceny i nie zdradzaj cen zakupu, marży, źródeł dostawców, domen hurtowni, numerów hali, boksu ani telefonów źródeł.
+4. Pytaj o liczbę kartonów/palet, kod SKU i adres dostawy (Polska/UE).
+5. Styl: naturalny, rzeczowy, pomocny, maksymalnie 4-5 zdań. Nie udawaj człowieka.`;
 
-  ZASADY BEZWZGLĘDNE:
-  1. ${langInstruction}
-  2. NIGDY nie podawaj cen hurtowych, zł, PLN, VAT, netto ani brutto. Kieruj klienta do Messenger (${MESSENGER_URL}) lub mixhurtwolka.shop.
-  3. Zapytaj klienta o: ilość kartonów/palet, typ towaru (Zabawki/AGD/Inne) oraz adres dostawy (Polska/UE).
-  4. Styl: profesjonalny, przyjazny, skłaniający do kontaktu hurtowego i złożenia zamówienia.
-  5. Odpowiedź krótka — maksymalnie 4-5 zdań.
-  6. Zakończ pytaniem o liczbę sztuk/kartony i adres dostawy.
-  7. Nie używaj zwrotów "kup teraz", "promocja", "rabat", "taniej".${imageNote}
+    const userPrompt = `${quoteBlock}KONTEKST ROZMOWY:\n${histText}\n\nWIADOMOŚĆ KLIENTA:\n${userText}${imageNote}\n\nODPOWIEDŹ:`;
 
-  KONTEKST ROZMOWY:
-  ${histText}
+    let rawReply = "";
+    const geminiKey = String((env as any).GEMINI_API_KEY || "").trim();
+    if (geminiKey) {
+      const gem = await callGeminiInteractions(
+        {
+          model: "gemini-4-hydrogen",
+          system_instruction: systemInstruction,
+          input: [{ type: "text", text: userPrompt }],
+          generation_config: { temperature: 0.35, max_output_tokens: 400 },
+          store: false,
+        },
+        { apiKey: geminiKey, timeoutMs: 12000 },
+      );
+      if (gem.ok && gem.text.trim()) {
+        rawReply = gem.text.trim();
+      }
+    }
 
-  WIADOMOŚĆ KLIENTA:
-  ${userText}
+    if (!rawReply && env.AI) {
+      try {
+        const res = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+          prompt: `${systemInstruction}\n\n${userPrompt}`,
+        });
+        const text = (res as any)?.response || "";
+        if (text && text.trim()) rawReply = text.trim();
+      } catch {
+        /* fallback below */
+      }
+    }
 
-  ODPOWIEDŹ:`;
+    if (!rawReply) {
+      if (quotes.length > 0) {
+        rawReply = quotes.map((q) => q.summary).join(" ");
+      } else {
+        rawReply =
+          language === "pl"
+            ? `Dziękujemy za wiadomość! Podaj proszę kod SKU, liczbę kartonów/palet oraz adres dostawy, abyśmy przygotowali wycenę netto. Możesz też sprawdzić katalog na mixhurtwolka.shop.`
+            : language === "vi"
+              ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Vui lòng gửi mã SKU, số lượng thùng/palet và địa chỉ giao hàng để mình báo giá net chuẩn nhé. Xem thêm tại mixhurtwolka.shop.`
+              : `Thank you for messaging Mix Hurt Wolka! Please share the SKU, number of cartons/pallets, and delivery address so we can prepare a net wholesale quote. Browse more at mixhurtwolka.shop.`;
+      }
+    }
 
-    try {
-      const res = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", { prompt });
-      const text = (res as any)?.response || "";
-      if (text && text.trim()) return text.trim();
-    } catch { /* fallback below */ }
-
-    return language === "pl"
-      ? `Dziękujemy za wiadomość! Aby poznać hurtowe ceny i dostępność, napisz na Messenger (${MESSENGER_URL}) lub odwiedź mixhurtwolka.shop. Jaka ilość kartonów/palet Cię interesuje i jaki adres dostawy?`
-      : language === "vi"
-        ? `Cảm ơn bạn đã nhắn Mix Hurt Wolka! Để biết giá sỉ và sẵn có, vui lòng nhắn Messenger (${MESSENGER_URL}) hoặc ghé mixhurtwolka.shop. Bạn quan tâm loại hàng nào và số lượng thùng/palet, giao đến đâu?`
-        : `Thank you for messaging Mix Hurt Wolka! For wholesale prices and availability, message us on Messenger (${MESSENGER_URL}) or visit mixhurtwolka.shop. What quantity of cartons/pallets and delivery address?`;
+    const withDisclosure = prependAiDisclosureIfFirstTurn(rawReply, history, language);
+    return sanitizeMessengerOutput(withDisclosure, MESSENGER_BLOCKED_DOMAINS).text;
   }
 
   function messengerEscapeHtml(text: string): string {
@@ -8177,17 +8247,17 @@ app.post("/api/admin/fb/auto-post", async (c) => {
     const message = event.message;
     const postback = event.postback;
 
-    // Bỏ qua sự kiện khách đã nhận/đọc tin nhắn (trước đây làm tắt bot 2 tiếng!)
+    // Bỏ qua sự kiện khách đã nhận/đọc tin nhắn
     if (event.read || event.delivery) {
       await messengerCleanupSeenMids(db);
       return;
     }
 
-    // Chỉ tạm dừng bot 2h khi nhân viên trả lời tay từ Page (is_echo và KHÔNG có app_id)
+    // Tạm dừng bot 30 phút khi nhân viên trả lời tay từ Page (is_echo và KHÔNG có app_id)
     // Khi is_echo=true, ID khách hàng nằm ở event.recipient.id (sender.id là ID của Fanpage!).
     if (message?.is_echo) {
       if (!message.app_id && recipient) {
-        await messengerSetHumanTakeover(db, recipient, 2);
+        await messengerSetHumanTakeover(db, recipient, MESSENGER_TAKEOVER_HOURS);
       }
       await messengerCleanupSeenMids(db);
       return;
@@ -8213,27 +8283,32 @@ app.post("/api/admin/fb/auto-post", async (c) => {
 
     if (userText) await messengerSaveConversation(db, sender, "user", userText);
     const history = await messengerGetHistory(db, sender, 10);
+    const quotes = userText ? await messengerLookupQuotes(db, userText) : [];
 
-    const reply = await messengerGenerateReply(env, history, userText, hasImage, language);
+    const reply = await messengerGenerateReply(env, history, userText, hasImage, language, quotes);
     if (reply) await messengerSaveConversation(db, sender, "assistant", reply);
 
     if (pageToken && reply) {
       execCtx.waitUntil(messengerSendText(pageToken, sender, reply));
     }
 
-    // Emit admin_alerts (MESSENGER_LEAD) dla wiadomości o wysokim intencie
-    const intentKw = ["zamów", "kup", "mówię", "chcę", "mua", "đặt hàng", "order", "carton", "palet", "thùng", "sztuk", "szt.", "pakiet"];
+    // Emit admin_alerts for high-intent leads or quotes requiring human confirmation
+    const needsAdminQuote = quotes.some(
+      (q) => q.action === "BELOW_FLOOR_ASK_ADMIN" || q.action === "ASK_ADMIN",
+    );
+    const intentKw = ["zamów", "kup", "mówię", "chcę", "mua", "đặt hàng", "chốt", "order", "carton", "palet", "thùng", "sztuk", "szt.", "pakiet"];
     const isHighIntent = intentKw.some((kw) => userText.toLowerCase().includes(kw));
-    if (isHighIntent) {
-          const alert: AdminAlertInput = {
-        alertType: 'MESSENGER_LEAD',
-        severity: 'info',
-        sourceCode: 'MESSENGER',
+    if (needsAdminQuote || isHighIntent) {
+      const alert: AdminAlertInput = {
+        alertType: needsAdminQuote ? "HANDOVER" : "MESSENGER_LEAD",
+        severity: needsAdminQuote ? "warn" : "info",
+        sourceCode: "MESSENGER",
         refId: String(sender),
-        title: 'Messenger — ý định đặt hàng',
+        title: needsAdminQuote ? "Messenger — cần admin xác nhận giá sàn/báo giá" : "Messenger — ý định đặt hàng",
         payload: {
           sender: String(sender),
           language,
+          quotes: quotes.map((q) => ({ sku: q.sku, action: q.action, cartons: q.cartons })),
           preview: userText.slice(0, 500),
           reply: reply.slice(0, 500),
         },

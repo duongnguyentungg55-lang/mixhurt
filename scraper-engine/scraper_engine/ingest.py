@@ -199,4 +199,9 @@ def env_ingest_config() -> tuple[str, str]:
     key = os.environ.get("SCRAPER_INGEST_API_KEY", "").strip()
     if not url or not key:
         raise IngestError("SCRAPER_INGEST_URL / SCRAPER_INGEST_API_KEY brak")
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme in {"http", "https"} and parsed.netloc and parsed.path in {"", "/"}:
+        url = f"{url.rstrip('/')}/api/admin/scraper/ingest"
     return url, key

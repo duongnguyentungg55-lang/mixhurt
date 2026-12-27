@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildFirstComment,
   extractHashtags,
+  getDailyFbPostLimit,
   validateFacebookPost,
 } from "../worker/fbValidator";
 
@@ -110,5 +111,35 @@ describe("Bot 3 — Facebook validator", () => {
       "#mixhurtwolka",
       "#hurtb2b",
     ]);
+  });
+
+  it("alternates daily limit between 2 posts (even day) and 3 posts (odd day)", () => {
+    const evenDay = Date.UTC(2026, 11, 23, 19, 30, 0);
+    const oddDay = Date.UTC(2026, 11, 24, 19, 30, 0);
+    expect(getDailyFbPostLimit(evenDay)).toBe(2);
+    expect(getDailyFbPostLimit(oddDay)).toBe(3);
+
+    const oddThirdPost = validateFacebookPost({
+      main: MAIN,
+      category: "Odzież",
+      now: oddDay,
+      history: [
+        { publishedAt: oddDay - 13 * 3_600_000, sku: "MHW-1111", category: "Zabawki" },
+        { publishedAt: oddDay - 6.5 * 3_600_000, sku: "MHW-2222", category: "AGD" },
+      ],
+    });
+    expect(oddThirdPost.ok).toBe(true);
+
+    const oddFourthPost = validateFacebookPost({
+      main: MAIN,
+      category: "Odzież",
+      now: oddDay,
+      history: [
+        { publishedAt: oddDay - 19 * 3_600_000, sku: "MHW-1111", category: "Zabawki" },
+        { publishedAt: oddDay - 12.5 * 3_600_000, sku: "MHW-2222", category: "AGD" },
+        { publishedAt: oddDay - 6.5 * 3_600_000, sku: "MHW-3333", category: "Obuwie" },
+      ],
+    });
+    expect(oddFourthPost.issues.some((i) => i.code === "TOO_MANY_POSTS_PER_DAY")).toBe(true);
   });
 });
