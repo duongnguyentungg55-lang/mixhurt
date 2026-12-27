@@ -21,3 +21,9 @@ scraper-engine/out/
 # Security and disabled artifacts
 cookies
 sessions
+
+# Standalone FB autopilot runtime state & generated media/plans
+.pytest_cache/
+fb-autopilot/out/
+fb-autopilot/post-history.json
+
