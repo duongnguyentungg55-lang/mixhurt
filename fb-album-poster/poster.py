@@ -246,14 +246,28 @@ def _resolve_media_paths(album: dict[str, Any], manifest_dir: Path) -> dict[str,
     return {**album, "photos": resolved_photos}
 
 
-def publish_album(album: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
-    """Create the album, upload photos, publish MAIN_POST, enqueue First Comment.
+def daily_post_limit(moment: datetime | None = None) -> int:
+    """Alternating 2/3 album posts per day (even UTC day index -> 2, odd -> 3)."""
+    dt = moment or datetime.now(timezone.utc)
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    day_index = int((dt.astimezone(timezone.utc) - epoch).total_seconds() // 86400)
+    return 2 if day_index % 2 == 0 else 3
+
+
+def publish_album(
+    album: dict[str, Any],
+    *,
+    dry_run: bool = False,
+    sleep_45: bool = False,
+    sleeper: Any = None,
+) -> dict[str, Any]:
+    """Create the album, upload photos, publish MAIN_POST, enqueue & optionally post First Comment +45s.
 
     Live mode is explicit and credential-gated; dry-run never touches the network.
     """
     plan = build_plan(album)
     if dry_run:
-        return {**plan, "dry_run": True}
+        return {**plan, "dry_run": True, "daily_post_limit": daily_post_limit()}
 
     token = os.environ.get("FB_PAGE_TOKEN", "").strip()
     page_id = os.environ.get("FB_PAGE_ID", "").strip()
@@ -281,23 +295,51 @@ def publish_album(album: dict[str, Any], *, dry_run: bool = False) -> dict[str, 
         )
         photo_ids.append(str(uploaded["id"]))
 
-    post_id = str(_post_json(f"{base}/feed", token, {"message": plan["main_post"], "object_attachment": album_id}).get("id", ""))
+    post_id = str(
+        _post_json(f"{base}/feed", token, {"message": plan["main_post"], "object_attachment": album_id}).get("id", "")
+    )
+    comment_status = "pending"
+    comment_id = ""
+    if sleep_45 and post_id:
+        (sleeper or time.sleep)(FIRST_COMMENT_DELAY_S)
+        try:
+            comment_resp = _post_json(
+                f"https://graph.facebook.com/{GRAPH_VERSION}/{post_id}/comments",
+                token,
+                {"message": plan["first_comment"]},
+            )
+            comment_id = str(comment_resp.get("id") or "")
+            if comment_id:
+                comment_status = "posted"
+        except Exception as exc:
+            print(f"FIRST_COMMENT_DEFERRED: {exc}", file=sys.stderr)
+
     outbox_path = Path(os.environ.get("FB_OUTBOX", "fb-album-poster/out/first_comments.jsonl"))
     outbox_path.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "fb_post_id": post_id,
         "album_id": album_id,
         "photo_ids": photo_ids,
+        "comment_id": comment_id,
         "comment_text": plan["first_comment"],
         "scheduled_at": plan["first_comment_scheduled_at"],
         "delay_s": FIRST_COMMENT_DELAY_S,
-        "status": "pending",
+        "status": comment_status,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     with outbox_path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
-    return {**plan, "dry_run": False, "album_id": album_id, "post_id": post_id, "outbox": str(outbox_path)}
+    return {
+        **plan,
+        "dry_run": False,
+        "album_id": album_id,
+        "post_id": post_id,
+        "comment_id": comment_id,
+        "comment_status": comment_status,
+        "daily_post_limit": daily_post_limit(),
+        "outbox": str(outbox_path),
+    }
 
 
 def _load_manifest(path: Path) -> dict[str, Any]:
@@ -312,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Validate only without Graph API calls (default)")
     mode.add_argument("--live", action="store_true", help="Post via Graph API v26.0 (needs secrets)")
-    parser.add_argument("--sleep-45", action="store_true", help="Sleep 45s before First Comment in live mode")
+    parser.add_argument("--sleep-45", action="store_true", help="Sleep 45s AFTER publishing post, then send First Comment")
     args = parser.parse_args(argv)
 
     manifest_path = Path(args.manifest).resolve()
@@ -329,9 +371,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.live:
-        if args.sleep_45:
-            time.sleep(FIRST_COMMENT_DELAY_S)
-        result = publish_album(album, dry_run=False)
+        result = publish_album(album, dry_run=False, sleep_45=args.sleep_45)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 

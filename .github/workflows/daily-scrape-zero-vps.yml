@@ -38,7 +38,9 @@ jobs:
             echo "paused=missing-secrets" >> "$GITHUB_OUTPUT"
             exit 1
           fi
-          STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
+          BASE_URL="${SCRAPER_INGEST_URL%/}"
+          BASE_URL="${BASE_URL%/api/admin/scraper/ingest}"
+          STATUS_URL="${BASE_URL}/api/admin/autopilot/status"
           curl -fsS -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" -o source-status.json
           COUNT=$(jq '[.sources[] | select(.paused == true)] | length' source-status.json)
           LIST=$(jq -r '[.sources[] | select(.paused == true)] | map(.domain) | join(", ")' source-status.json)
@@ -87,20 +89,34 @@ jobs:
         continue-on-error: true
         run: python -m scraper_engine.cli --mode probe
 
+      - name: Restore scraper checkpoint & SHA-256 SQLite cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            scraper-engine/out/paused_antibot.json
+            scraper-engine/out/cache.db
+          key: scraper-state-${{ github.run_id }}
+          restore-keys: |
+            scraper-state-
+
       - name: Reset delta outputs
         working-directory: scraper-engine
         run: |
           rm -f out/offers.jsonl out/offers_index.json out/crawler_meta.json out/cipher_proposals.jsonl
 
-      - name: Multi-source pipeline (Slow Mode, 100 SP/day, no ingest)
+      - name: Multi-source pipeline (Slow Mode, 200 SP/day incl. 50 Hot, no ingest)
         working-directory: scraper-engine
         continue-on-error: true
         timeout-minutes: 30
+        env:
+          SCRAPER_INGEST_URL: ${{ secrets.SCRAPER_INGEST_URL }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           python -m scraper_engine.cli --mode pipeline \
             --source all \
             --max-items 100 \
-            --per-source-max 40 \
+            --hot-target 25 \
+            --per-source-max 30 \
             --output out/offers.jsonl \
             --meta out/crawler_meta.json \
             --index out/offers_index.json \
@@ -108,6 +124,7 @@ jobs:
             --proposals out/cipher_proposals.jsonl \
             --images-dir out/images \
             --images-limit 20 \
+            --sync-checkpoints \
             --skip-ingest
 
       - name: Ingest delta
@@ -208,7 +225,9 @@ jobs:
           SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           set -euo pipefail
-          STATUS_URL="${SCRAPER_INGEST_URL%/}/api/admin/autopilot/status"
+          BASE_URL="${SCRAPER_INGEST_URL%/}"
+          BASE_URL="${BASE_URL%/api/admin/scraper/ingest}"
+          STATUS_URL="${BASE_URL}/api/admin/autopilot/status"
           curl -fsS -H "X-API-Key: ${SCRAPER_INGEST_API_KEY}" "$STATUS_URL" -o source-status.json
           if jq -e '.sources[] | select(.domain == "wolka24.com" and .paused == true)' source-status.json >/dev/null; then
             echo "::warning::wolka24.com is paused — skipping T3."

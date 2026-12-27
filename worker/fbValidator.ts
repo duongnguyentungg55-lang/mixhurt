@@ -134,6 +134,7 @@ export interface FbPostInput {
   firstComment?: string;
   category?: string;
   now?: number;
+  maxPostsPerDay?: number;
   history?: FbPostHistoryItem[];
   blockedDomains?: readonly string[];
 }
@@ -159,6 +160,16 @@ export interface FbValidationResultLegacy {
 
 const DAY_MS = 86_400_000;
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Alternating daily cadence:
+ * - even UTC day index -> 2 album posts/day (07:30, 19:30 CET)
+ * - odd UTC day index  -> 3 album posts/day (07:30, 14:00, 20:30 CET; 6.5h apart)
+ */
+export function getDailyFbPostLimit(now: number = Date.now()): 2 | 3 {
+  const dayIndex = Math.floor(now / DAY_MS);
+  return Math.abs(dayIndex) % 2 === 0 ? 2 : 3;
+}
 
 export function buildFirstComment(sku: string, urls: readonly string[]): string {
   const normalizedSku = sku.trim().toUpperCase();
@@ -230,10 +241,14 @@ export function validateFacebookPost(input: FbPostInput): FbValidationResultLega
     });
   }
 
+  const dailyLimit = input.maxPostsPerDay ?? getDailyFbPostLimit(now);
   const todayKey = new Date(now).toISOString().slice(0, 10);
   const todayCount = history.filter((h) => new Date(h.publishedAt).toISOString().slice(0, 10) === todayKey).length;
-  if (todayCount >= 2) {
-    issues.push({ code: 'TOO_MANY_POSTS_PER_DAY', message: 'Maximum 2 posts per day.' });
+  if (todayCount >= dailyLimit) {
+    issues.push({
+      code: 'TOO_MANY_POSTS_PER_DAY',
+      message: `Maximum ${dailyLimit} posts per day (alternating 2/3 cadence).`,
+    });
   }
 
   const ok = issues.length === 0;

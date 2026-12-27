@@ -39,6 +39,10 @@ from .slow_image_reader import (
 
 DEFAULT_CHECKPOINT_FLAG = "paused_antibot"
 DEFAULT_COOLDOWN_SECONDS = 3600
+CIRCUIT_BREAKER_THRESHOLD = 5
+CIRCUIT_BREAKER_COOLDOWN_SECONDS = 86400
+DAILY_TARGET = 200
+DAILY_HOT_TARGET = 50
 IMAGE_TIMEOUT = 20
 
 
@@ -119,33 +123,101 @@ def apply_blocked_checkpoint(
     *,
     flag: str = DEFAULT_CHECKPOINT_FLAG,
     cooldown_seconds: int = DEFAULT_COOLDOWN_SECONDS,
+    circuit_breaker_threshold: int = CIRCUIT_BREAKER_THRESHOLD,
+    circuit_breaker_cooldown_seconds: int = CIRCUIT_BREAKER_COOLDOWN_SECONDS,
 ) -> list[str]:
-    """Pause every blocked source that emitted 0 items this run."""
+    """Pause every blocked zero-emit source and trip circuit breaker at >=5 consecutive errors.
+
+    Successful sources (emitted > 0 and not blocked) reset their consecutive error counter.
+    """
     checkpoint = load_checkpoint(checkpoint_path)
     checkpoint.setdefault("flag", flag)
+    sources_map = checkpoint.setdefault("sources", {})
     paused: list[str] = []
     now = datetime.now(timezone.utc)
     for record in meta.get("sources", []):
         if not isinstance(record, dict):
             continue
-        if not (record.get("blocked") or record.get("blocked_reason")):
-            continue
-        if int(record.get("emitted") or 0) > 0:
-            continue  # partial source is still usable
         source_id = str(record.get("id") or "")
         if not source_id:
             continue
-        checkpoint["sources"][source_id] = {
+        is_blocked = bool(record.get("blocked") or record.get("blocked_reason"))
+        emitted = int(record.get("emitted") or 0)
+        if not is_blocked:
+            if emitted > 0 and source_id in sources_map:
+                sources_map.pop(source_id, None)
+            continue
+        if emitted > 0:
+            continue  # partial source is still usable
+
+        prev = sources_map.get(source_id) if isinstance(sources_map.get(source_id), dict) else {}
+        consecutive = int(prev.get("consecutive_errors") or 0) + 1
+        breaker_open = consecutive >= max(1, int(circuit_breaker_threshold))
+        eff_cooldown = circuit_breaker_cooldown_seconds if breaker_open else cooldown_seconds
+        sources_map[source_id] = {
             "flag": flag,
             "reason": record.get("blocked_reason") or "BLOCKED",
             "at": now.isoformat(),
-            "cooldown_until": (now + timedelta(seconds=cooldown_seconds)).isoformat(),
+            "cooldown_until": (now + timedelta(seconds=eff_cooldown)).isoformat(),
+            "consecutive_errors": consecutive,
+            "circuit_breaker_open": breaker_open,
             "found": int(record.get("found") or 0),
             "emitted": 0,
         }
         paused.append(source_id)
     save_checkpoint(checkpoint_path, checkpoint)
     return paused
+
+
+def sync_checkpoints_to_worker(
+    checkpoint: Mapping[str, Any],
+    base_url: str,
+    api_key: str,
+    *,
+    session: requests.Session | None = None,
+    source_ids: Sequence[str] | None = None,
+    timeout: int = 15,
+) -> dict[str, Any]:
+    """Push paused_antibot checkpoint state to Worker POST /api/admin/scraper/checkpoint/:sourceCode."""
+    origin = (base_url or "").strip().rstrip("/")
+    # Strip /api/admin/scraper/ingest if SCRAPER_INGEST_URL points to the full ingest path.
+    for suffix in ("/api/admin/scraper/ingest",):
+        if origin.endswith(suffix):
+            origin = origin[: -len(suffix)]
+    if not origin or not api_key:
+        return {"ok": False, "synced": 0, "failed": 0, "error": "missing_config"}
+
+    sess = session or requests.Session()
+    entries = checkpoint.get("sources") or {}
+    targets = list(source_ids) if source_ids is not None else list(entries.keys())
+    synced = 0
+    failed = 0
+    for sid in targets:
+        entry = entries.get(str(sid))
+        if not isinstance(entry, dict):
+            continue
+        url = f"{origin}/api/admin/scraper/checkpoint/{str(sid).lower().strip()}"
+        payload = {
+            "last_sku": str(entry.get("last_sku") or ""),
+            "last_page": int(entry.get("last_page") or 1),
+            "paused_antibot": 1 if entry.get("flag") == DEFAULT_CHECKPOINT_FLAG else 0,
+        }
+        try:
+            resp = sess.post(
+                url,
+                json=payload,
+                headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+                timeout=timeout,
+            )
+            if 200 <= resp.status_code < 300:
+                synced += 1
+            else:
+                failed += 1
+                print(f"CHECKPOINT_SYNC_HTTP_{resp.status_code}: {sid}", file=sys.stderr)
+        except Exception as exc:
+            failed += 1
+            print(f"CHECKPOINT_SYNC_FAILED {sid}: {exc}", file=sys.stderr)
+    return {"ok": failed == 0, "synced": synced, "failed": failed}
 
 
 # ---------------------------------------------------------------------------
@@ -213,20 +285,23 @@ def process_images(
     limit: int = 0,
     session: requests.Session | None = None,
     convert: bool = False,
+    cookie_header: str = "",
 ) -> dict:
     """Download and validate images through slow_image_reader.
 
     Rejects <10 KB / non-image / oversized payloads and non-HTTP(S) or private
-    hosts; writes originals plus manifest.jsonl (SHA-256).
+    hosts; attaches Referer (and optional Cookie) for hotlink-safe fetching;
+    writes originals plus manifest.jsonl (SHA-256).
     """
     session = session or requests.Session()
     images_dir = Path(images_dir)
     images_dir.mkdir(parents=True, exist_ok=True)
 
-    urls: list[tuple[str, str]] = []
+    urls: list[tuple[str, str, str]] = []
     seen: set[str] = set()
     for item in items:
         sku = str(item.get("sku") or "item")
+        referer = str(item.get("source_url") or "")
         candidates: list[str] = []
         if item.get("image_url"):
             candidates.append(str(item["image_url"]))
@@ -235,7 +310,7 @@ def process_images(
             if not url or url in seen:
                 continue
             seen.add(url)
-            urls.append((sku, url))
+            urls.append((sku, url, referer))
             if limit and len(urls) >= limit:
                 break
         if limit and len(urls) >= limit:
@@ -243,10 +318,19 @@ def process_images(
 
     processed = 0
     rejected = 0
-    for index, (sku, url) in enumerate(urls[: limit] if limit else urls):
+    for index, (sku, url, referer) in enumerate(urls[: limit] if limit else urls):
         try:
             validate_public_image_url(url)
-            response = session.get(url, timeout=IMAGE_TIMEOUT)
+            headers: dict[str, str] = {}
+            if referer:
+                headers["Referer"] = referer
+            else:
+                parsed = urlparse(url)
+                if parsed.scheme and parsed.netloc:
+                    headers["Referer"] = f"{parsed.scheme}://{parsed.netloc}/"
+            if cookie_header:
+                headers["Cookie"] = cookie_header
+            response = session.get(url, timeout=IMAGE_TIMEOUT, headers=headers) if headers else session.get(url, timeout=IMAGE_TIMEOUT)
             if response.status_code != 200:
                 rejected += 1
                 print(f"IMAGE_HTTP_{response.status_code}: {url}", file=sys.stderr)
@@ -282,13 +366,16 @@ def run_pipeline(
     checkpoint_path: Path,
     proposals_path: Path,
     max_items: int = 100,
-    per_source_max: int | None = 40,
+    per_source_max: int | None = 30,
     timeout: int = 20,
     images_dir: Path | None = None,
     images_limit: int = 0,
+    convert_images: bool = False,
+    hot_target: int = 25,
     do_proposals: bool = True,
     do_images: bool = True,
     skip_ingest: bool = False,
+    sync_checkpoints: bool = False,
     reset_checkpoint: bool = False,
     checkpoint_db: Path | None = None,
     session: requests.Session | None = None,
@@ -350,10 +437,33 @@ def run_pipeline(
     )
     if paused_now:
         print(f"CHECKPOINT: paused {', '.join(paused_now)} (flag={checkpoint_flag})")
+    if sync_checkpoints and paused_now:
+        try:
+            url, key = env_ingest_config()
+            updated_cp = load_checkpoint(checkpoint_path)
+            sync_res = sync_checkpoints_to_worker(
+                updated_cp, url, key, session=session, source_ids=paused_now
+            )
+            print(f"CHECKPOINT_SYNC: synced={sync_res['synced']} failed={sync_res['failed']}")
+        except IngestError as exc:
+            print(f"CHECKPOINT_SYNC_SKIPPED: {exc}")
 
     items: list[dict] = []
     if output.exists():
         items = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    if items:
+        hot_count = sum(
+            1
+            for item in items
+            if str(item.get("badge") or "").upper() in {"HOT HIT", "BESTSELLER", "NOWOŚĆ"}
+            or int(item.get("priority", 2)) <= 1
+            or float(item.get("hot_hit_score") or 0) >= 80
+        )
+        print(
+            f"SHIFT_SUMMARY: emitted={len(items)}/{max_items} "
+            f"hot_priority={hot_count}/{hot_target} (daily_target={DAILY_TARGET}/{DAILY_HOT_TARGET} hot)"
+        )
 
     if do_proposals and items:
         index = _load_json(index_path, {"sources": []})
@@ -368,7 +478,7 @@ def run_pipeline(
         )
 
     if do_images and images_dir is not None and images_limit > 0 and items:
-        stats = process_images(items, images_dir, limit=images_limit, session=session)
+        stats = process_images(items, images_dir, limit=images_limit, session=session, convert=convert_images)
         print(f"IMAGES: {stats}")
         if checkpoint_db is not None:
             checkpoint_sqlite(checkpoint_db)

@@ -113,3 +113,52 @@ def test_cli_dry_run_writes_plan(tmp_path, capsys):
     plan = json.loads(out_path.read_text(encoding="utf-8"))
     assert plan["graph_version"] == "v26.0"
     assert plan["first_comment_delay_s"] == 45
+
+
+def test_daily_post_limit_alternates_2_and_3():
+    from datetime import datetime, timezone
+    from poster import daily_post_limit
+
+    even_day = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    odd_day = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+    assert daily_post_limit(even_day) == 2
+    assert daily_post_limit(odd_day) == 3
+
+
+def test_publish_album_sleeps_after_feed_before_comment(tmp_path, monkeypatch):
+    import poster
+
+    events: list[str] = []
+    album = _manifest(tmp_path, count=1)
+    monkeypatch.setenv("FB_PAGE_TOKEN", "fake-token")
+    monkeypatch.setenv("FB_PAGE_ID", "12345")
+    monkeypatch.setenv("FB_OUTBOX", str(tmp_path / "outbox.jsonl"))
+
+    def fake_post_json(url, token, payload):
+        if url.endswith("/albums"):
+            events.append("album")
+            return {"id": "alb_1"}
+        if url.endswith("/feed"):
+            events.append("feed")
+            return {"id": "post_1"}
+        if url.endswith("/comments"):
+            events.append("comment")
+            return {"id": "cmt_1"}
+        raise AssertionError(f"unexpected url: {url}")
+
+    def fake_post_multipart(url, token, fields, file_field, file_path):
+        events.append("photo")
+        return {"id": "photo_1"}
+
+    monkeypatch.setattr(poster, "_post_json", fake_post_json)
+    monkeypatch.setattr(poster, "_post_multipart", fake_post_multipart)
+
+    result = poster.publish_album(
+        album,
+        dry_run=False,
+        sleep_45=True,
+        sleeper=lambda secs: events.append(f"sleep:{secs}"),
+    )
+    assert events == ["album", "photo", "feed", "sleep:45", "comment"]
+    assert result["comment_status"] == "posted"
+    assert result["comment_id"] == "cmt_1"

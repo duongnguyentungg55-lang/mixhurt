@@ -551,3 +551,71 @@ def test_cli_pipeline_skip_ingest_and_outputs(tmp_path, monkeypatch):
     assert (tmp_path / "proposals.jsonl").exists()
     checkpoint = json.loads((tmp_path / "paused_antibot.json").read_text(encoding="utf-8"))
     assert "wc" not in checkpoint.get("sources", {})
+
+
+def test_circuit_breaker_opens_after_5_consecutive_blocks_and_resets_on_success(tmp_path):
+    path = tmp_path / "paused_antibot.json"
+    blocked_meta = {
+        "sources": [
+            {"id": "wc", "blocked": True, "blocked_reason": "BLOCKED_HTTP_503", "emitted": 0, "found": 0}
+        ]
+    }
+    for attempt in range(1, 5):
+        apply_blocked_checkpoint(blocked_meta, path)
+        entry = load_checkpoint(path)["sources"]["wc"]
+        assert entry["consecutive_errors"] == attempt
+        assert entry["circuit_breaker_open"] is False
+
+    apply_blocked_checkpoint(blocked_meta, path)
+    entry = load_checkpoint(path)["sources"]["wc"]
+    assert entry["consecutive_errors"] == 5
+    assert entry["circuit_breaker_open"] is True
+
+    ok_meta = {"sources": [{"id": "wc", "blocked": False, "blocked_reason": None, "emitted": 3, "found": 3}]}
+    apply_blocked_checkpoint(ok_meta, path)
+    assert "wc" not in load_checkpoint(path)["sources"]
+
+
+def test_sync_checkpoints_to_worker_posts_to_checkpoint_endpoint():
+    session = MagicMock()
+    session.post.return_value = MagicMock(status_code=200)
+    checkpoint = {"sources": {"wc": {"flag": "paused_antibot", "last_sku": "ABC", "last_page": 2}}}
+
+    res = pipeline_module.sync_checkpoints_to_worker(
+        checkpoint,
+        "https://mixhurtwolka.shop/api/admin/scraper/ingest",
+        "secret-key",
+        session=session,
+    )
+
+    assert res == {"ok": True, "synced": 1, "failed": 0}
+    call_url = session.post.call_args.args[0]
+    assert call_url == "https://mixhurtwolka.shop/api/admin/scraper/checkpoint/wc"
+    assert session.post.call_args.kwargs["json"] == {
+        "last_sku": "ABC",
+        "last_page": 2,
+        "paused_antibot": 1,
+    }
+
+
+def test_process_images_sends_referer_and_cookie(tmp_path):
+    captured = {}
+
+    class HeaderSession:
+        def get(self, url, **kwargs):
+            captured["headers"] = kwargs.get("headers") or {}
+            return FakeResponse(200, content=b"\xff\xd8\xff" + b"1" * 12_000)
+
+    items = [
+        {
+            "sku": "REF1",
+            "source_url": "https://src.example/p/1",
+            "image_url": "https://cdn.example/img.jpg",
+        }
+    ]
+    stats = process_images(
+        items, tmp_path / "imgs", limit=1, session=HeaderSession(), cookie_header="sid=abc"
+    )
+    assert stats["processed"] == 1
+    assert captured["headers"]["Referer"] == "https://src.example/p/1"
+    assert captured["headers"]["Cookie"] == "sid=abc"
