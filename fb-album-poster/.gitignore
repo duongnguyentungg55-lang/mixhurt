@@ -1,0 +1,5 @@
+# Generated at runtime: downloaded/converted album media and poster outputs.
+media/
+out/
+__pycache__/
+first_comments.jsonl
