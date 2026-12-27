@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import requests
 
@@ -15,9 +19,124 @@ from .slow_mode import batches
 BATCH_SIZE = 32
 MAX_RETRIES = 3
 
+BLOCKED_SUPPLIER_DOMAINS = (
+    "hurtowniawolka.com",
+    "wolka-centrum.eu",
+    "wolkacentrum.eu",
+    "wolka24.com",
+    "wolkahurt.pl",
+    "wolkahurtownia.pl",
+    "wukonghurtownia.pl",
+    "media.wukonghurtownia.pl",
+    "ehurtwolka.pl",
+    "centrumhurt.pl",
+    "gdonline.pl",
+    "e24wolka.eu",
+    "asg3hurt.com",
+    "ikonka.eu",
+    "hurtowniazabawek.pl",
+    "hurtowniaprzemyslowa.pl",
+)
+
+URL_METADATA_KEYS = frozenset(
+    {
+        "source_url",
+        "sourceurl",
+        "origin_url",
+        "originurl",
+        "supplier_url",
+        "supplierurl",
+        "page_url",
+        "pageurl",
+        "product_url",
+        "producturl",
+        "detail_url",
+        "detailurl",
+        "canonical_url",
+        "canonicalurl",
+        "href",
+        "referer",
+        "referrer",
+    }
+)
+
+_BLOCKED_DOMAIN_RE = re.compile(
+    r"(^|[^a-z0-9-])(?:[a-z0-9-]+\.)*(?:"
+    + "|".join(re.escape(d) for d in BLOCKED_SUPPLIER_DOMAINS)
+    + r")(?=$|[^a-z0-9-])",
+    re.I,
+)
+_SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$", re.I)
+
 
 class IngestError(RuntimeError):
     pass
+
+
+def _normalize_for_scan(raw: str) -> str:
+    current = unicodedata.normalize("NFKC", raw)
+    for _ in range(2):
+        decoded = unquote(current)
+        if decoded == current:
+            break
+        current = unicodedata.normalize("NFKC", decoded)
+    return current.lower()
+
+
+def has_blocked_supplier_domain(raw: str) -> bool:
+    if not raw:
+        return False
+    return bool(_BLOCKED_DOMAIN_RE.search(_normalize_for_scan(raw)))
+
+
+def sanitize_item_for_ingest(value: Any, path: str = "item") -> tuple[Any, list[dict[str, str]]]:
+    """Strip URL metadata keys to SHA-256 `source_url_hash` and flag 16-domain hits."""
+    violations: list[dict[str, str]] = []
+    if isinstance(value, str):
+        if has_blocked_supplier_domain(value):
+            violations.append({"path": path, "reason": "BLOCKED_SUPPLIER_DOMAIN"})
+        return value, violations
+    if isinstance(value, list):
+        out_list = []
+        for idx, elem in enumerate(value):
+            clean_elem, sub_v = sanitize_item_for_ingest(elem, f"{path}[{idx}]")
+            out_list.append(clean_elem)
+            violations.extend(sub_v)
+        return out_list, violations
+    if not isinstance(value, dict):
+        return value, violations
+
+    out: dict[str, Any] = {}
+    pending_hash: str | None = None
+    existing_hash = value.get("source_url_hash")
+    if isinstance(existing_hash, str) and _SHA256_HEX_RE.match(existing_hash.strip()):
+        pending_hash = existing_hash.strip().lower()
+
+    for key, raw_child in value.items():
+        lower_key = str(key).lower()
+        child_path = f"{path}.{key}"
+        if lower_key in URL_METADATA_KEYS:
+            if (
+                lower_key in {"source_url", "sourceurl"}
+                and isinstance(raw_child, str)
+                and raw_child.strip()
+                and not pending_hash
+            ):
+                pending_hash = hashlib.sha256(raw_child.strip().encode("utf-8")).hexdigest()
+            continue
+        if lower_key == "source_url_hash":
+            if isinstance(raw_child, str) and _SHA256_HEX_RE.match(raw_child.strip()):
+                out["source_url_hash"] = raw_child.strip().lower()
+            elif isinstance(raw_child, str) and has_blocked_supplier_domain(raw_child):
+                violations.append({"path": child_path, "reason": "BLOCKED_SUPPLIER_DOMAIN"})
+            continue
+        clean_child, sub_v = sanitize_item_for_ingest(raw_child, child_path)
+        out[key] = clean_child
+        violations.extend(sub_v)
+
+    if pending_hash and "source_url_hash" not in out:
+        out["source_url_hash"] = pending_hash
+    return out, violations
 
 
 def ingest_batch(
@@ -34,10 +153,20 @@ def ingest_batch(
 ) -> dict:
     if not items:
         return {"ok": True, "count": 0}
+    sanitized_items: list[dict] = []
+    violations: list[dict[str, str]] = []
+    for idx, raw_item in enumerate(items[:BATCH_SIZE]):
+        clean_item, item_violations = sanitize_item_for_ingest(raw_item, f"items[{idx}]")
+        sanitized_items.append(clean_item)
+        violations.extend(item_violations)
+    if violations:
+        paths = ", ".join(v["path"] for v in violations[:5])
+        raise IngestError(f"BLOCKED_SUPPLIER_DOMAIN ({len(violations)} violations: {paths})")
+
     body: dict[str, Any] = {
         "sourceCode": source_code,
         "sourceDomain": (source_domain or f"{source_code}.pl").lower(),
-        "items": items[:BATCH_SIZE],
+        "items": sanitized_items,
     }
     if source_name:
         body["sourceName"] = source_name

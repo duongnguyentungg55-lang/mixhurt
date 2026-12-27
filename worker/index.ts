@@ -42,6 +42,7 @@ import {
   type ControlledQuoteResult,
   type QuoteProduct,
 } from "./messengerGuard";
+import { sanitizeAndValidateIngestPayload } from "./ingestDomainGuard";
 import {
   handleSkillRoute,
   runScheduledSkills,
@@ -1111,6 +1112,7 @@ app.post("/api/admin/scraper/ingest", async (c) => {
       booth?: string;
       stall_name?: string;
       source_url?: string;
+      source_url_hash?: string;
       cluster_key?: string;
     }>;
     total_source_items?: number;
@@ -1122,10 +1124,24 @@ app.post("/api/admin/scraper/ingest", async (c) => {
     return c.json({ error: "Nieprawidłowy format JSON." }, 400);
   }
 
-  const items = Array.isArray(body.items) ? body.items : [];
-  if (items.length === 0) {
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (rawItems.length === 0) {
     return c.json({ error: "Brak pozycji do zaimportowania." }, 400);
   }
+
+  const guardResult = await sanitizeAndValidateIngestPayload(body as Record<string, unknown>);
+  if (!guardResult.ok) {
+    return c.json(
+      {
+        ok: false,
+        error: "INGEST_DOMAIN_POLICY_VIOLATION",
+        violations: guardResult.violations,
+      },
+      422,
+    );
+  }
+  body = guardResult.sanitized as typeof body;
+  const items = Array.isArray(body.items) ? body.items : [];
 
   const sourceCode = (body.sourceCode || "mhw").toLowerCase().trim();
   const sourceDomain = (body.sourceDomain || `${sourceCode}.pl`).toLowerCase().trim();
@@ -1216,7 +1232,7 @@ app.post("/api/admin/scraper/ingest", async (c) => {
           offerId,
           supplierId,
           sku,
-          item.source_url || "",
+          item.source_url_hash || "",
           category,
           name,
           packSize,

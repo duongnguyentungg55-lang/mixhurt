@@ -12,6 +12,7 @@ export default defineConfig({
       "test/cron-maintenance.test.ts",
       "test/hothit-proposals.test.ts",
       "test/messenger-guard.test.ts",
+      "test/ingest-domain-guard.test.ts",
       "test/reconcile-d1.test.mjs",
     ],
   },
