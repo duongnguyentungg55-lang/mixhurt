@@ -274,4 +274,103 @@ describe("Mix Hurt Wolka Worker API", () => {
     expect(ingestJson.ok).toBe(true);
     expect(ingestJson.count).toBe(1);
   });
+
+  it("overwrites dirty/auto descriptions on ingest conflict while keeping manual admin descriptions", async () => {
+    const cookie = await loginAsAdmin("NewStrongPassword#2026");
+
+    // 1. Seed a legacy dirty product and an admin-edited product
+    const dirtySeed = await SELF.fetch("https://example.com/api/admin/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
+      body: JSON.stringify({
+        sku: "EH-DIRTY-2712",
+        name: "Produkt z 27/12",
+        category: "AGD",
+        packPrice: 80,
+        packSize: 10,
+        desc: "Cena ze źródła: 8.00 zł/szt. × 10 = 80.00 zł/paczka. Źródło: https://ehurtwolka.pl/item/1",
+      }),
+    });
+    expect(dirtySeed.status).toBe(201);
+
+    const manualSeed = await SELF.fetch("https://example.com/api/admin/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
+      body: JSON.stringify({
+        sku: "EH-MANUAL-1",
+        name: "Produkt z opisem ręcznym",
+        category: "AGD",
+        packPrice: 50,
+        packSize: 5,
+        desc: "Szczegółowy opis ręczny przygotowany przez administratora.",
+      }),
+    });
+    expect(manualSeed.status).toBe(201);
+
+    // 2. First clean ingest: dirty description should be overwritten; manual description preserved
+    const ingest1 = await SELF.fetch("https://example.com/api/admin/scraper/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": "test-bot-token-secret" },
+      body: JSON.stringify({
+        sourceCode: "eh",
+        sourceDomain: "ehurtwolka.pl",
+        items: [
+          {
+            sku: "EH-DIRTY-2712",
+            name: "Produkt z 27/12",
+            category: "AGD",
+            pack_size: 10,
+            pack_price: 95,
+            image_url: "/api/media/r2_clean_1",
+            description: "Cena hurtowa: 95.00 zł.",
+          },
+          {
+            sku: "EH-MANUAL-1",
+            name: "Produkt z opisem ręcznym",
+            category: "AGD",
+            pack_size: 5,
+            pack_price: 55,
+            image_url: "/api/media/r2_clean_2",
+            description: "Cena hurtowa: 55.00 zł.",
+          },
+        ],
+      }),
+    });
+    expect(ingest1.status).toBe(200);
+
+    // 3. Second ingest with updated price: auto-generated Cena hurtowa description should update
+    const ingest2 = await SELF.fetch("https://example.com/api/admin/scraper/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": "test-bot-token-secret" },
+      body: JSON.stringify({
+        sourceCode: "eh",
+        sourceDomain: "ehurtwolka.pl",
+        items: [
+          {
+            sku: "EH-DIRTY-2712",
+            name: "Produkt z 27/12",
+            category: "AGD",
+            pack_size: 10,
+            pack_price: 105,
+            image_url: "/api/media/r2_clean_1",
+            description: "Cena hurtowa: 105.00 zł.",
+          },
+        ],
+      }),
+    });
+    expect(ingest2.status).toBe(200);
+
+    const listRes = await SELF.fetch("https://example.com/api/products");
+    expect(listRes.status).toBe(200);
+    const listJson = (await listRes.json()) as {
+      products: Array<{ sku: string; desc: string; packPrice: number }>;
+    };
+    const dirtyRow = listJson.products.find((p) => p.sku === "EH-DIRTY-2712");
+    const manualRow = listJson.products.find((p) => p.sku === "EH-MANUAL-1");
+
+    expect(dirtyRow?.desc).toBe("Cena hurtowa: 105.00 zł.");
+    expect(dirtyRow?.packPrice).toBe(105);
+    expect(manualRow?.desc).toBe("Szczegółowy opis ręczny przygotowany przez administratora.");
+    expect(manualRow?.packPrice).toBe(55);
+  });
 });
