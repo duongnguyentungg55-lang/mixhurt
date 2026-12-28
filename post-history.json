@@ -1,6 +1,65 @@
 {
-  "posts": [],
-  "posted_skus": {},
-  "last_hook": null,
+  "posts": [
+    {
+      "post_id": "1487853314410075_122115214155572333",
+      "published_at": "2026-12-28T13:21:02.535799Z",
+      "hook_code": "A",
+      "weekday_code": "T2",
+      "skus": [
+        "MHW-AGD-2F3DA",
+        "MHW-PRZ-CB989",
+        "MHW-CC-32372",
+        "MHW-DZ-86A36",
+        "MHW-AGD-A35FE",
+        "MHW-PRZ-66FB0",
+        "MHW-AK-2A48A",
+        "MHW-DZ-C9682",
+        "MHW-AGD-0C030",
+        "MHW-AK-75352",
+        "MHW-AGD-BB6BB",
+        "MHW-DZ-B37B4",
+        "MHW-DZ-E4FC3",
+        "MHW-DZ-B3661",
+        "MHW-DZ-1DF54",
+        "MHW-AK-AEFD2",
+        "MHW-AK-935EB",
+        "MHW-AK-3AA49",
+        "MHW-AK-ED653",
+        "MHW-AK-BA641"
+      ],
+      "categories": [
+        "AGD",
+        "Akcesoria",
+        "Kolekcja Świąteczna",
+        "Prezenty"
+      ],
+      "comment_id": "122115214155572333_1164577716174937",
+      "comment_status": "posted",
+      "dry_run": false
+    }
+  ],
+  "posted_skus": {
+    "MHW-AGD-2F3DA": "2026-12-28T13:21:02.535799Z",
+    "MHW-PRZ-CB989": "2026-12-28T13:21:02.535799Z",
+    "MHW-CC-32372": "2026-12-28T13:21:02.535799Z",
+    "MHW-DZ-86A36": "2026-12-28T13:21:02.535799Z",
+    "MHW-AGD-A35FE": "2026-12-28T13:21:02.535799Z",
+    "MHW-PRZ-66FB0": "2026-12-28T13:21:02.535799Z",
+    "MHW-AK-2A48A": "2026-12-28T13:21:02.535799Z",
+    "MHW-DZ-C9682": "2026-12-28T13:21:02.535799Z",
+    "MHW-AGD-0C030": "2026-12-28T13:21:02.535799Z",
+    "MHW-AK-75352": "2026-12-28T13:21:02.535799Z",
+    "MHW-AGD-BB6BB": "2026-12-28T13:21:02.535799Z",
+    "MHW-DZ-B37B4": "2026-12-28T13:21:02.535799Z",
+    "MHW-DZ-E4FC3": "2026-12-28T13:21:02.535799Z",
+    "MHW-DZ-B3661": "2026-12-28T13:21:02.535799Z",
+    "MHW-DZ-1DF54": "2026-12-28T13:21:02.535799Z",
+    "MHW-AK-AEFD2": "2026-12-28T13:21:02.535799Z",
+    "MHW-AK-935EB": "2026-12-28T13:21:02.535799Z",
+    "MHW-AK-3AA49": "2026-12-28T13:21:02.535799Z",
+    "MHW-AK-ED653": "2026-12-28T13:21:02.535799Z",
+    "MHW-AK-BA641": "2026-12-28T13:21:02.535799Z"
+  },
+  "last_hook": "A",
   "pinned_post_id": null
 }
