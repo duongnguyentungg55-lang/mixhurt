@@ -93,32 +93,85 @@ export function buildModelChain(preferred?: string | null): string[] {
  * The Interactions API returns steps; concatenate every text part in
  * `step.type === 'model_output'` steps, preserving order.
  */
-export function parseInteractionsText(raw: unknown): string {
-  if (!raw || typeof raw !== 'object') return '';
-  const steps = (raw as { steps?: unknown }).steps;
-  if (!Array.isArray(steps)) return '';
-
-  const parts: string[] = [];
-  for (const step of steps) {
-    if (!step || typeof step !== 'object') continue;
-    const stepObj = step as { type?: unknown; content?: unknown };
-    if (stepObj.type !== 'model_output') continue;
-
-    const content = stepObj.content;
-    const list = Array.isArray(content)
-      ? content
-      : content && typeof content === 'object' && Array.isArray((content as { parts?: unknown }).parts)
-        ? (content as { parts: unknown[] }).parts
-        : [];
-
-    for (const item of list) {
-      if (!item || typeof item !== 'object') continue;
-      const part = item as { type?: unknown; text?: unknown };
-      if (part.type !== 'text') continue;
-      if (typeof part.text === 'string') parts.push(part.text);
+function extractTextItems(items: unknown[], out: string[]): void {
+  for (const item of items) {
+    if (typeof item === 'string') {
+      if (item) out.push(item);
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const part = item as { type?: unknown; text?: unknown; content?: unknown; parts?: unknown };
+    if ((part.type === 'text' || part.type === undefined) && typeof part.text === 'string') {
+      out.push(part.text);
+      continue;
+    }
+    if (Array.isArray(part.content)) {
+      extractTextItems(part.content, out);
+    } else if (Array.isArray(part.parts)) {
+      extractTextItems(part.parts, out);
     }
   }
-  return parts.join('\n');
+}
+
+export function parseInteractionsText(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const obj = raw as { steps?: unknown; outputs?: unknown; output_text?: unknown };
+
+  const stepParts: string[] = [];
+  if (Array.isArray(obj.steps)) {
+    for (const step of obj.steps) {
+      if (!step || typeof step !== 'object') continue;
+      const stepObj = step as { type?: unknown; content?: unknown };
+      if (stepObj.type !== 'model_output') continue;
+
+      const content = stepObj.content;
+      const list = Array.isArray(content)
+        ? content
+        : content && typeof content === 'object' && Array.isArray((content as { parts?: unknown }).parts)
+          ? (content as { parts: unknown[] }).parts
+          : [];
+      extractTextItems(list, stepParts);
+    }
+  }
+  if (stepParts.length > 0) return stepParts.join('\n');
+
+  const outputParts: string[] = [];
+  if (Array.isArray(obj.outputs)) {
+    extractTextItems(obj.outputs, outputParts);
+  }
+  if (outputParts.length > 0) return outputParts.join('\n');
+
+  if (typeof obj.output_text === 'string' && obj.output_text) {
+    return obj.output_text;
+  }
+  return '';
+}
+
+function normalizeSystemInstruction(sys: unknown): string | undefined {
+  if (typeof sys === 'string') return sys.trim() ? sys : undefined;
+  if (sys && typeof sys === 'object' && Array.isArray((sys as { parts?: unknown }).parts)) {
+    const joined = ((sys as { parts: Array<{ text?: unknown }> }).parts)
+      .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+    return joined || undefined;
+  }
+  return undefined;
+}
+
+function sanitizeGenerationConfig(
+  model: string,
+  config?: GeminiGenerationConfig,
+): GeminiGenerationConfig | undefined {
+  if (!config || typeof config !== 'object') return undefined;
+  const cleaned: GeminiGenerationConfig = { ...config };
+  if (model.startsWith('gemini-4-')) {
+    delete cleaned.temperature;
+    delete cleaned.top_p;
+    delete cleaned.top_k;
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
 async function readLimitedText(response: Response, limit = 4000): Promise<string> {
@@ -127,9 +180,10 @@ async function readLimitedText(response: Response, limit = 4000): Promise<string
 }
 
 /**
- * Call the Interactions API with automatic model fallback on 429/404/503.
- * Returns the first successful model text; on total failure returns the last
- * status and a human-readable error. A 429 chain sets quotaExceeded.
+ * Call the Interactions API with automatic model fallback on transient or
+ * model-compatibility errors. Returns the first successful model text; on total
+ * failure returns the last status and a human-readable error. A 429 chain sets
+ * quotaExceeded.
  */
 export async function callGeminiInteractions(
   request: GeminiRequest,
@@ -147,6 +201,8 @@ export async function callGeminiInteractions(
   let lastStatus = 503;
   let lastModel = chain[chain.length - 1] || request.model;
 
+  const normalizedSystem = normalizeSystemInstruction(request.system_instruction);
+
   for (const model of chain) {
     lastModel = model;
     const body: Record<string, unknown> = {
@@ -154,8 +210,9 @@ export async function callGeminiInteractions(
       input: request.input,
       store: false,
     };
-    if (request.system_instruction !== undefined) body.system_instruction = request.system_instruction;
-    if (request.generation_config !== undefined) body.generation_config = request.generation_config;
+    if (normalizedSystem !== undefined) body.system_instruction = normalizedSystem;
+    const genConfig = sanitizeGenerationConfig(model, request.generation_config);
+    if (genConfig !== undefined) body.generation_config = genConfig;
     if (request.response_format !== undefined) body.response_format = request.response_format;
 
     const controller = new AbortController();
@@ -187,7 +244,14 @@ export async function callGeminiInteractions(
       lastStatus = response.status;
       const detail = await readLimitedText(response);
       errors.push(`${model}:${response.status}`);
-      if (response.status === 429 || response.status === 404 || response.status === 503) {
+      if (
+        response.status === 429 ||
+        response.status === 404 ||
+        response.status === 503 ||
+        response.status === 502 ||
+        response.status === 500 ||
+        (response.status === 400 && !/API_KEY_INVALID|API key not valid/i.test(detail))
+      ) {
         continue;
       }
       return {
