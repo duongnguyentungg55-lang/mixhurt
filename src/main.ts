@@ -273,34 +273,75 @@ function upgradeExternalThumbUrl(url: string): { hdUrl: string; rawUrl: string }
   return { hdUrl: upgraded, rawUrl: trimmed };
 }
 
-function safeImageSrc(url: string): string {
+function isFirstPartyOrStaticImageUrl(url: string): boolean {
   const trimmed = (url || "").trim();
-  if (!trimmed) return "";
+  if (!trimmed) return false;
   if (
     trimmed.startsWith("/api/media/") ||
+    trimmed.startsWith("/api/img/") ||
+    trimmed.startsWith("/cdn-img/") ||
     trimmed.startsWith("/pimg/") ||
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://")
+    trimmed.startsWith("data:image/")
   ) {
-    const { hdUrl } = upgradeExternalThumbUrl(trimmed);
-    const separator = hdUrl.includes("?") ? "&" : "?";
-    return `${hdUrl}${separator}v=fhd1`;
+    return true;
+  }
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const host = new URL(trimmed).hostname.toLowerCase();
+    return (
+      host === "mixhurtwolka.shop" ||
+      host.endsWith(".mixhurtwolka.shop") ||
+      host.endsWith(".r2.dev") ||
+      host.endsWith(".r2.cloudflarestorage.com") ||
+      host === "images.unsplash.com"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function resolveProductImageProxyUrl(url: string, skuOrId = ""): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed) return "";
+  if (isFirstPartyOrStaticImageUrl(trimmed)) return trimmed;
+  if (skuOrId.trim()) {
+    return `/api/img/${encodeURIComponent(skuOrId.trim())}`;
   }
   return "";
 }
 
-function safeRawImageSrc(url: string): string {
-  const trimmed = (url || "").trim();
-  if (!trimmed) return "";
-  if (
-    trimmed.startsWith("/api/media/") ||
-    trimmed.startsWith("/pimg/") ||
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://")
-  ) {
-    return trimmed;
+function safeImageSrc(url: string, skuOrId = ""): string {
+  const proxied = resolveProductImageProxyUrl(url, skuOrId);
+  if (!proxied) return "";
+  if (proxied.startsWith("data:image/") || proxied.startsWith("/api/img/") || proxied.startsWith("/cdn-img/")) {
+    return proxied;
   }
-  return "";
+  const { hdUrl } = upgradeExternalThumbUrl(proxied);
+  const separator = hdUrl.includes("?") ? "&" : "?";
+  return `${hdUrl}${separator}v=fhd1`;
+}
+
+function safeRawImageSrc(url: string, skuOrId = ""): string {
+  const proxied = resolveProductImageProxyUrl(url, skuOrId);
+  return proxied;
+}
+
+function sanitizeClientDisplayText(raw: string): string {
+  return String(raw || "")
+    .replace(/https?:\/\/(?!(?:www\.)?mixhurtwolka\.shop\b)[^\s,;\])]+/gi, "")
+    .replace(/\bwww\.(?!mixhurtwolka\.shop\b)[a-z0-9.-]+\.[a-z]{2,}[^\s,;\])]*/gi, "")
+    .replace(/\b(?:supplier_unit_netto|wholesale_origin)\b/gi, "")
+    .replace(/\b(?:hala|boks|stoisko)\s*[:#-]?\s*[A-Za-z0-9_-]*/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function getDisplaySku(p: Pick<Product, "id" | "sku">): string {
+  const raw = String(p.sku || p.id || "").trim().toUpperCase();
+  if (!raw) return "MHW-ITEM";
+  if (raw.startsWith("MHW-")) return raw;
+  const clean = raw.replace(/[^A-Z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  return `MHW-${clean || "ITEM"}`;
 }
 
 function classifyImageResolution(w: number, h: number): {
@@ -844,7 +885,7 @@ function mergeCatalogWithExtras(
 }
 
 function getDisplayProductName(p: Product): string {
-  const raw = (p.name || "").trim();
+  const raw = sanitizeClientDisplayText((p.name || "").trim());
   if (state.isAdmin) return raw;
   let cleaned = raw
     // Remove explicit code/SKU/model labels anywhere in the title
@@ -864,6 +905,11 @@ function getDisplayProductName(p: Product): string {
     .replace(/\s+,/g, ",")
     .trim();
   return cleaned || raw;
+}
+
+function getDisplayDesc(p: Product): string {
+  const cleaned = sanitizeClientDisplayText(p.desc || "");
+  return cleaned || t("qv_default_desc");
 }
 
 function getEffectivePackSize(p: Product): number {
@@ -1278,7 +1324,8 @@ function renderCatalog() {
       .map((p, idx) => {
         const qty = state.cardQty[p.id] || 1;
         const isSoldOut = p.stock === "Wyprzedany";
-        const imgSrc = safeImageSrc(p.imageUrl);
+        const imgKey = p.sku || p.id;
+        const imgSrc = safeImageSrc(p.imageUrl, imgKey);
         const loadingAttrs =
           idx < 12 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         const isExactAiMatch = Boolean(
@@ -1290,7 +1337,8 @@ function renderCatalog() {
             <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center shrink-0">
               <img
                 src="${escapeHtml(imgSrc)}"
-                data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}"
+                data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}"
+                referrerpolicy="no-referrer"
                 alt="${escapeHtml(getDisplayProductName(p))}"
                 ${loadingAttrs}
                 data-fallback-label="${escapeHtml(getDisplayProductName(p))}"
@@ -1325,7 +1373,7 @@ function renderCatalog() {
               <div class="h-5 flex items-center justify-between gap-1 text-[10px] mb-1.5 min-w-0">
                 ${
                   state.isAdmin
-                    ? `<span class="font-mono font-semibold text-slate-400 truncate" translate="no">${escapeHtml(p.sku)}</span>`
+                    ? `<span class="font-mono font-semibold text-slate-400 truncate" translate="no">${escapeHtml(getDisplaySku(p))}</span>`
                     : `<span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold text-[9.5px] uppercase tracking-tighter truncate">${escapeHtml(
                         translateCategory(p.category),
                       )}</span>`
@@ -1346,55 +1394,57 @@ function renderCatalog() {
               </h3>
 
               <p class="text-[11px] text-slate-500 mb-2 line-clamp-1 min-h-[1rem]">${escapeHtml(
-                p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`,
+                sanitizeClientDisplayText(p.variant) || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`,
               )}</p>
 
-              <div class="bg-surface rounded-xl p-2 border border-line/80 mb-2.5 flex flex-col justify-between min-h-[5.35rem]">
-                <div class="flex flex-col min-w-0">
-                  ${
-                    Number.isFinite(p.packPrice) && p.packPrice > 0
-                      ? `<span class="font-display font-extrabold text-[14px] leading-tight text-navy-900 whitespace-nowrap">${formatDisplayPLN(p.packPrice)}</span>
-                      <span class="text-[9.5px] font-semibold text-slate-500 leading-tight mt-0.5">${escapeHtml(getVatSubLabel())}</span>`
-                      : `<span class="font-display font-extrabold text-xs text-amberbrand-600 truncate">${escapeHtml(t("price_on_request"))}</span>
-                      <span class="text-[9.5px] font-semibold text-transparent leading-tight mt-0.5" aria-hidden="true">-</span>`
-                  }
+              <div class="mt-auto">
+                <div class="bg-surface rounded-xl p-2 border border-line/80 mb-2.5 flex flex-col justify-between min-h-[5.35rem]">
+                  <div class="flex flex-col min-w-0">
+                    ${
+                      Number.isFinite(p.packPrice) && p.packPrice > 0
+                        ? `<span class="font-display font-extrabold text-[14px] leading-tight text-navy-900 whitespace-nowrap">${formatDisplayPLN(p.packPrice)}</span>
+                        <span class="text-[9.5px] font-semibold text-slate-500 leading-tight mt-0.5">${escapeHtml(getVatSubLabel())}</span>`
+                        : `<span class="font-display font-extrabold text-xs text-amberbrand-600 truncate">${escapeHtml(t("price_on_request"))}</span>
+                        <span class="text-[9.5px] font-semibold text-transparent leading-tight mt-0.5" aria-hidden="true">-</span>`
+                    }
+                  </div>
+                  <div class="text-[10.5px] text-slate-500 mt-1 flex items-start min-h-[1.85rem] leading-tight overflow-hidden">
+                    ${
+                      Number.isFinite(p.packPrice) && p.packPrice > 0
+                        ? formatPackBreakdownHtml(p)
+                        : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
+                    }
+                  </div>
                 </div>
-                <div class="text-[10.5px] text-slate-500 mt-1 flex items-start min-h-[1.85rem] leading-tight overflow-hidden">
-                  ${
-                    Number.isFinite(p.packPrice) && p.packPrice > 0
-                      ? formatPackBreakdownHtml(p)
-                      : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
-                  }
-                </div>
-              </div>
 
-              <div class="mt-auto flex items-center gap-1.5">
-                <div class="flex items-center border border-line rounded-xl bg-white shrink-0">
-                  <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
+                <div class="flex items-center gap-1.5">
+                  <div class="flex items-center border border-line rounded-xl bg-white shrink-0">
+                    <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
+                      isSoldOut ? "disabled" : ""
+                    } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">−</button>
+                    <span id="qty-${escapeHtml(
+                      p.id,
+                    )}" class="w-5 text-center text-[11px] font-bold text-navy-900">${qty}</span>
+                    <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
+                      isSoldOut ? "disabled" : ""
+                    } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">+</button>
+                  </div>
+                  <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">−</button>
-                  <span id="qty-${escapeHtml(
-                    p.id,
-                  )}" class="w-5 text-center text-[11px] font-bold text-navy-900">${qty}</span>
-                  <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
-                    isSoldOut ? "disabled" : ""
-                  } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">+</button>
+                  } class="flex-1 min-w-0 h-8 px-1.5 btn-amber ${isSoldOut ? "opacity-50 cursor-not-allowed" : ""} text-[11px] font-bold transition shadow-xs truncate">
+                    ${escapeHtml(isSoldOut ? t("sold_out_short") : t("add_short"))}
+                  </button>
                 </div>
-                <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
-                  isSoldOut ? "disabled" : ""
-                } class="flex-1 min-w-0 h-8 px-1.5 btn-amber ${isSoldOut ? "opacity-50 cursor-not-allowed" : ""} text-[11px] font-bold transition shadow-xs truncate">
-                  ${escapeHtml(isSoldOut ? t("sold_out_short") : t("add_short"))}
-                </button>
+                ${
+                  state.isAdmin
+                    ? `<div class="mt-2 pt-2 border-t border-line/80 flex items-center gap-1">
+                        <button type="button" data-admin-quick-price="${escapeHtml(p.id)}" class="flex-1 py-1 px-1.5 rounded-lg bg-amberbrand-50 hover:bg-amberbrand-500 text-amberbrand-600 hover:text-navy-900 text-[10px] font-bold transition cursor-pointer truncate">💰 Cena</button>
+                        <button type="button" data-admin-open-edit="${escapeHtml(p.id)}" class="py-1 px-1.5 rounded-lg bg-surface hover:bg-navy-900 text-navy-900 hover:text-white text-[10px] font-bold transition cursor-pointer">Edytuj</button>
+                        <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="py-1 px-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-[10px] font-bold transition cursor-pointer">Usuń</button>
+                      </div>`
+                    : ""
+                }
               </div>
-              ${
-                state.isAdmin
-                  ? `<div class="mt-2 pt-2 border-t border-line/80 flex items-center gap-1">
-                      <button type="button" data-admin-quick-price="${escapeHtml(p.id)}" class="flex-1 py-1 px-1.5 rounded-lg bg-amberbrand-50 hover:bg-amberbrand-500 text-amberbrand-600 hover:text-navy-900 text-[10px] font-bold transition cursor-pointer truncate">💰 Cena</button>
-                      <button type="button" data-admin-open-edit="${escapeHtml(p.id)}" class="py-1 px-1.5 rounded-lg bg-surface hover:bg-navy-900 text-navy-900 hover:text-white text-[10px] font-bold transition cursor-pointer">Edytuj</button>
-                      <button type="button" data-admin-delete="${escapeHtml(p.id)}" class="py-1 px-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-[10px] font-bold transition cursor-pointer">Usuń</button>
-                    </div>`
-                  : ""
-              }
             </div>
           </article>
         `;
@@ -1408,13 +1458,14 @@ function renderCatalog() {
       .map((p) => {
         const qty = state.cardQty[p.id] || 1;
         const isSoldOut = p.stock === "Wyprzedany";
-        const imgSrc = safeImageSrc(p.imageUrl);
+        const imgKey = p.sku || p.id;
+        const imgSrc = safeImageSrc(p.imageUrl, imgKey);
         return `
           <tr data-quick-view="${escapeHtml(p.id)}" class="hover:bg-surface/70 transition cursor-pointer">
             <td class="py-3 px-3">
               <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line relative group/thumb flex items-center justify-center">
-                  <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+                  <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
                     getDisplayProductName(p),
                   )}" data-hd-zoom="${escapeHtml(p.id)}" title="${escapeHtml(t("lb_zoom_in"))}" loading="lazy" decoding="async" class="js-prod-img hd-product-img w-full h-full object-contain cursor-zoom-in">
                   <span class="pointer-events-none absolute bottom-0.5 right-0.5 px-1 py-0.5 rounded bg-navy-900/75 text-white text-[9px] font-bold opacity-85 group-hover/thumb:opacity-100">🔍</span>
@@ -1426,7 +1477,7 @@ function renderCatalog() {
                     getDisplayProductName(p),
                   )}</p>
                   <p class="text-[11px] font-mono text-slate-400 truncate">${
-                    state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
+                    state.isAdmin ? `${escapeHtml(getDisplaySku(p))} • ` : ""
                   }${escapeHtml(
                     translateCategory(p.category),
                   )}</p>
@@ -1500,14 +1551,15 @@ function renderBestseller() {
 
   grid.innerHTML = best
       .map((p, idx) => {
-        const imgSrc = safeImageSrc(p.imageUrl);
+        const imgKey = p.sku || p.id;
+        const imgSrc = safeImageSrc(p.imageUrl, imgKey);
         const loadingAttrs =
           idx < 6 ? 'loading="eager" fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
         const hasPrice = Number.isFinite(p.packPrice) && p.packPrice > 0;
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="product-card h-full flex flex-col group cursor-pointer">
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center shrink-0">
-              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
+              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
               <div class="absolute top-2.5 left-2.5">
                 <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(translateBadge(p.badge))}</span>
               </div>
@@ -1520,28 +1572,30 @@ function renderBestseller() {
                 <span class="px-1.5 py-0.5 rounded bg-amberbrand-50 text-amberbrand-600 font-bold text-[9.5px] uppercase tracking-tighter truncate">${escapeHtml(translateCategory(p.category))}</span>
               </div>
               <h3 data-quick-view="${escapeHtml(p.id)}" class="font-display font-bold text-navy-900 text-[13px] leading-snug mb-1 cursor-pointer hover:text-amberbrand-600 transition line-clamp-2 min-h-[2.25rem]">${escapeHtml(getDisplayProductName(p))}</h3>
-              <p class="text-[11px] text-slate-500 mb-2 line-clamp-1 min-h-[1rem]">${escapeHtml(p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`)}</p>
-              <div class="bg-surface rounded-xl p-2 border border-line/80 mb-2.5 flex flex-col justify-between min-h-[5.35rem]">
-                <div class="flex flex-col min-w-0">
-                  ${
-                    hasPrice
-                      ? `<span class="font-display font-extrabold text-[14px] leading-tight text-navy-900 whitespace-nowrap">${formatDisplayPLN(p.packPrice)}</span>
-                         <span class="text-[9.5px] font-semibold text-slate-500 leading-tight mt-0.5">${escapeHtml(getVatSubLabel())}</span>`
-                      : `<span class="font-display font-extrabold text-xs text-amberbrand-600 truncate">${escapeHtml(t("price_on_request"))}</span>
-                         <span class="text-[9.5px] font-semibold text-transparent leading-tight mt-0.5" aria-hidden="true">-</span>`
-                  }
+              <p class="text-[11px] text-slate-500 mb-2 line-clamp-1 min-h-[1rem]">${escapeHtml(sanitizeClientDisplayText(p.variant) || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`)}</p>
+              <div class="mt-auto">
+                <div class="bg-surface rounded-xl p-2 border border-line/80 mb-2.5 flex flex-col justify-between min-h-[5.35rem]">
+                  <div class="flex flex-col min-w-0">
+                    ${
+                      hasPrice
+                        ? `<span class="font-display font-extrabold text-[14px] leading-tight text-navy-900 whitespace-nowrap">${formatDisplayPLN(p.packPrice)}</span>
+                           <span class="text-[9.5px] font-semibold text-slate-500 leading-tight mt-0.5">${escapeHtml(getVatSubLabel())}</span>`
+                        : `<span class="font-display font-extrabold text-xs text-amberbrand-600 truncate">${escapeHtml(t("price_on_request"))}</span>
+                           <span class="text-[9.5px] font-semibold text-transparent leading-tight mt-0.5" aria-hidden="true">-</span>`
+                    }
+                  </div>
+                  <div class="text-[10.5px] text-slate-500 mt-1 flex items-start min-h-[1.85rem] leading-tight overflow-hidden">
+                    ${
+                      hasPrice
+                        ? formatPackBreakdownHtml(p)
+                        : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
+                    }
+                  </div>
                 </div>
-                <div class="text-[10.5px] text-slate-500 mt-1 flex items-start min-h-[1.85rem] leading-tight overflow-hidden">
-                  ${
-                    hasPrice
-                      ? formatPackBreakdownHtml(p)
-                      : `<span class="text-[10px] text-slate-400 italic">${escapeHtml(t("contact_wa_short"))}</span>`
-                  }
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 min-w-0 h-8 px-1.5 btn-amber text-[11px] font-bold transition shadow-xs truncate">${escapeHtml(t("add_short"))}</button>
+                  <button type="button" data-quick-view="${escapeHtml(p.id)}" class="w-8 h-8 shrink-0 text-navy-600 hover:text-amberbrand-600 transition"><span class="text-xs">↗</span></button>
                 </div>
-              </div>
-              <div class="mt-auto flex items-center gap-1.5">
-                <button type="button" data-add-cart="${escapeHtml(p.id)}" class="flex-1 min-w-0 h-8 px-1.5 btn-amber text-[11px] font-bold transition shadow-xs truncate">${escapeHtml(t("add_short"))}</button>
-                <button type="button" data-quick-view="${escapeHtml(p.id)}" class="w-8 h-8 shrink-0 text-navy-600 hover:text-amberbrand-600 transition"><span class="text-xs">↗</span></button>
               </div>
             </div>
           </article>
@@ -1847,7 +1901,7 @@ function openFbPreview(product: { sku: string; name_pl: string; category_group: 
   // Fallback caption nếu API lỗi — luôn có nội dung sẵn ngay khi mở modal
   const fallbackCaption = `Nowa dostawa trafia do naszego hurtowego magazynu w Wólce Kosowskiej — ${product.name_pl} już dostępne w pełnych kartonach dla sklepów i sprzedawców.
 
-Kategoria: ${product.category_group}. Źródło: ${product.source}.
+Kategoria: ${product.category_group}.
 
 Dostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.
 
@@ -1867,7 +1921,7 @@ Zapytaj o hurtową cenę i dostępność "${product.name_pl}" w naszym magazynie
   if (safetyEl) safetyEl.className = "px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100";
   if (issuesEl) issuesEl.classList.add("hidden");
   if (hookEl) hookEl.textContent = hooks[hookIndex];
-  if (sourceEl) sourceEl.textContent = product.source;
+  if (sourceEl) sourceEl.textContent = "MHW Catalog";
 
   // Chạy pre-flight safety check — nếu lỗi vẫn giữ fallback caption
   void (async () => {
@@ -2001,7 +2055,7 @@ document.getElementById("fb-preview-change-hook")?.addEventListener("click", () 
 
   const fallbackCaption = `Nowa dostawa trafia do naszego hurtowego magazynu w Wólce Kosowskiej — ${fbpostCurrentPreview.name_pl} już dostępne w pełnych kartonach dla sklepów i sprzedawców.
 
-Kategoria: ${fbpostCurrentPreview.category_group}. Źródło: ${fbpostCurrentPreview.source}.
+Kategoria: ${fbpostCurrentPreview.category_group}.
 
 Dostępne w pełnych opakowaniach hurtowych — wysyłka 24h z Wólki Kosowskiej na terenie Polski i UE.
 
@@ -2115,8 +2169,9 @@ function openQuickView(id: string) {
   state.qvQty = 1;
   void recordInteraction(id, "view", "shop", { source: "quick_view" });
   const isSoldOut = p.stock === "Wyprzedany";
-  const imgSrc = safeImageSrc(p.imageUrl);
-  const rawSrc = safeRawImageSrc(p.imageUrl);
+  const imgKey = p.sku || p.id;
+  const imgSrc = safeImageSrc(p.imageUrl, imgKey);
+  const rawSrc = safeRawImageSrc(p.imageUrl, imgKey);
   const content = document.getElementById("quickViewContent");
   if (!content) return;
 
@@ -2126,6 +2181,7 @@ function openQuickView(id: string) {
         <img
           src="${escapeHtml(imgSrc)}"
           data-raw-src="${escapeHtml(rawSrc)}"
+          referrerpolicy="no-referrer"
           alt="${escapeHtml(getDisplayProductName(p))}"
           decoding="sync"
           fetchpriority="high"
@@ -2145,7 +2201,7 @@ function openQuickView(id: string) {
         <div class="absolute bottom-3.5 left-3.5 right-3.5 flex items-center justify-between gap-2 pointer-events-none">
           ${
             imgSrc
-              ? `<a href="${escapeHtml(imgSrc)}" target="_blank" rel="noopener noreferrer" download title="${escapeHtml(t("lb_download"))}" class="pointer-events-auto px-3 py-1.5 rounded-full bg-white/95 hover:bg-surface border border-line text-navy-900 text-xs font-bold shadow-sm flex items-center gap-1 transition"><span>⬇</span><span class="hidden sm:inline">${escapeHtml(t("qv_original"))}</span></a>`
+              ? `<a href="${escapeHtml(imgSrc)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" download title="${escapeHtml(t("lb_download"))}" class="pointer-events-auto px-3 py-1.5 rounded-full bg-white/95 hover:bg-surface border border-line text-navy-900 text-xs font-bold shadow-sm flex items-center gap-1 transition"><span>⬇</span><span class="hidden sm:inline">${escapeHtml(t("qv_original"))}</span></a>`
               : `<span></span>`
           }
           <button
@@ -2167,7 +2223,7 @@ function openQuickView(id: string) {
             )}</span>
             ${
               state.isAdmin
-                ? `<span class="font-mono text-slate-400" translate="no">${escapeHtml(p.sku)}</span>`
+                ? `<span class="font-mono text-slate-400" translate="no">${escapeHtml(getDisplaySku(p))}</span>`
                 : ""
             }
             <span class="px-2.5 py-1 rounded-full font-bold bg-navy-900/5 border border-navy-900/10 text-navy-900">📦 ${getEffectivePackSize(
@@ -2181,10 +2237,10 @@ function openQuickView(id: string) {
             getDisplayProductName(p),
           )}</h3>
           <p class="text-xs font-semibold text-slate-500">${escapeHtml(
-            p.variant || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`,
+            sanitizeClientDisplayText(p.variant) || `${t("qv_pack_prefix")} ${p.packSize} ${t("unit_szt")}`,
           )}</p>
           <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(
-            p.desc || t("qv_default_desc"),
+            getDisplayDesc(p),
           )}</p>
 
           <div class="bg-surface rounded-2xl p-3.5 border border-line space-y-2">
@@ -2416,7 +2472,8 @@ function updateHdLightboxGalleryControls() {
 function openHdLightbox(productId: string) {
   const p = state.products.find((x) => x.id === productId);
   if (!p) return;
-  const imgSrc = safeImageSrc(p.imageUrl);
+  const imgKey = p.sku || p.id;
+  const imgSrc = safeImageSrc(p.imageUrl, imgKey);
   if (!imgSrc) return;
 
   const filteredIds = getFilteredProducts().map((x) => x.id);
@@ -2428,8 +2485,8 @@ function openHdLightbox(productId: string) {
   hdLightboxState.currentProductId = productId;
 
   const displayTitle = getDisplayProductName(p);
-  const safeSlug = (p.sku || p.id || "mixhurt").replace(/[^a-zA-Z0-9_-]+/g, "-");
-  renderHdLightboxImage(imgSrc, safeRawImageSrc(p.imageUrl), displayTitle, `${safeSlug}-fullhd.webp`);
+  const safeSlug = getDisplaySku(p).replace(/[^a-zA-Z0-9_-]+/g, "-");
+  renderHdLightboxImage(imgSrc, safeRawImageSrc(p.imageUrl, imgKey), displayTitle, `${safeSlug}-fullhd.webp`);
   updateHdLightboxGalleryControls();
 
   // Preload adjacent product images for instant Full HD switching
@@ -2438,9 +2495,10 @@ function openHdLightbox(productId: string) {
     for (const offset of [-1, 1]) {
       const adjId = hdLightboxState.galleryIds[(idx + offset + hdLightboxState.galleryIds.length) % hdLightboxState.galleryIds.length];
       const adjProd = state.products.find((x) => x.id === adjId);
-      const adjSrc = adjProd ? safeImageSrc(adjProd.imageUrl) : "";
+      const adjSrc = adjProd ? safeImageSrc(adjProd.imageUrl, adjProd.sku || adjProd.id) : "";
       if (adjSrc) {
         const preload = new Image();
+        preload.referrerPolicy = "no-referrer";
         preload.src = adjSrc;
       }
     }
@@ -2710,11 +2768,12 @@ function renderCartDrawer() {
       if (!p) return "";
       const priced = hasValidPrice(p);
       const linePriceLabel = priced ? formatDisplayPLN(p.packPrice * item.cartons) : t("price_on_request");
-      const imgSrc = safeImageSrc(p.imageUrl);
+      const imgKey = p.sku || p.id;
+      const imgSrc = safeImageSrc(p.imageUrl, imgKey);
       return `
         <div class="flex gap-3.5 p-3 rounded-2xl border border-line bg-white">
           <div class="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
-            <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+            <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
               getDisplayProductName(p),
             )}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" decoding="async" class="js-cart-img hd-product-img w-full h-full object-contain cursor-zoom-in">
           </div>
@@ -2724,7 +2783,7 @@ function renderCartDrawer() {
               <button type="button" data-cart-remove="${idx}" class="text-slate-400 hover:text-rose-600 text-xs cursor-pointer">✕</button>
             </div>
             <p class="text-[11px] text-slate-400 font-mono">${
-              state.isAdmin ? `${escapeHtml(p.sku)} • ` : ""
+              state.isAdmin ? `${escapeHtml(getDisplaySku(p))} • ` : ""
             }${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))}</p>
             <div class="flex items-center justify-between mt-2">
               <div class="flex items-center border border-line rounded-xl bg-surface">
@@ -4935,7 +4994,8 @@ function bindEvents() {
         ? `<div class="p-4 text-center text-xs text-slate-500">${escapeHtml(t("search_empty"))} „${escapeHtml(q)}”</div>`
         : top
             .map((p) => {
-              const imgSrc = safeImageSrc(p.imageUrl);
+              const imgKey = p.sku || p.id;
+              const imgSrc = safeImageSrc(p.imageUrl, imgKey);
               const hasPrice = Number.isFinite(p.packPrice) && p.packPrice > 0;
               const priceHtml = hasPrice
                 ? `<strong class="text-navy-900">${formatDisplayPLN(p.packPrice)}</strong>`
@@ -4943,12 +5003,12 @@ function bindEvents() {
               return `
                 <button type="button" data-search-pick="${escapeHtml(p.id)}" class="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-surface transition text-left border-b border-line/60 last:border-b-0 cursor-pointer">
                   <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
-                    <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(getDisplayProductName(p))}" decoding="async" class="js-search-img hd-product-img w-full h-full object-contain">
+                    <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(getDisplayProductName(p))}" decoding="async" class="js-search-img hd-product-img w-full h-full object-contain">
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>
                     <p class="text-[11px] text-slate-500 truncate">${
-                      state.isAdmin ? `<span class="font-mono text-slate-400">${escapeHtml(p.sku)}</span> • ` : ""
+                      state.isAdmin ? `<span class="font-mono text-slate-400">${escapeHtml(getDisplaySku(p))}</span> • ` : ""
                     }${escapeHtml(translateCategory(p.category))} • 📦 ${getEffectivePackSize(p)} ${escapeHtml(t("unit_szt"))}/${escapeHtml(t("pack_short"))} • ${priceHtml}</p>
                   </div>
                 </button>

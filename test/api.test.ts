@@ -544,4 +544,92 @@ describe("Mix Hurt Wolka Worker API", () => {
       mutableEnv.AI = prevAi;
     }
   });
+
+  it("strips sensitive source fields and proxies external product images via /api/img/:sku", async () => {
+    const cookie = await loginAsAdmin("NewStrongPassword#2026");
+
+    // Seed an external-image product via admin API
+    const createRes = await SELF.fetch("https://example.com/api/admin/products", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        Origin: "https://example.com",
+      },
+      body: JSON.stringify({
+        name: "Kurtka zimowa testowa https://hidden-origin.example/item/1",
+        sku: "MHW-PROXY-001",
+        category: "Odzież",
+        packPrice: 320,
+        packSize: 10,
+        variant: "S-XL",
+        badge: "BESTSELLER",
+        stock: "Dostępny",
+        desc: "Opis czysty hala B boks 12",
+        imageUrl: "https://cdn-supplier.example.org/photos/jacket.jpg",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+
+    const sensitiveKeys = [
+      "source",
+      "source_url",
+      "source_name",
+      "supplier",
+      "supplier_url",
+      "origin_url",
+      "scraped_from",
+      "external_id",
+      "vendor",
+      "raw_url",
+      "booth",
+      "hall_code",
+      "wholesale_origin",
+    ];
+
+    for (const path of ["/api/products?q=MHW-PROXY-001", "/api/search?q=MHW-PROXY-001", "/api/bestsellers?limit=24"]) {
+      const res = await SELF.fetch(`https://example.com${path}`);
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as { products: Array<Record<string, unknown>> };
+      const hit = data.products.find((p) => p.sku === "MHW-PROXY-001");
+      if (hit) {
+        expect(hit.imageUrl).toBe("/api/img/MHW-PROXY-001");
+        expect(String(hit.name)).not.toContain("hidden-origin.example");
+        expect(String(hit.desc)).not.toMatch(/\bhala\b|\bboks\b/i);
+        for (const k of sensitiveKeys) {
+          expect(hit).not.toHaveProperty(k);
+        }
+      }
+    }
+
+    const origFetch = globalThis.fetch.bind(globalThis);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://cdn-supplier.example.org/photos/jacket.jpg") {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+          status: 200,
+          headers: {
+            "Content-Type": "image/jpeg",
+            Server: "nginx/1.24",
+            Via: "1.1 upstream-cdn",
+            "X-Powered-By": "PHP/8.2",
+          },
+        });
+      }
+      return origFetch(input, init);
+    });
+
+    try {
+      const imgRes = await SELF.fetch("https://example.com/api/img/MHW-PROXY-001");
+      expect(imgRes.status).toBe(200);
+      expect(imgRes.headers.get("Content-Type")).toBe("image/jpeg");
+      expect(imgRes.headers.get("Cache-Control")).toBe("public, max-age=604800");
+      expect(imgRes.headers.get("Referrer-Policy")).toBe("no-referrer");
+      expect(imgRes.headers.get("Server")).toBeNull();
+      expect(imgRes.headers.get("Via")).toBeNull();
+      expect(imgRes.headers.get("X-Powered-By")).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

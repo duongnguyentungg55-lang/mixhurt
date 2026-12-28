@@ -26,6 +26,7 @@
    ========================================================= */
 :root,
 [data-theme="sunset"] {
+  color-scheme: light;
   --bg: #FFFBF7;
   --bg-blob-1: rgba(255, 165, 120, 0.28);
   --bg-blob-2: rgba(168, 85, 247, 0.20);
@@ -39,6 +40,7 @@
   --cta-grad: linear-gradient(135deg, #FF3D00 0%, #FF7A00 52%, #FF3B81 100%);
   --cta-shadow: 0 10px 26px -6px rgba(255, 61, 0, 0.42);
   --sec-grad: linear-gradient(135deg, #6D28D9 0%, #A855F7 100%);
+  --ring-grad: linear-gradient(120deg, #FF3D00, #FFB800, #FF3B81, #6D28D9, #00E5FF, #FF3D00);
   --accent: #FF3D00;
   --accent-2: #6D28D9;
   --emerald: #00B871;
@@ -53,6 +55,7 @@
 }
 
 [data-theme="neon"] {
+  color-scheme: dark;
   --bg: #080614;
   --bg-blob-1: rgba(255, 46, 147, 0.20);
   --bg-blob-2: rgba(0, 229, 255, 0.16);
@@ -66,6 +69,7 @@
   --cta-grad: linear-gradient(135deg, #FF2E93 0%, #FF6B2C 100%);
   --cta-shadow: 0 10px 28px -6px rgba(255, 46, 147, 0.55);
   --sec-grad: linear-gradient(135deg, #00B8D9 0%, #00E5FF 100%);
+  --ring-grad: linear-gradient(120deg, #FF2E93, #00E5FF, #84FF17, #7928CA, #FF2E93);
   --accent: #FF2E93;
   --accent-2: #00E5FF;
   --emerald: #84FF17;
@@ -80,6 +84,7 @@
 }
 
 [data-theme="cobalt"] {
+  color-scheme: light;
   --bg: #F4F8FF;
   --bg-blob-1: rgba(0, 71, 255, 0.14);
   --bg-blob-2: rgba(0, 194, 255, 0.18);
@@ -93,6 +98,7 @@
   --cta-grad: linear-gradient(135deg, #FF5E00 0%, #FF8A00 100%);
   --cta-shadow: 0 10px 24px -6px rgba(255, 94, 0, 0.42);
   --sec-grad: linear-gradient(135deg, #0047FF 0%, #00C2FF 100%);
+  --ring-grad: linear-gradient(120deg, #0047FF, #00C2FF, #FF5E00, #0038CC, #0047FF);
   --accent: #FF5E00;
   --accent-2: #0047FF;
   --emerald: #00B871;
@@ -104,6 +110,11 @@
              linear-gradient(135deg, #0B1936 0%, #0038CC 55%, #0094FF 100%);
   --card-hover-shadow: 0 18px 36px -12px rgba(0, 71, 255, 0.22), 0 4px 12px -4px rgba(0, 194, 255, 0.18);
   --glass-blur: blur(20px) saturate(160%);
+}
+
+[hidden],
+.hidden {
+  display: none !important;
 }
 
 @layer base {
@@ -121,7 +132,13 @@
   }
 
   html {
-    scroll-padding-top: 8.5rem;
+    scroll-padding-top: 5.75rem;
+  }
+
+  @media (min-width: 768px) {
+    html {
+      scroll-padding-top: 8.5rem;
+    }
   }
 
   body {
@@ -275,7 +292,7 @@
 .gradient-ring {
   padding: 2px;
   border-radius: 1.5rem;
-  background: linear-gradient(120deg, #FF3D00, #FFB800, #FF3B81, #6D28D9, #00E5FF, #FF3D00);
+  background: var(--ring-grad);
   background-size: 300% 300%;
   animation: spinBorder 5s ease infinite;
 }
@@ -500,16 +517,37 @@
 
 /* Admin Panel always stays clean, crisp high-contrast light surface */
 #adminPanelModal,
-#adminLoginModal {
+#adminLoginModal,
+#fbPreviewModal {
   color: #18102D;
 }
 #adminPanelModal input,
 #adminPanelModal select,
+#adminPanelModal select option,
 #adminPanelModal textarea,
-#adminLoginModal input {
+#adminLoginModal input,
+#fbPreviewModal input,
+#fbPreviewModal textarea {
   background: #FFFFFF;
   color: #18102D;
   border-color: rgba(24, 16, 45, 0.14);
+}
+
+/* Lock crisp option contrast on Windows & Dark Mode across all 3 themes */
+select,
+select option {
+  background-color: var(--surface-solid);
+  color: var(--ink);
+}
+
+/* Mobile floating cart & toast safe-area separation (zero overlap) */
+#mobileFloatingCart {
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 767px) {
+  #toastContainer {
+    bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* Clean tabular numerals on Option B pack breakdown lines */

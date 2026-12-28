@@ -60,7 +60,7 @@
                 </div>
             </div>
 
-            <div id="adminStatusPill" class="hidden items-center gap-2 mr-3 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/25 text-white font-semibold shrink-0">
+            <div id="adminStatusPill" class="hidden flex items-center gap-2 mr-3 px-2.5 py-0.5 rounded-full bg-black/35 border border-white/25 text-white font-semibold shrink-0">
                 <span class="w-1.5 h-1.5 rounded-full bg-[#FFD600]"></span>
                 <span data-i18n="admin_btn">Admin</span>
                 <button type="button" data-action="open-admin-panel" class="underline hover:text-[#FFD600] cursor-pointer" data-i18n="admin_panel">Panel</button>
@@ -230,27 +230,27 @@
                 </div>
             </div>
         </div>
+    </header>
 
-        <!-- Compact Mobile/Tablet Theme, Language & Tax Strip -->
-        <div class="xl:hidden max-w-7xl mx-auto mt-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 px-0.5">
-            <div class="grid grid-cols-3 sm:inline-flex items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-bold w-full sm:w-auto" role="group" aria-label="Motyw kolorystyczny" data-i18n-aria="nav_theme_aria">
-                <button type="button" data-set-theme="sunset" class="theme-pill is-active min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">🌅 Sunset</button>
-                <button type="button" data-set-theme="neon" class="theme-pill min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">⚡ Neon</button>
-                <button type="button" data-set-theme="cobalt" class="theme-pill min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">💎 Cobalt</button>
+    <!-- Compact Mobile/Tablet Theme, Language & Tax Strip (scrolls with page so sticky header stays compact) -->
+    <div class="xl:hidden max-w-7xl mx-auto px-2.5 sm:px-5 pt-1.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+        <div class="grid grid-cols-3 sm:inline-flex items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-bold w-full sm:w-auto" role="group" aria-label="Motyw kolorystyczny" data-i18n-aria="nav_theme_aria">
+            <button type="button" data-set-theme="sunset" class="theme-pill is-active min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">🌅 Sunset</button>
+            <button type="button" data-set-theme="neon" class="theme-pill min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">⚡ Neon</button>
+            <button type="button" data-set-theme="cobalt" class="theme-pill min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">💎 Cobalt</button>
+        </div>
+        <div class="grid grid-cols-[1.2fr_1fr] sm:flex items-center gap-1.5 w-full sm:w-auto">
+            <div class="sm:hidden grid grid-cols-3 items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-extrabold" role="group" aria-label="Language">
+                <button type="button" data-lang-toggle="pl" class="tax-btn is-active min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">PL</button>
+                <button type="button" data-lang-toggle="vi" class="tax-btn min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">VI</button>
+                <button type="button" data-lang-toggle="zh" class="tax-btn min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">中文</button>
             </div>
-            <div class="grid grid-cols-[1.2fr_1fr] sm:flex items-center gap-1.5 w-full sm:w-auto">
-                <div class="sm:hidden grid grid-cols-3 items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-extrabold" role="group" aria-label="Language">
-                    <button type="button" data-lang-toggle="pl" class="tax-btn is-active min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">PL</button>
-                    <button type="button" data-lang-toggle="vi" class="tax-btn min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">VI</button>
-                    <button type="button" data-lang-toggle="zh" class="tax-btn min-h-[38px] px-2 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer">中文</button>
-                </div>
-                <div class="lg:hidden grid grid-cols-2 sm:inline-flex items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-bold" role="group" aria-label="Tryb cen">
-                    <button type="button" data-tax-toggle="netto" class="tax-btn is-active min-h-[38px] px-2.5 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer" data-i18n="tax_netto">Netto</button>
-                    <button type="button" data-tax-toggle="brutto" class="tax-btn min-h-[38px] px-2.5 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer" data-i18n="tax_brutto">Brutto</button>
-                </div>
+            <div class="lg:hidden grid grid-cols-2 sm:inline-flex items-center gap-0.5 p-0.5 rounded-xl glass text-[10px] font-bold" role="group" aria-label="Tryb cen">
+                <button type="button" data-tax-toggle="netto" class="tax-btn is-active min-h-[38px] px-2.5 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer" data-i18n="tax_netto">Netto</button>
+                <button type="button" data-tax-toggle="brutto" class="tax-btn min-h-[38px] px-2.5 rounded-lg inline-flex items-center justify-center whitespace-nowrap cursor-pointer" data-i18n="tax_brutto">Brutto</button>
             </div>
         </div>
-    </header>
+    </div>
 
     <!-- 3. SHOWSTOPPER SPATIAL BENTO HERO (2027) -->
     <section class="max-w-7xl mx-auto px-2.5 sm:px-5 pt-3 sm:pt-5 pb-4">
@@ -680,13 +680,13 @@
                 <button type="button" data-action="hd-zoom-in" title="Powiększ (+)" data-i18n-title="lb_zoom_in" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm flex items-center justify-center transition cursor-pointer">+</button>
                 <button type="button" data-action="hd-zoom-native" title="Oryginalne piksele 1:1" data-i18n-title="lb_zoom_native" class="hidden sm:flex px-2.5 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white font-mono text-[11px] font-bold items-center justify-center transition cursor-pointer">1:1</button>
                 <button type="button" data-action="hd-fullscreen" title="Pełny ekran (F)" data-i18n-title="lb_fullscreen" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center transition cursor-pointer">⛶</button>
-                <a id="hdLightboxDownload" href="#" target="_blank" rel="noopener noreferrer" download title="Otwórz / pobierz oryginał Full HD" data-i18n-title="lb_download" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-amberbrand-500 hover:text-navy-900 text-white text-xs font-bold flex items-center justify-center transition cursor-pointer">⬇</a>
+                <a id="hdLightboxDownload" href="#" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" download title="Otwórz / pobierz oryginał Full HD" data-i18n-title="lb_download" class="w-8 h-8 rounded-xl bg-white/10 hover:bg-amberbrand-500 hover:text-navy-900 text-white text-xs font-bold flex items-center justify-center transition cursor-pointer">⬇</a>
                 <button type="button" data-action="close-hd-lightbox" title="Zamknij (ESC)" data-i18n-title="lb_close" class="ml-1 w-8 h-8 rounded-xl bg-white/15 hover:bg-rose-500 text-white font-bold text-sm flex items-center justify-center transition cursor-pointer">✕</button>
             </div>
         </div>
         <div id="hdLightboxStage" class="flex-1 relative overflow-hidden flex items-center justify-center p-2 sm:p-5 select-none cursor-zoom-in">
             <button type="button" id="hdLightboxPrev" data-action="hd-prev" title="Poprzedni produkt (←)" data-i18n-title="lb_prev" class="hidden absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-navy-900/80 hover:bg-amberbrand-500 hover:text-navy-900 text-white border border-white/15 shadow-lg text-lg font-bold flex items-center justify-center transition cursor-pointer">‹</button>
-            <img id="hdLightboxImg" src="" alt="" draggable="false" decoding="sync" class="max-w-full max-h-full object-contain rounded-xl shadow-2xl">
+            <img id="hdLightboxImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" alt="" draggable="false" decoding="sync" class="max-w-full max-h-full object-contain rounded-xl shadow-2xl">
             <button type="button" id="hdLightboxNext" data-action="hd-next" title="Następny produkt (→)" data-i18n-title="lb_next" class="hidden absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-navy-900/80 hover:bg-amberbrand-500 hover:text-navy-900 text-white border border-white/15 shadow-lg text-lg font-bold flex items-center justify-center transition cursor-pointer">›</button>
         </div>
         <div class="px-4 py-2 text-center text-[11px] text-slate-300 bg-navy-900/70 border-t border-white/10 shrink-0" data-i18n="lightbox_hint">
@@ -1252,50 +1252,49 @@
                             <div class="p-4 rounded-xl bg-white border border-line text-xs text-slate-500 text-center">
                                 Bấm "↻ Đồng bộ tuyến nhặt hàng" hoặc nhập điểm nhặt nhanh ở trên.
                             </div>
-                        </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
 
-                <!-- MODAL: Soạn & Xem trước bài FB -->
-                <div id="fbPreviewModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
-                    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl border border-line flex flex-col">
-                        <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
-                            <h3 class="font-display font-bold text-base">Soạn bài đăng Facebook</h3>
-                            <button type="button" data-action="close-fb-preview" class="w-8 h-8 rounded-xl hover:bg-white/10 text-white flex items-center justify-center transition cursor-pointer">✕</button>
-                        </div>
-                        <div class="p-6 overflow-y-auto flex-1">
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Nội dung bài viết (caption)</label>
-                                    <textarea id="fbPreviewCaption" rows="6" class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-xl text-sm outline-none transition font-sans"></textarea>
-                                    <p class="text-[10px] text-slate-400 mt-1">⚠️ Không chứa link, giá, VAT, từ khóa bán hãm. Link chỉ hiện ở bình luận đầu tiên.</p>
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-600 mb-1">Bình luận đầu tiên (First Comment)</label>
-                                    <textarea id="fbPreviewFirstComment" rows="6" class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-xl text-sm outline-none transition font-sans"></textarea>
-                                    <p class="text-[10px] text-slate-400 mt-1">Đăng sau 30-60 giây, chứa link shop + Messenger + hashtag.</p>
-                                </div>
-                            </div>
-                            <div class="mb-4">
-                                <div class="flex items-center justify-between mb-2">
-                                    <span class="text-xs font-semibold text-navy-900">Độ an toàn chống bóp tương tác</span>
-                                    <span id="fbPreviewSafety" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">100% An toàn</span>
-                                </div>
-                                <div id="fbPreviewIssues" class="text-xs text-red-600 hidden"></div>
-                            </div>
-                            <div class="flex items-center justify-between gap-3 pt-4 border-t border-line">
-                                <div class="text-xs text-slate-500">Hook: <span id="fbPreviewHook" class="font-bold text-navy-900">—</span> • Nguồn: <span id="fbPreviewSource" class="font-bold text-slate-600">—</span></div>
-                                <div class="flex gap-2">
-                                    <button type="button" data-action="fb-preview-change-hook" class="px-3 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">Đổi Hook</button>
-                                    <button type="button" data-action="fb-preview-post" class="px-3.5 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer flex items-center gap-1">
-                                        <span>📱</span> Đăng FB ngay
-                                    </button>
-                                    <button type="button" data-action="fb-preview-queue" class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1">
-                                        <span>⏰</span> Hàng chờ giờ vàng
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
+    <!-- MODAL: Soạn & Xem trước bài FB (tách khỏi #adminPanelModal để không bị cắt bởi overflow-y-auto) -->
+    <div id="fbPreviewModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-3 bg-navy-900/65 backdrop-blur-sm animate-fade-in">
+        <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl border border-line flex flex-col">
+            <div class="bg-navy-900 text-white px-6 py-4 flex items-center justify-between">
+                <h3 class="font-display font-bold text-base">Soạn bài đăng Facebook</h3>
+                <button type="button" data-action="close-fb-preview" class="w-8 h-8 rounded-xl hover:bg-white/10 text-white flex items-center justify-center transition cursor-pointer">✕</button>
+            </div>
+            <div class="p-6 overflow-y-auto flex-1">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Nội dung bài viết (caption)</label>
+                        <textarea id="fbPreviewCaption" rows="6" class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-xl text-sm outline-none transition font-sans"></textarea>
+                        <p class="text-[10px] text-slate-400 mt-1">⚠️ Không chứa link, giá, VAT, từ khóa bán hãm. Link chỉ hiện ở bình luận đầu tiên.</p>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Bình luận đầu tiên (First Comment)</label>
+                        <textarea id="fbPreviewFirstComment" rows="6" class="w-full px-3.5 py-2.5 bg-surface border border-line focus:bg-white focus:border-navy-900 rounded-xl text-sm outline-none transition font-sans"></textarea>
+                        <p class="text-[10px] text-slate-400 mt-1">Đăng sau 30-60 giây, chứa link shop + Messenger + hashtag.</p>
+                    </div>
+                </div>
+                <div class="mb-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-semibold text-navy-900">Độ an toàn chống bóp tương tác</span>
+                        <span id="fbPreviewSafety" class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">100% An toàn</span>
+                    </div>
+                    <div id="fbPreviewIssues" class="text-xs text-red-600 hidden"></div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-line">
+                    <div class="text-xs text-slate-500">Hook: <span id="fbPreviewHook" class="font-bold text-navy-900">—</span> • Kho: <span id="fbPreviewSource" class="font-bold text-slate-600">MHW Catalog</span></div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" data-action="fb-preview-change-hook" class="px-3 py-2 rounded-xl bg-surface hover:bg-slate-200 text-xs font-bold text-navy-900 border border-line transition cursor-pointer">Đổi Hook</button>
+                        <button type="button" data-action="fb-preview-post" class="px-3.5 py-2 rounded-xl bg-amberbrand-50 hover:bg-amberbrand-100 text-amberbrand-700 border border-amberbrand-200 text-xs font-bold transition cursor-pointer flex items-center gap-1">
+                            <span>📱</span> Đăng FB ngay
+                        </button>
+                        <button type="button" data-action="fb-preview-queue" class="px-3.5 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1">
+                            <span>⏰</span> Hàng chờ giờ vàng
+                        </button>
                     </div>
                 </div>
             </div>
@@ -1343,7 +1342,7 @@
 
                     <div id="imageSearchPreviewWrap" class="hidden space-y-3">
                         <div class="w-full h-52 rounded-xl overflow-hidden bg-white border border-line flex items-center justify-center">
-                            <img id="imageSearchPreviewImg" src="" alt="Podgląd zdjęcia do wyszukania" class="max-w-full max-h-full object-contain">
+                            <img id="imageSearchPreviewImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" alt="Podgląd zdjęcia do wyszukania" class="max-w-full max-h-full object-contain">
                         </div>
                         <p class="text-[11px] font-semibold text-slate-500" data-i18n="img_search_change_hint">Kliknij tutaj, aby wybrać inne zdjęcie</p>
                     </div>
@@ -1377,7 +1376,7 @@
     </div>
 
     <!-- COMMAND PALETTE (⌘K / Ctrl+K) -->
-    <div id="cmdPaletteModal" role="dialog" aria-modal="true" aria-label="Paleta poleceń" data-i18n-aria="cmd_open_title" class="hidden fixed inset-0 z-[65] items-start justify-center pt-16 sm:pt-24 px-3 bg-black/55 backdrop-blur-sm">
+    <div id="cmdPaletteModal" role="dialog" aria-modal="true" aria-label="Paleta poleceń" data-i18n-aria="cmd_open_title" class="hidden fixed inset-0 z-[65] flex items-center sm:items-start justify-center sm:pt-24 px-3 bg-black/55 backdrop-blur-sm">
         <div class="glass w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden animate-pop">
             <div class="flex items-center gap-2.5 px-4 py-3.5 border-b border-soft">
                 <svg class="w-4 h-4 sub-text shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M20 20l-3.5-3.5"/></svg>
@@ -1388,7 +1387,7 @@
         </div>
     </div>
 
-    <div id="toastContainer" class="fixed bottom-16 md:bottom-5 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none"></div>
+    <div id="toastContainer" class="fixed bottom-24 md:bottom-5 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100%-2.5rem)] pointer-events-none"></div>
 
     <script type="module" src="/src/main.ts"></script>
 </body>
