@@ -1192,6 +1192,31 @@ app.post("/api/admin/scraper/ingest", async (c) => {
   let skippedNoPrice = 0;
   const hotHitRefreshStmts: D1PreparedStatement[] = [];
 
+  const SUPPLIER_DESC_NEEDLES = [
+    "hurtowniawolka",
+    "wolka-centrum",
+    "wolkacentrum",
+    "wolka24",
+    "wolkahurt",
+    "wukonghurtownia",
+    "ehurtwolka",
+    "centrumhurt",
+    "gdonline",
+    "e24wolka",
+    "asg3hurt",
+    "ikonka.eu",
+    "hurtowniazabawek",
+    "hurtowniaprzemyslowa",
+    "http://",
+    "https://",
+  ] as const;
+  const dirtyDescSql = (tableAlias: string) =>
+    SUPPLIER_DESC_NEEDLES.map(
+      (needle) => `INSTR(LOWER(COALESCE(${tableAlias}.description, '')), '${needle}') > 0`,
+    ).join(" OR ");
+  const dirtyOffersDescSql = dirtyDescSql("supplier_offers");
+  const dirtyProductsDescSql = dirtyDescSql("products");
+
   for (let i = 0; i < items.length; i += chunkSize) {
     const chunk = items.slice(i, i + chunkSize);
     const statements: D1PreparedStatement[] = [];
@@ -1226,6 +1251,15 @@ app.post("/api/admin/scraper/ingest", async (c) => {
            ON CONFLICT(id) DO UPDATE SET
              pack_price = excluded.pack_price,
              image_urls_json = excluded.image_urls_json,
+             description = CASE
+               WHEN TRIM(COALESCE(excluded.description, '')) = '' THEN supplier_offers.description
+               WHEN TRIM(COALESCE(supplier_offers.description, '')) = '' THEN excluded.description
+               WHEN (${dirtyOffersDescSql})
+                 OR INSTR(LOWER(COALESCE(supplier_offers.description, '')), 'cena hurtowa:') = 1
+                 OR INSTR(LOWER(COALESCE(supplier_offers.description, '')), 'cena ze źródła:') = 1
+               THEN excluded.description
+               ELSE supplier_offers.description
+             END,
              stock_status = excluded.stock_status,
              scraped_at = excluded.scraped_at`
         ).bind(
@@ -1254,7 +1288,19 @@ app.post("/api/admin/scraper/ingest", async (c) => {
                    name_pl = excluded.name_pl,
                    pack_size = excluded.pack_size,
                    pack_price = excluded.pack_price,
-                   image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE products.image_url END,
+                   image_url = CASE
+                     WHEN TRIM(COALESCE(excluded.image_url, '')) <> '' THEN excluded.image_url
+                     ELSE products.image_url
+                   END,
+                   description = CASE
+                     WHEN TRIM(COALESCE(excluded.description, '')) = '' THEN products.description
+                     WHEN TRIM(COALESCE(products.description, '')) = '' THEN excluded.description
+                     WHEN (${dirtyProductsDescSql})
+                       OR INSTR(LOWER(COALESCE(products.description, '')), 'cena hurtowa:') = 1
+                       OR INSTR(LOWER(COALESCE(products.description, '')), 'cena ze źródła:') = 1
+                     THEN excluded.description
+                     ELSE products.description
+                   END,
                    is_published = 1,
                    is_archived = 0,
                    is_daily_hot = excluded.is_daily_hot,
