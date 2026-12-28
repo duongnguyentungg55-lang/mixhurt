@@ -275,23 +275,37 @@ describe("Mix Hurt Wolka Worker API", () => {
     expect(ingestJson.count).toBe(1);
   });
 
-  it("overwrites dirty/auto descriptions on ingest conflict while keeping manual admin descriptions", async () => {
+  it("overwrites dirty/auto/empty descriptions on ingest conflict while keeping manual admin descriptions and blocking new leaks", async () => {
     const cookie = await loginAsAdmin("NewStrongPassword#2026");
 
-    // 1. Seed a legacy dirty product and an admin-edited product
+    // (a) Seed EH-1693342 with dirty 27/12 supplier URL + link, empty-desc item, and (b) manual admin item
     const dirtySeed = await SELF.fetch("https://example.com/api/admin/products", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
       body: JSON.stringify({
-        sku: "EH-DIRTY-2712",
-        name: "Produkt z 27/12",
-        category: "AGD",
-        packPrice: 80,
-        packSize: 10,
-        desc: "Cena ze źródła: 8.00 zł/szt. × 10 = 80.00 zł/paczka. Źródło: https://ehurtwolka.pl/item/1",
+        sku: "EH-1693342",
+        name: "Skarpety męskie z 27/12",
+        category: "Skarpety",
+        packPrice: 206.4,
+        packSize: 48,
+        desc: "Cena ze źródła: 4.30 zł/szt. × 48 = 206.40 zł/paczka. Źródło: https://ehurtwolka.pl/home/dodatek/skarpety/men/1693342",
       }),
     });
     expect(dirtySeed.status).toBe(201);
+
+    const emptySeed = await SELF.fetch("https://example.com/api/admin/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://example.com" },
+      body: JSON.stringify({
+        sku: "EH-EMPTY-1",
+        name: "Produkt bez opisu",
+        category: "AGD",
+        packPrice: 40,
+        packSize: 4,
+        desc: "",
+      }),
+    });
+    expect(emptySeed.status).toBe(201);
 
     const manualSeed = await SELF.fetch("https://example.com/api/admin/products", {
       method: "POST",
@@ -307,7 +321,7 @@ describe("Mix Hurt Wolka Worker API", () => {
     });
     expect(manualSeed.status).toBe(201);
 
-    // 2. First clean ingest: dirty description should be overwritten; manual description preserved
+    // First clean ingest: dirty EH-1693342 & empty EH-EMPTY-1 overwritten; manual preserved vs template
     const ingest1 = await SELF.fetch("https://example.com/api/admin/scraper/ingest", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-API-Key": "test-bot-token-secret" },
@@ -316,13 +330,22 @@ describe("Mix Hurt Wolka Worker API", () => {
         sourceDomain: "ehurtwolka.pl",
         items: [
           {
-            sku: "EH-DIRTY-2712",
-            name: "Produkt z 27/12",
-            category: "AGD",
-            pack_size: 10,
-            pack_price: 95,
+            sku: "EH-1693342",
+            name: "Skarpety męskie z 27/12",
+            category: "Skarpety",
+            pack_size: 48,
+            pack_price: 206.4,
             image_url: "/api/media/r2_clean_1",
-            description: "Cena hurtowa: 95.00 zł.",
+            description: "CENA HURTOWA: 206.40 zł.",
+          },
+          {
+            sku: "EH-EMPTY-1",
+            name: "Produkt bez opisu",
+            category: "AGD",
+            pack_size: 4,
+            pack_price: 40,
+            image_url: "/api/media/r2_clean_2",
+            description: "Cena hurtowa: 40.00 zł.",
           },
           {
             sku: "EH-MANUAL-1",
@@ -330,7 +353,7 @@ describe("Mix Hurt Wolka Worker API", () => {
             category: "AGD",
             pack_size: 5,
             pack_price: 55,
-            image_url: "/api/media/r2_clean_2",
+            image_url: "/api/media/r2_clean_3",
             description: "Cena hurtowa: 55.00 zł.",
           },
         ],
@@ -338,7 +361,8 @@ describe("Mix Hurt Wolka Worker API", () => {
     });
     expect(ingest1.status).toBe(200);
 
-    // 3. Second ingest with updated price: auto-generated Cena hurtowa description should update
+    // Second ingest: EH-1693342 (starts with "CENA HURTOWA:") updates on price change;
+    // EH-MANUAL-1 stays untouched when incoming description is empty ""
     const ingest2 = await SELF.fetch("https://example.com/api/admin/scraper/ingest", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-API-Key": "test-bot-token-secret" },
@@ -347,13 +371,22 @@ describe("Mix Hurt Wolka Worker API", () => {
         sourceDomain: "ehurtwolka.pl",
         items: [
           {
-            sku: "EH-DIRTY-2712",
-            name: "Produkt z 27/12",
-            category: "AGD",
-            pack_size: 10,
-            pack_price: 105,
+            sku: "EH-1693342",
+            name: "Skarpety męskie z 27/12",
+            category: "Skarpety",
+            pack_size: 48,
+            pack_price: 215.0,
             image_url: "/api/media/r2_clean_1",
-            description: "Cena hurtowa: 105.00 zł.",
+            description: "Cena hurtowa: 215.00 zł.",
+          },
+          {
+            sku: "EH-MANUAL-1",
+            name: "Produkt z opisem ręcznym",
+            category: "AGD",
+            pack_size: 5,
+            pack_price: 58,
+            image_url: "/api/media/r2_clean_3",
+            description: "   ",
           },
         ],
       }),
@@ -365,12 +398,39 @@ describe("Mix Hurt Wolka Worker API", () => {
     const listJson = (await listRes.json()) as {
       products: Array<{ sku: string; desc: string; packPrice: number }>;
     };
-    const dirtyRow = listJson.products.find((p) => p.sku === "EH-DIRTY-2712");
+    const dirtyRow = listJson.products.find((p) => p.sku === "EH-1693342");
+    const emptyRow = listJson.products.find((p) => p.sku === "EH-EMPTY-1");
     const manualRow = listJson.products.find((p) => p.sku === "EH-MANUAL-1");
 
-    expect(dirtyRow?.desc).toBe("Cena hurtowa: 105.00 zł.");
-    expect(dirtyRow?.packPrice).toBe(105);
+    expect(dirtyRow?.desc).toBe("Cena hurtowa: 215.00 zł.");
+    expect(dirtyRow?.packPrice).toBe(215);
+    expect(emptyRow?.desc).toBe("Cena hurtowa: 40.00 zł.");
     expect(manualRow?.desc).toBe("Szczegółowy opis ręczny przygotowany przez administratora.");
-    expect(manualRow?.packPrice).toBe(55);
+    expect(manualRow?.packPrice).toBe(58);
+
+    // (c) Guard still blocks any new ingest payload leaking a supplier domain
+    const blockedIngest = await SELF.fetch("https://example.com/api/admin/scraper/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": "test-bot-token-secret" },
+      body: JSON.stringify({
+        sourceCode: "eh",
+        sourceDomain: "ehurtwolka.pl",
+        items: [
+          {
+            sku: "EH-LEAK-NEW",
+            name: "Nowy wyciek",
+            category: "AGD",
+            pack_size: 10,
+            pack_price: 50,
+            image_url: "/api/media/r2_clean_1",
+            description: "Źródło: https://ehurtwolka.pl/item/999",
+          },
+        ],
+      }),
+    });
+    expect(blockedIngest.status).toBe(422);
+    const blockedJson = (await blockedIngest.json()) as { ok: boolean; error: string };
+    expect(blockedJson.ok).toBe(false);
+    expect(blockedJson.error).toBe("INGEST_DOMAIN_POLICY_VIOLATION");
   });
 });
