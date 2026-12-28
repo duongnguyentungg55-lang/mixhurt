@@ -2070,6 +2070,7 @@ interface ToolSettingsConfig {
   };
   facebook: {
     auto_post_enabled: boolean;
+    worker_cron_publish_enabled: boolean;
     graph_version: string;
     max_posts_per_day: number;
     min_gap_hours: number;
@@ -2129,6 +2130,7 @@ export const DEFAULT_TOOL_SETTINGS: ToolSettingsConfig = {
   },
   facebook: {
     auto_post_enabled: true,
+    worker_cron_publish_enabled: false,
     graph_version: "v26.0",
     max_posts_per_day: 2,
     min_gap_hours: 6,
@@ -2259,6 +2261,10 @@ export function normalizeToolSettings(raw: unknown): ToolSettingsConfig {
     },
     facebook: {
       auto_post_enabled: typeof fb.auto_post_enabled === "boolean" ? fb.auto_post_enabled : DEFAULT_TOOL_SETTINGS.facebook.auto_post_enabled,
+      worker_cron_publish_enabled:
+        typeof fb.worker_cron_publish_enabled === "boolean"
+          ? fb.worker_cron_publish_enabled
+          : DEFAULT_TOOL_SETTINGS.facebook.worker_cron_publish_enabled,
       graph_version: FB_GRAPH_VER,
       max_posts_per_day: clampInt(fb.max_posts_per_day, DEFAULT_TOOL_SETTINGS.facebook.max_posts_per_day, 1, 2),
       min_gap_hours: clampInt(fb.min_gap_hours, DEFAULT_TOOL_SETTINGS.facebook.min_gap_hours, 6, 24),
@@ -7037,7 +7043,11 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
 
     const morning = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.morning);
     const evening = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.evening);
-    if ((morning || evening) && settings.facebook.auto_post_enabled) {
+    if (
+      (morning || evening) &&
+      settings.facebook.auto_post_enabled &&
+      settings.facebook.worker_cron_publish_enabled
+    ) {
       try {
         const phase: PublishPhase = morning ? 'am' : 'pm';
         await withCronLock(env.DB, 'publish', `publish:${warsaw.dateKey}:${phase}`, async () =>
