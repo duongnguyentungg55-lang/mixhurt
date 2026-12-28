@@ -433,4 +433,25 @@ describe("Mix Hurt Wolka Worker API", () => {
     expect(blockedJson.ok).toBe(false);
     expect(blockedJson.error).toBe("INGEST_DOMAIN_POLICY_VIOLATION");
   });
+
+  it("disables duplicate Worker FB publish cron by default while keeping fb_auto_post_enabled true for GitHub Actions", async () => {
+    const cookie = await loginAsAdmin("NewStrongPassword#2026");
+
+    const toolsRes = await SELF.fetch("https://example.com/api/admin/tools/settings", {
+      headers: { Cookie: cookie },
+    });
+    expect(toolsRes.status).toBe(200);
+    const toolsJson = (await toolsRes.json()) as {
+      settings: { facebook: { auto_post_enabled: boolean; worker_cron_publish_enabled: boolean } };
+    };
+    expect(toolsJson.settings.facebook.auto_post_enabled).toBe(true);
+    expect(toolsJson.settings.facebook.worker_cron_publish_enabled).toBe(false);
+
+    const statusRes = await SELF.fetch("https://example.com/api/internal/autopilot/status", {
+      headers: { "X-API-Key": "test-bot-token-secret" },
+    });
+    expect(statusRes.status).toBe(200);
+    const statusJson = (await statusRes.json()) as { fb_auto_post_enabled: boolean };
+    expect(statusJson.fb_auto_post_enabled).toBe(true);
+  });
 });
