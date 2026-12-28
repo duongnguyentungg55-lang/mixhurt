@@ -24,6 +24,6 @@ export default defineConfig({
   test: {
     setupFiles: ["./test/apply-migrations.ts"],
     include: ["test/**/*.test.ts"],
-    exclude: ["_retired_legacy/**", "node_modules/**", "dist/**"],
+    exclude: ["node_modules/**", "dist/**", "fb-autopilot/**", "scraper-engine/**"],
   },
 });

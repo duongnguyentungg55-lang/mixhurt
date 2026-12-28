@@ -4,6 +4,7 @@ import { Hono, type MiddlewareHandler } from 'hono';
 
 export type AlertType =
   | 'SCRAPE_SUMMARY'
+  | 'FB_AUTOPILOT'
   | 'NEW_ORDER'
   | 'MESSENGER_LEAD'
   | 'HANDOVER'
@@ -14,6 +15,20 @@ export type AlertType =
 
 export type AlertSeverity = 'info' | 'warn' | 'critical';
 export type AlertStatus = 'open' | 'ack' | 'resolved';
+
+const ALLOWED_ALERT_TYPES = new Set<AlertType>([
+  'SCRAPE_SUMMARY',
+  'FB_AUTOPILOT',
+  'NEW_ORDER',
+  'MESSENGER_LEAD',
+  'HANDOVER',
+  'ANOMALY_409',
+  'ANTI_BOT_PAUSE',
+  'CIPHER_PROPOSED',
+  'OPS_FAILURE',
+]);
+
+const ALLOWED_SEVERITIES = new Set<AlertSeverity>(['info', 'warn', 'critical']);
 
 export interface AdminAlertInput {
   alertType: AlertType;
@@ -90,6 +105,46 @@ export function createAdminAlertsRouter<E extends { Bindings: { DB: D1Database }
 
     const { results } = await c.env.DB.prepare(sql).bind(safeStatus === 'all' ? limit : safeStatus, limit).all();
     return c.json({ ok: true, alerts: results ?? [] });
+  });
+
+  app.post('/', async (c) => {
+    noStore(c);
+    let body: Record<string, unknown>;
+    try {
+      body = (await c.req.json()) as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'INVALID_JSON' }, 400);
+    }
+
+    const rawType = typeof body.alertType === 'string' ? body.alertType.trim().toUpperCase() : 'FB_AUTOPILOT';
+    const alertType: AlertType = ALLOWED_ALERT_TYPES.has(rawType as AlertType)
+      ? (rawType as AlertType)
+      : 'OPS_FAILURE';
+    const rawSeverity = typeof body.severity === 'string' ? body.severity.trim().toLowerCase() : 'info';
+    const severity: AlertSeverity = ALLOWED_SEVERITIES.has(rawSeverity as AlertSeverity)
+      ? (rawSeverity as AlertSeverity)
+      : 'info';
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    if (!title) {
+      return c.json({ ok: false, error: 'TITLE_REQUIRED' }, 400);
+    }
+
+    const sourceCode = typeof body.sourceCode === 'string' ? body.sourceCode.trim().slice(0, 64) : null;
+    const refId = typeof body.refId === 'string' ? body.refId.trim().slice(0, 128) : null;
+    const payload =
+      body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload)
+        ? (body.payload as Record<string, unknown>)
+        : {};
+
+    const id = await emitAdminAlert(c.env.DB, {
+      alertType,
+      severity,
+      sourceCode,
+      refId,
+      title,
+      payload,
+    });
+    return c.json({ ok: true, id });
   });
 
   const ALERT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;

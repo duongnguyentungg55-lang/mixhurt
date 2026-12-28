@@ -45,8 +45,8 @@ jobs:
         run: |
           set -euo pipefail
           if grep -rInE 'api\.telegram\.org|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID|TELEGRAM_WEBHOOK_SECRET|MIXHURT_BRIDGE_TOKEN|viber/ingest' \
-               worker src index.html scraper-engine \
-             --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=_retired_legacy; then
+               worker src index.html scraper-engine fb-autopilot \
+             --exclude-dir=node_modules --exclude-dir=dist; then
             echo "Forbidden Telegram/Viber reference found in runtime code"
             exit 1
           fi

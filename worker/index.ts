@@ -24,7 +24,7 @@ import {
   rankProductsForVisualQuery,
 } from "./image-search";
 import { callGeminiInteractions, type GeminiInputPart, type GeminiRequest } from './gemini';
-import { validateFacebookPost } from "./fbValidator";
+import { validateFacebookPost, validateFbAlbumDraft } from "./fbValidator";
 import {
   createAdminAlertsRouter,
   cleanupOldAlerts,
@@ -2477,7 +2477,7 @@ app.put("/api/admin/facebook/autopilot", async (c) => {
   return c.json({ ok: true, enabled: updated.facebook.auto_post_enabled, updatedAt: now });
 });
 
-// GET /api/internal/autopilot/status — Read by GitHub Actions fb-album-poster before live publishing
+// GET /api/internal/autopilot/status — Read by GitHub Actions fb-autopilot before live publishing
 app.get("/api/internal/autopilot/status", async (c) => {
   const authorized = await isAuthorizedScraperOrAdmin(c);
   if (!authorized) {
@@ -2693,6 +2693,125 @@ app.get("/api/admin/fb/queue", async (c) => {
   } catch { /* table may not exist */ }
 
   return c.json({ ok: true, fbPostQueue, dailyProposals, delayedComments });
+});
+
+// GET /api/admin/trends/inbox — Read-only Trend Inbox signals (0 prices) for standalone FB autopilot
+app.get("/api/admin/trends/inbox", async (c) => {
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  c.header("Cache-Control", "no-store");
+  const db = c.env.DB;
+  const keywordsSet = new Set<string>();
+  const hotCatsSet = new Set<string>();
+  const boostSkusSet = new Set<string>();
+
+  try {
+    const hotRows = await db
+      .prepare(
+        `SELECT sku, category, category_group, name_pl
+           FROM hot_hit_cache
+          WHERE status = 'Chưa đăng'
+          ORDER BY score DESC
+          LIMIT 30`,
+      )
+      .all<{ sku: string; category: string | null; category_group: string | null; name_pl: string | null }>();
+    for (const r of hotRows.results ?? []) {
+      const sku = String(r.sku || "").trim().toUpperCase();
+      if (sku.startsWith("MHW-")) boostSkusSet.add(sku);
+      const cat = String(r.category || r.category_group || "").trim();
+      if (cat) hotCatsSet.add(cat);
+      const nameWords = String(r.name_pl || "")
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length >= 4 && !/^\d+$/.test(w))
+        .slice(0, 3);
+      for (const w of nameWords) keywordsSet.add(w);
+    }
+  } catch { /* optional table in minimal tests */ }
+
+  try {
+    const propRows = await db
+      .prepare(
+        `SELECT sku, category, name_pl
+           FROM daily_proposals
+          WHERE status IN ('PROPOSED', 'APPROVED')
+          ORDER BY trend_score DESC, created_at DESC
+          LIMIT 20`,
+      )
+      .all<{ sku: string; category: string | null; name_pl: string | null }>();
+    for (const r of propRows.results ?? []) {
+      const sku = String(r.sku || "").trim().toUpperCase();
+      if (sku.startsWith("MHW-")) boostSkusSet.add(sku);
+      const cat = String(r.category || "").trim();
+      if (cat) hotCatsSet.add(cat);
+      const nameWords = String(r.name_pl || "")
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length >= 4 && !/^\d+$/.test(w))
+        .slice(0, 3);
+      for (const w of nameWords) keywordsSet.add(w);
+    }
+  } catch { /* optional table in minimal tests */ }
+
+  return c.json({
+    ok: true,
+    keywords: Array.from(keywordsSet).slice(0, 25),
+    hot_categories: Array.from(hotCatsSet).slice(0, 15),
+    boost_skus: Array.from(boostSkusSet).slice(0, 30),
+  });
+});
+
+// POST /api/admin/fb/delayed-comments — Fallback outbox for +45s First Comment when runner comment fails
+app.post("/api/admin/fb/delayed-comments", async (c) => {
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  c.header("Cache-Control", "no-store");
+  let body: { fb_post_id?: unknown; comment_text?: unknown; delay_seconds?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "INVALID_JSON" }, 400);
+  }
+
+  const fbPostId = typeof body.fb_post_id === "string" ? body.fb_post_id.trim() : "";
+  const commentText = typeof body.comment_text === "string" ? body.comment_text.trim() : "";
+  if (!/^[A-Za-z0-9_]{3,128}$/.test(fbPostId) || !commentText) {
+    return c.json({ ok: false, error: "INVALID_DELAYED_COMMENT_PAYLOAD" }, 400);
+  }
+
+  const check = validateFbAlbumDraft({
+    mainPost:
+      "📦 Nowa dostawa hurtowa w Wólce Kosowskiej już gotowa dla sklepów, butików oraz sprzedawców online. " +
+      "Wszystkie modele w pełnych paczkach, kartonach oraz paletach z wysyłką dwadzieścia cztery godziny w Polsce i UE. " +
+      "Oferta dla sklepów stacjonarnych, Allegro i transmisji Live. Sprawdź szczegóły albumu i wybierz produkty dla siebie. " +
+      "🚚 🏷️ 📲 Zapytaj o cenę hurtową — szczegóły w pierwszym komentarzu lub na WhatsApp. " +
+      "#MixHurtWolka #WolkaKosowska #HurtB2B #NowaDostawa",
+    photoCaptions: [{ sku: "MHW-CHECK-1", caption: "https://mixhurtwolka.shop/?produkt=MHW-CHECK-1" }],
+    firstComment: commentText,
+    blockedDomains: PROPOSAL_BLOCKED_DOMAINS,
+  });
+  const commentErrors = check.errors.filter((e: string) => e.startsWith("FIRST_COMMENT_"));
+  if (commentErrors.length > 0) {
+    return c.json({ ok: false, error: "FORBIDDEN_CONTENT", details: commentErrors }, 400);
+  }
+
+  const now = Date.now();
+  const delaySecRaw = Number(body.delay_seconds ?? 45);
+  const delaySec = Number.isFinite(delaySecRaw) ? Math.min(Math.max(Math.trunc(delaySecRaw), 0), 3600) : 45;
+  const dueAt = now + delaySec * 1000;
+  const id = `fc_${fbPostId}_${now}`;
+
+  await c.env.DB.prepare(
+    `INSERT OR IGNORE INTO fb_delayed_comments
+       (id, fb_post_id, comment_text, scheduled_at, publish_after_at, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+  )
+    .bind(id, fbPostId, commentText, now, dueAt, now)
+    .run();
+
+  return c.json({ ok: true, id, fb_post_id: fbPostId, publish_after_at: dueAt });
 });
 
 // GET /api/admin/audit-log — Latest 50 admin actions

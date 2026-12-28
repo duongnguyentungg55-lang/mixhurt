@@ -452,6 +452,7 @@ def publish_album_two_phase(
     graph_json: Callable[[str, str, dict[str, Any] | None, str], dict[str, Any]] | None = None,
     graph_multipart: Callable[[str, dict[str, str], str, Path, str], dict[str, Any]] | None = None,
     sleeper: Callable[[float], None] = time.sleep,
+    delayed_comment_fallback: Callable[[str, str], bool] | None = None,
 ) -> dict[str, Any]:
     """Publish 2-phase 20-photo album (published=false -> attached_media[0..19]) + 45s First Comment."""
     ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -513,7 +514,7 @@ def publish_album_two_phase(
     if not post_id:
         raise RuntimeError("Feed post publish returned no post id")
 
-    # Phase 3: Sleep +45s then post First Comment with 3 retries
+    # Phase 3: Sleep +45s then post First Comment with 3 retries (+ optional D1 fallback)
     sleeper(FIRST_COMMENT_DELAY_SECONDS)
     comment_endpoint = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{post_id}/comments"
     comment_id = ""
@@ -531,11 +532,21 @@ def publish_album_two_phase(
             if attempt < FIRST_COMMENT_RETRIES:
                 sleeper(2 * attempt)
 
+    comment_status = "posted" if comment_id else "failed"
     if not comment_id:
-        print(
-            f"WARNING: First Comment failed after {comment_attempts} retries: {last_comment_err}",
-            file=sys.stderr,
-        )
+        queued = False
+        if delayed_comment_fallback is not None:
+            try:
+                queued = bool(delayed_comment_fallback(post_id, str(draft["first_comment"])))
+            except Exception:
+                queued = False
+        if queued:
+            comment_status = "queued_d1_fallback"
+        else:
+            print(
+                f"WARNING: First Comment failed after {comment_attempts} retries: {last_comment_err}",
+                file=sys.stderr,
+            )
 
     return {
         **draft,
@@ -546,6 +557,6 @@ def publish_album_two_phase(
         "attached_media_count": len(attached_media),
         "comment_id": comment_id,
         "comment_attempts": comment_attempts,
-        "comment_status": "posted" if comment_id else "failed",
+        "comment_status": comment_status,
         "published_at": ref_now.isoformat().replace("+00:00", "Z"),
     }

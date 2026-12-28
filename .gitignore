@@ -17,6 +17,7 @@ backups/
 # Local reports & temp data
 reports/
 scraper-engine/out/
+out/
 
 # Security and disabled artifacts
 cookies

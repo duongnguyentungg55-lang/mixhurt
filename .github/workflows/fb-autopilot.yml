@@ -1,4 +1,4 @@
-name: FB Standalone Autopilot (24/7 State-Separated)
+name: FB Autopilot (24/7 State-Separated)
 
 on:
   schedule:
@@ -17,7 +17,7 @@ on:
         default: false
 
 concurrency:
-  group: fb-standalone-autopilot
+  group: fb-autopilot
   cancel-in-progress: false
 
 permissions:
@@ -66,16 +66,21 @@ jobs:
         env:
           FB_LIVE_VAR: ${{ vars.FB_LIVE }}
           FB_TOKEN_PRESENT: ${{ secrets.FB_PAGE_TOKEN != '' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_INIT_PAGE: ${{ inputs.init_page }}
         run: |
           set -euo pipefail
+          DRY_NORM=$(printf '%s' "${INPUT_DRY_RUN:-true}" | tr '[:upper:]' '[:lower:]' | xargs)
+          INIT_NORM=$(printf '%s' "${INPUT_INIT_PAGE:-false}" | tr '[:upper:]' '[:lower:]' | xargs)
           LIVE="false"
           if [ "${FB_LIVE_VAR:-false}" = "true" ] && [ "${FB_TOKEN_PRESENT:-false}" = "true" ]; then
-            if [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "${{ inputs.dry_run }}" = "false" ]; then
+            if [ "${{ github.event_name }}" != "workflow_dispatch" ] || [ "$DRY_NORM" = "false" ]; then
               LIVE="true"
             fi
           fi
           echo "live=${LIVE}" >> "$GITHUB_OUTPUT"
-          echo "Execution mode: live=${LIVE} init_page=${{ inputs.init_page || 'false' }}"
+          echo "init_page=${INIT_NORM}" >> "$GITHUB_OUTPUT"
+          echo "Execution mode: live=${LIVE} dry_run=${DRY_NORM} init_page=${INIT_NORM}"
 
       - name: Run FB Standalone Autopilot
         env:
@@ -84,10 +89,13 @@ jobs:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MESSENGER_URL: ${{ vars.MESSENGER_URL || 'https://m.me/61597170003642' }}
+          COMMAND_CENTER_URL: ${{ vars.COMMAND_CENTER_URL || 'https://mixhurtwolka.shop' }}
+          BOT_API_TOKEN: ${{ secrets.BOT_API_TOKEN }}
+          SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           set -euo pipefail
           ARGS=(--history fb-autopilot/post-history.json --out fb-autopilot/out/plan.json)
-          if [ "${{ inputs.init_page || 'false' }}" = "true" ]; then
+          if [ "${{ steps.mode.outputs.init_page }}" = "true" ]; then
             ARGS+=(--init-page)
           fi
           if [ "${{ steps.mode.outputs.live }}" = "true" ]; then
@@ -100,7 +108,7 @@ jobs:
       - name: Upload autopilot plan artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fb-standalone-autopilot-plan
+          name: fb-autopilot-plan
           path: fb-autopilot/out/plan.json
           if-no-files-found: warn
 
