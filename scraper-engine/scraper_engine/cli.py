@@ -168,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--images-dir", default=str(DEFAULT_IMAGES_DIR), help="Katalog obrazów")
     parser.add_argument("--images-limit", type=int, default=0, help="Max obrazów w pipeline (0 = off)")
     parser.add_argument("--convert-images", action="store_true", help="pipeline: generuj WebP + JPG <= 3.8MB (wymaga Pillow)")
+    parser.add_argument("--upload-images", action="store_true", help="pipeline: wgraj przetworzone obrazy do Worker/R2 i wyczyść URL przed ingest")
     parser.add_argument("--hot-target", type=int, default=25, help="Cel Hot Hit/Nowość na zmianę (domyślnie 25 = 50/dzień)")
     parser.add_argument("--per-source-max", type=int, default=None, help="Maks. ofert na źródło")
     parser.add_argument(
@@ -243,6 +244,7 @@ def main(argv: list[str] | None = None) -> int:
         images_dir=Path(args.images_dir),
         images_limit=args.images_limit,
         convert_images=args.convert_images,
+        upload_images=args.upload_images,
         hot_target=args.hot_target,
         do_proposals=not args.no_proposals,
         do_images=not args.no_images,

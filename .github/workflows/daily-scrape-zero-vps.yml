@@ -113,7 +113,7 @@ jobs:
           SCRAPER_INGEST_API_KEY: ${{ secrets.SCRAPER_INGEST_API_KEY }}
         run: |
           python -m scraper_engine.cli --mode pipeline \
-            --source all \
+            --source ik,hw,wc,wh,wht,wk,eh,ch,gd,e24,hz,hp \
             --max-items 100 \
             --hot-target 25 \
             --per-source-max 30 \
@@ -123,7 +123,9 @@ jobs:
             --checkpoint out/paused_antibot.json \
             --proposals out/cipher_proposals.jsonl \
             --images-dir out/images \
-            --images-limit 20 \
+            --images-limit 100 \
+            --convert-images \
+            --upload-images \
             --sync-checkpoints \
             --skip-ingest
 

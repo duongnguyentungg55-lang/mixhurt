@@ -619,3 +619,82 @@ def test_process_images_sends_referer_and_cookie(tmp_path):
     assert stats["processed"] == 1
     assert captured["headers"]["Referer"] == "https://src.example/p/1"
     assert captured["headers"]["Cookie"] == "sid=abc"
+
+
+def test_process_images_uploads_and_sanitizes_supplier_urls(tmp_path):
+    jpeg = b"\xff\xd8\xff" + b"2" * 15_000
+    posted: list[dict] = []
+
+    class UploadSession:
+        def get(self, url, **kwargs):
+            if "fail" in url:
+                return FakeResponse(404, content=b"")
+            return FakeResponse(200, content=jpeg)
+
+        def post(self, url, **kwargs):
+            posted.append({"url": url, "json": kwargs.get("json"), "headers": kwargs.get("headers")})
+            resp = MagicMock(status_code=201)
+            resp.json.return_value = {"id": "r2_test123", "url": "/api/media/r2_test123"}
+            resp.raise_for_status = MagicMock()
+            return resp
+
+    items = [
+        {
+            "sku": "EH-1",
+            "image_url": "https://ehurtwolka.pl/img/a.jpg",
+            "image_urls": ["https://ehurtwolka.pl/img/a.jpg"],
+            "description": "Cena ze źródła: 10.00 zł. Źródło: https://ehurtwolka.pl/p/1",
+        },
+        {
+            "sku": "EH-2",
+            "image_url": "https://ehurtwolka.pl/img/dup.jpg",
+            "image_urls": ["https://ehurtwolka.pl/img/dup.jpg"],
+            "description": "Cena hurtowa: 12.00 zł.",
+        },
+        {
+            "sku": "EH-3",
+            "image_url": "https://ehurtwolka.pl/img/fail.jpg",
+            "image_urls": ["https://ehurtwolka.pl/img/fail.jpg"],
+            "description": "Cena hurtowa: 15.00 zł.",
+        },
+    ]
+
+    stats = process_images(
+        items,
+        tmp_path / "imgs",
+        limit=10,
+        session=UploadSession(),
+        upload_media_url="https://mixhurtwolka.shop/api/admin/media",
+        api_key="k123",
+    )
+    assert stats["processed"] == 2
+    assert stats["rejected"] == 1
+    assert stats["uploaded"] == 1  # duplicate SHA-256 uploaded once
+    assert len(posted) == 1
+    assert posted[0]["headers"]["X-API-Key"] == "k123"
+
+    cleaned, cstats = pipeline_module.sanitize_items_for_clean_ingest(
+        items,
+        uploaded_by_url=stats["uploaded_by_url"],
+        strip_unhosted_images=True,
+    )
+    assert cstats["rewritten_items"] == 2
+    assert cstats["stripped_images"] == 1
+    assert cstats["scrubbed_descriptions"] == 1
+    assert cleaned[0]["image_url"] == "/api/media/r2_test123"
+    assert "ehurtwolka.pl" not in cleaned[0]["description"]
+    assert cleaned[1]["image_url"] == "/api/media/r2_test123"
+    assert cleaned[2]["image_url"] == ""
+    assert cleaned[2]["image_urls"] == []
+
+
+def test_apply_blocked_checkpoint_ignores_non_antibot_reasons(tmp_path):
+    path = tmp_path / "paused_antibot.json"
+    meta = {
+        "sources": [
+            {"id": "w24", "blocked": True, "blocked_reason": "NO_PARSER:UNKNOWN_TIER", "emitted": 0, "found": 0},
+            {"id": "wc", "blocked": True, "blocked_reason": "BLOCKED_HTTP_403", "emitted": 0, "found": 0},
+        ]
+    }
+    paused = apply_blocked_checkpoint(meta, path)
+    assert paused == ["wc"]

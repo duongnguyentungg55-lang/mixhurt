@@ -223,4 +223,55 @@ describe("Mix Hurt Wolka Worker API", () => {
     expect(boot.hiddenIds).toContain("p2");
     expect(boot.hiddenSkus.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("allows scraper X-API-Key uploads to R2 /api/admin/media and clean /api/admin/scraper/ingest", async () => {
+    const mediaRes = await SELF.fetch("https://example.com/api/admin/media", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": "test-bot-token-secret",
+      },
+      body: JSON.stringify({
+        dataUrl:
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      }),
+    });
+    expect(mediaRes.status).toBe(201);
+    const media = (await mediaRes.json()) as { id: string; url: string; storage?: string };
+    expect(media.url).toMatch(/^\/api\/media\/r2_/);
+    expect(media.storage).toBe("r2");
+
+    const fetchRes = await SELF.fetch(`https://example.com${media.url}`);
+    expect(fetchRes.status).toBe(200);
+    expect(fetchRes.headers.get("Content-Type")).toBe("image/png");
+
+    const ingestRes = await SELF.fetch("https://example.com/api/admin/scraper/ingest", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": "test-bot-token-secret",
+      },
+      body: JSON.stringify({
+        sourceCode: "eh",
+        sourceDomain: "ehurtwolka.pl",
+        items: [
+          {
+            sku: "EH-CLEAN-999",
+            name: "Produkt testowy czysty",
+            category: "AGD",
+            pack_size: 6,
+            pack_price: 90.0,
+            image_url: media.url,
+            image_urls: [media.url],
+            description: "Cena hurtowa: 90.00 zł.",
+            source_url: "https://ehurtwolka.pl/produkt/clean-999",
+          },
+        ],
+      }),
+    });
+    expect(ingestRes.status).toBe(200);
+    const ingestJson = (await ingestRes.json()) as { ok: boolean; count: number };
+    expect(ingestJson.ok).toBe(true);
+    expect(ingestJson.count).toBe(1);
+  });
 });

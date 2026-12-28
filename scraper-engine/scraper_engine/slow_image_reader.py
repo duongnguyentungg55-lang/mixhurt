@@ -19,6 +19,8 @@ from urllib.parse import urlparse
 
 MIN_BYTES = 10_240
 MAX_JPG_BYTES = 3_800_000
+MAX_UPLOAD_MEDIA_BYTES = 700_000
+MAX_MEDIA_DIM = 1920
 ALLOWED_KIND = {"jpeg": ".jpg", "png": ".png"}
 BRAND_FILL = "#181B20"
 BRAND_ACCENT = "#9CD400"
@@ -106,16 +108,53 @@ def _draw_badge(image: Any, fill: str = BRAND_FILL, accent: str = BRAND_ACCENT) 
     return image
 
 
+def _resize_contain(image: Any, max_dim: int = MAX_MEDIA_DIM) -> Any:
+    """Downscale proportionally to fit within max_dim without cropping (object-contain)."""
+    if max(image.size) <= max_dim:
+        return image
+    copy = image.copy()
+    copy.thumbnail((max_dim, max_dim))
+    return copy
+
+
+def encode_upload_jpeg(
+    data: bytes,
+    *,
+    max_bytes: int = MAX_UPLOAD_MEDIA_BYTES,
+    max_dim: int = MAX_MEDIA_DIM,
+    badge: bool = True,
+) -> bytes:
+    """Encode an image as a non-cropped JPEG <= max_bytes (stamped with #181B20 / #9CD400 badge)."""
+    import io
+
+    _require_pillow()
+    from PIL import Image as PILImage
+
+    with PILImage.open(io.BytesIO(data)) as img:
+        img.load()
+        base_rgb = img.convert("RGB")
+        for dim in (max_dim, min(max_dim, 1280), min(max_dim, 960), 720):
+            candidate = _resize_contain(base_rgb, dim)
+            if badge:
+                _draw_badge(candidate)
+            for quality in (86, 78, 70, 62, 54):
+                buffer = io.BytesIO()
+                candidate.save(buffer, "JPEG", quality=quality, optimize=True, progressive=True)
+                if buffer.tell() <= max_bytes:
+                    return buffer.getvalue()
+    raise RuntimeError(f"JPEG still exceeds {max_bytes} bytes after re-encode")
+
+
 def _reencode(data: bytes, kind: str, stem: str, out_dir: Path, convert: bool) -> dict[str, Any]:
     if not convert:
         return {"webp": None, "jpg": None}
 
-    Image = _require_pillow()
+    _require_pillow()
     from PIL import Image as PILImage
 
     with PILImage.open(__import__("io").BytesIO(data)) as img:
         img.load()
-        rgb = img.convert("RGB")
+        rgb = _resize_contain(img.convert("RGB"), MAX_MEDIA_DIM)
         _draw_badge(rgb)
 
         webp_path = out_dir / f"{stem}.webp"
