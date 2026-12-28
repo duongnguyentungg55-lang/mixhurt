@@ -180,7 +180,7 @@ def test_two_phase_20_photo_album_and_45s_comment_retries(tmp_path: Path, monkey
     assert live_res["live"] is True
     assert len(photo_calls) == 20
     assert photo_calls[0][0] == "https://graph.facebook.com/v26.0/1487853314410075/photos"
-    feed_call = json_calls[0]
+    feed_call = next(c for c in json_calls if c[1].endswith("/feed"))
     assert feed_call[1] == "https://graph.facebook.com/v26.0/1487853314410075/feed"
     assert len(feed_call[2]["attached_media"]) == 20
     assert feed_call[2]["attached_media"][19] == {"media_fbid": "photo_20"}
@@ -188,3 +188,20 @@ def test_two_phase_20_photo_album_and_45s_comment_retries(tmp_path: Path, monkey
     assert comment_attempts["n"] == 3
     assert live_res["comment_id"] == "comment_ok_3"
     assert live_res["comment_status"] == "posted"
+
+
+def test_user_token_exchanged_for_page_token(tmp_path: Path) -> None:
+    from publisher import resolve_page_access_token
+
+    def fake_graph(method: str, url: str, payload, token: str):
+        if "/me?fields=id" in url:
+            assert token == "user-token"
+            return {"id": "1822303489047375"}
+        if "/me/accounts" in url:
+            assert token == "user-token"
+            return {"data": [{"id": "1487853314410075", "access_token": "page-token-exchanged"}]}
+        return {}
+
+    resolved = resolve_page_access_token("user-token", "1487853314410075", json_fn=fake_graph)
+    assert resolved == "page-token-exchanged"
+

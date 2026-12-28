@@ -173,15 +173,16 @@ def init_or_check_pinned_page(
 
     if not token.strip():
         raise RuntimeError("FB_PAGE_TOKEN is required for live --init-page")
-    if graph_request is None:
-        from publisher import default_graph_json_request
+    from publisher import default_graph_json_request, resolve_page_access_token
 
+    if graph_request is None:
         graph_request = default_graph_json_request
+    active_token = resolve_page_access_token(token, page_id, json_fn=graph_request)
 
     base = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{page_id}"
     check_url = f"{base}/posts?fields=id,message,is_pinned&limit=20"
     _assert_clean_graph_url(check_url)
-    posts_resp = graph_request("GET", check_url, None, token)
+    posts_resp = graph_request("GET", check_url, None, active_token)
     for post in posts_resp.get("data") or []:
         if not isinstance(post, dict):
             continue
@@ -198,14 +199,14 @@ def init_or_check_pinned_page(
 
     feed_url = f"{base}/feed"
     _assert_clean_graph_url(feed_url)
-    created = graph_request("POST", feed_url, {"message": pinned_text}, token)
+    created = graph_request("POST", feed_url, {"message": pinned_text}, active_token)
     post_id = str(created.get("id") or "")
     if not post_id:
         raise RuntimeError("Failed to create pinned intro post: missing post id")
 
     pin_url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{post_id}"
     _assert_clean_graph_url(pin_url)
-    graph_request("POST", pin_url, {"is_pinned": True}, token)
+    graph_request("POST", pin_url, {"is_pinned": True}, active_token)
 
     return {
         "mode": "live",
