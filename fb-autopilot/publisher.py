@@ -356,6 +356,56 @@ def _assert_no_deprecated_params(url: str, payload: dict[str, Any] | None = None
             raise ValueError(f"Forbidden deprecated Graph API payload parameter: {param}")
 
 
+def resolve_page_access_token(
+    token: str,
+    page_id: str,
+    *,
+    json_fn: Callable[[str, str, dict[str, Any] | None, str], dict[str, Any]] | None = None,
+) -> str:
+    """Resolve a Page Access Token if a User Access Token was supplied (in-memory only, never logged)."""
+    clean_tok = token.strip()
+    clean_page = page_id.strip()
+    if not clean_tok or not clean_page:
+        return clean_tok
+    caller = json_fn or default_graph_json_request
+    try:
+        me = caller("GET", f"https://graph.facebook.com/{GRAPH_API_VERSION}/me?fields=id", None, clean_tok)
+        if str(me.get("id") or "").strip() == clean_page:
+            return clean_tok
+    except Exception:
+        return clean_tok
+
+    try:
+        accounts = caller(
+            "GET",
+            f"https://graph.facebook.com/{GRAPH_API_VERSION}/me/accounts?fields=id,access_token",
+            None,
+            clean_tok,
+        )
+        for row in accounts.get("data") or []:
+            if isinstance(row, dict) and str(row.get("id") or "").strip() == clean_page:
+                page_tok = str(row.get("access_token") or "").strip()
+                if page_tok:
+                    return page_tok
+    except Exception:
+        pass
+
+    try:
+        page_obj = caller(
+            "GET",
+            f"https://graph.facebook.com/{GRAPH_API_VERSION}/{clean_page}?fields=access_token",
+            None,
+            clean_tok,
+        )
+        page_tok = str(page_obj.get("access_token") or "").strip()
+        if page_tok:
+            return page_tok
+    except Exception:
+        pass
+
+    return clean_tok
+
+
 def prepare_album_draft(
     scored_products: list[ScoredProduct],
     *,
@@ -476,12 +526,13 @@ def publish_album_two_phase(
         }
 
     resolved_page_id = (page_id or os.environ.get("FB_PAGE_ID") or FB_PAGE_ID).strip()
-    resolved_token = (token or os.environ.get("FB_PAGE_TOKEN") or "").strip()
-    if not resolved_token or not resolved_page_id:
+    raw_token = (token or os.environ.get("FB_PAGE_TOKEN") or "").strip()
+    if not raw_token or not resolved_page_id:
         raise RuntimeError("FB_PAGE_TOKEN and FB_PAGE_ID are required for live publishing")
 
     json_fn = graph_json or (lambda m, u, p, t: default_graph_json_request(m, u, p, t))
     multipart_fn = graph_multipart or (lambda u, f, ff, fp, t: default_graph_multipart_request(u, f, ff, fp, t))
+    resolved_token = resolve_page_access_token(raw_token, resolved_page_id, json_fn=json_fn)
 
     base = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{resolved_page_id}"
     photos_endpoint = f"{base}/photos"
