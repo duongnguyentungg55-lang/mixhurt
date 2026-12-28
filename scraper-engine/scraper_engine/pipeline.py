@@ -13,9 +13,11 @@ Design rules:
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -24,14 +26,21 @@ from urllib.parse import urlparse
 import requests
 
 from .crawler import resolve_source_ids, run_crawl
-from .ingest import IngestError, env_ingest_config, ingest_indexed
+from .ingest import (
+    IngestError,
+    env_ingest_config,
+    has_blocked_supplier_domain,
+    ingest_indexed,
+)
 from .sku_cipher_decoder import (
     PROPOSED_STATUS,
     extract_cluster_key,
     try_decode_token,
 )
 from .slow_image_reader import (
+    MAX_UPLOAD_MEDIA_BYTES,
     checkpoint_sqlite,
+    encode_upload_jpeg,
     inspect_image,
     prepare_image,
     validate_public_image_url,
@@ -44,6 +53,18 @@ CIRCUIT_BREAKER_COOLDOWN_SECONDS = 86400
 DAILY_TARGET = 200
 DAILY_HOT_TARGET = 50
 IMAGE_TIMEOUT = 20
+
+_ALLOWED_FIRST_PARTY_IMAGE_HOSTS = frozenset(
+    {
+        "mixhurtwolka.shop",
+        "www.mixhurtwolka.shop",
+        "cdn.mixhurtwolka.shop",
+        "media.mixhurtwolka.shop",
+        "images.mixhurtwolka.shop",
+    }
+)
+_ALLOWED_FIRST_PARTY_SUFFIXES = (".r2.dev", ".r2.cloudflarestorage.com", ".mixhurtwolka.shop")
+_NON_ANTIBOT_BLOCK_PREFIXES = ("NO_PARSER:", "MISSING_URL")
 
 
 def _load_json(path: Path, default: Any) -> Any:
@@ -142,6 +163,9 @@ def apply_blocked_checkpoint(
         if not source_id:
             continue
         is_blocked = bool(record.get("blocked") or record.get("blocked_reason"))
+        blocked_reason = str(record.get("blocked_reason") or "")
+        if blocked_reason.startswith(_NON_ANTIBOT_BLOCK_PREFIXES):
+            is_blocked = False
         emitted = int(record.get("emitted") or 0)
         if not is_blocked:
             if emitted > 0 and source_id in sources_map:
@@ -278,6 +302,88 @@ def _safe_stem(value: str, fallback: str) -> str:
     return (cleaned or fallback)[:80]
 
 
+def _derive_media_upload_url(ingest_url: str) -> str:
+    origin = (ingest_url or "").strip().rstrip("/")
+    if origin.endswith("/api/admin/scraper/ingest"):
+        origin = origin[: -len("/api/admin/scraper/ingest")]
+    return f"{origin}/api/admin/media" if origin else ""
+
+
+def is_allowed_first_party_image_url(raw: str) -> bool:
+    trimmed = (raw or "").strip()
+    if not trimmed:
+        return False
+    if has_blocked_supplier_domain(trimmed):
+        return False
+    if trimmed.startswith("/") and not trimmed.startswith("//"):
+        return True
+    parsed = urlparse(trimmed)
+    if parsed.scheme.lower() != "https":
+        return False
+    host = (parsed.hostname or "").lower()
+    if not host or has_blocked_supplier_domain(host):
+        return False
+    if host in _ALLOWED_FIRST_PARTY_IMAGE_HOSTS:
+        return True
+    return any(host.endswith(suffix) for suffix in _ALLOWED_FIRST_PARTY_SUFFIXES)
+
+
+def _upload_media_bytes(
+    session: requests.Session,
+    upload_url: str,
+    api_key: str,
+    payload_bytes: bytes,
+    content_type: str,
+    *,
+    timeout: int = IMAGE_TIMEOUT,
+) -> str:
+    encoded = base64.b64encode(payload_bytes).decode("ascii")
+    body = {"dataUrl": f"data:{content_type};base64,{encoded}"}
+    last_exc: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            resp = session.post(
+                upload_url,
+                json=body,
+                headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+                timeout=timeout,
+            )
+            if resp.status_code == 429 or resp.status_code >= 500:
+                last_exc = RuntimeError(f"HTTP {resp.status_code}")
+                time.sleep(attempt)
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            url = str((data or {}).get("url") or "").strip()
+            if not url:
+                raise RuntimeError("MEDIA_UPLOAD_EMPTY_URL")
+            return url
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(attempt)
+    raise RuntimeError(str(last_exc or "MEDIA_UPLOAD_FAILED"))
+
+
+def _prepare_upload_payload(
+    raw_data: bytes,
+    info: Mapping[str, Any],
+    entry: Mapping[str, Any],
+) -> tuple[bytes, str]:
+    jpg_path_str = entry.get("jpg")
+    if jpg_path_str:
+        jpg_bytes = Path(str(jpg_path_str)).read_bytes()
+        if len(jpg_bytes) <= MAX_UPLOAD_MEDIA_BYTES:
+            return jpg_bytes, "image/jpeg"
+        return encode_upload_jpeg(raw_data, max_bytes=MAX_UPLOAD_MEDIA_BYTES), "image/jpeg"
+
+    kind = str(info.get("kind") or "jpeg")
+    if len(raw_data) <= MAX_UPLOAD_MEDIA_BYTES:
+        mime = "image/png" if kind == "png" else "image/jpeg"
+        return raw_data, mime
+    return encode_upload_jpeg(raw_data, max_bytes=MAX_UPLOAD_MEDIA_BYTES), "image/jpeg"
+
+
 def process_images(
     items: Sequence[Mapping[str, Any]],
     images_dir: Path,
@@ -286,8 +392,11 @@ def process_images(
     session: requests.Session | None = None,
     convert: bool = False,
     cookie_header: str = "",
+    upload_media_url: str = "",
+    api_key: str = "",
+    upload_cache: dict[str, str] | None = None,
 ) -> dict:
-    """Download and validate images through slow_image_reader.
+    """Download, validate, and optionally upload images to Worker /api/admin/media.
 
     Rejects <10 KB / non-image / oversized payloads and non-HTTP(S) or private
     hosts; attaches Referer (and optional Cookie) for hotlink-safe fetching;
@@ -296,6 +405,7 @@ def process_images(
     session = session or requests.Session()
     images_dir = Path(images_dir)
     images_dir.mkdir(parents=True, exist_ok=True)
+    cache = upload_cache if upload_cache is not None else {}
 
     urls: list[tuple[str, str, str]] = []
     seen: set[str] = set()
@@ -318,6 +428,10 @@ def process_images(
 
     processed = 0
     rejected = 0
+    uploaded = 0
+    uploaded_by_url: dict[str, str] = {}
+    can_upload = bool(upload_media_url and api_key)
+
     for index, (sku, url, referer) in enumerate(urls[: limit] if limit else urls):
         try:
             validate_public_image_url(url)
@@ -343,13 +457,93 @@ def process_images(
                 continue
             basename = Path(urlparse(url).path).name or f"img{index}"
             stem = _safe_stem(f"{sku}_{basename}", f"img{index}")
-            prepare_image(data, images_dir, stem, convert=convert)
+            entry = prepare_image(data, images_dir, stem, convert=convert)
             processed += 1
+
+            if can_upload:
+                sha = str(info["sha256"])
+                if sha in cache:
+                    uploaded_by_url[url] = cache[sha]
+                else:
+                    try:
+                        upload_bytes, mime = _prepare_upload_payload(data, info, entry)
+                        hosted_url = _upload_media_bytes(
+                            session, upload_media_url, api_key, upload_bytes, mime
+                        )
+                        cache[sha] = hosted_url
+                        uploaded_by_url[url] = hosted_url
+                        uploaded += 1
+                    except Exception as exc:
+                        print(f"IMAGE_UPLOAD_FAILED {url}: {exc}", file=sys.stderr)
         except Exception as exc:  # per-image isolation, never silent
             rejected += 1
             print(f"IMAGE_FAILED {url}: {exc}", file=sys.stderr)
 
-    return {"processed": processed, "rejected": rejected, "urls": len(urls)}
+    return {
+        "processed": processed,
+        "rejected": rejected,
+        "uploaded": uploaded,
+        "urls": len(urls),
+        "uploaded_by_url": uploaded_by_url,
+    }
+
+
+def sanitize_items_for_clean_ingest(
+    items: Sequence[Mapping[str, Any]],
+    uploaded_by_url: Mapping[str, str] | None = None,
+    *,
+    strip_unhosted_images: bool = False,
+) -> tuple[list[dict], dict[str, int]]:
+    """Rewrite uploaded image URLs to first-party /api/media/* and strip leaks."""
+    url_map = dict(uploaded_by_url or {})
+    cleaned: list[dict] = []
+    rewritten_items = 0
+    stripped_images = 0
+    scrubbed_descriptions = 0
+
+    for raw in items:
+        item = dict(raw)
+        candidates: list[str] = []
+        if item.get("image_url"):
+            candidates.append(str(item["image_url"]).strip())
+        for u in item.get("image_urls") or []:
+            su = str(u).strip()
+            if su and su not in candidates:
+                candidates.append(su)
+
+        new_urls: list[str] = []
+        changed_for_item = False
+        for u in candidates:
+            mapped = url_map.get(u, u)
+            if mapped != u:
+                changed_for_item = True
+            if strip_unhosted_images and not is_allowed_first_party_image_url(mapped):
+                stripped_images += 1
+                continue
+            if mapped and mapped not in new_urls:
+                new_urls.append(mapped)
+
+        if changed_for_item:
+            rewritten_items += 1
+        if candidates and (changed_for_item or strip_unhosted_images):
+            item["image_url"] = new_urls[0] if new_urls else ""
+            item["image_urls"] = new_urls
+
+        desc = str(item.get("description") or "")
+        if desc and has_blocked_supplier_domain(desc):
+            desc = re.sub(r"\bŹródło:\s*\S+", "", desc, flags=re.I)
+            desc = re.sub(r"https?://\S+", "", desc, flags=re.I)
+            desc = " ".join(desc.split())
+            item["description"] = desc
+            scrubbed_descriptions += 1
+
+        cleaned.append(item)
+
+    return cleaned, {
+        "rewritten_items": rewritten_items,
+        "stripped_images": stripped_images,
+        "scrubbed_descriptions": scrubbed_descriptions,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -371,6 +565,7 @@ def run_pipeline(
     images_dir: Path | None = None,
     images_limit: int = 0,
     convert_images: bool = False,
+    upload_images: bool = False,
     hot_target: int = 25,
     do_proposals: bool = True,
     do_images: bool = True,
@@ -477,21 +672,50 @@ def run_pipeline(
             f"{counts['items']} items (internal, proposed only) -> {proposals_path}"
         )
 
+    ingest_cfg: tuple[str, str] | None = None
+    try:
+        ingest_cfg = env_ingest_config()
+    except IngestError:
+        ingest_cfg = None
+
+    uploaded_by_url: dict[str, str] = {}
+    should_upload = bool(upload_images or (not skip_ingest and ingest_cfg is not None))
+
     if do_images and images_dir is not None and images_limit > 0 and items:
-        stats = process_images(items, images_dir, limit=images_limit, session=session, convert=convert_images)
-        print(f"IMAGES: {stats}")
+        media_url = _derive_media_upload_url(ingest_cfg[0]) if (should_upload and ingest_cfg) else ""
+        media_key = ingest_cfg[1] if (should_upload and ingest_cfg) else ""
+        stats = process_images(
+            items,
+            images_dir,
+            limit=images_limit,
+            session=session,
+            convert=convert_images,
+            upload_media_url=media_url,
+            api_key=media_key,
+        )
+        uploaded_by_url = dict(stats.get("uploaded_by_url") or {})
+        printable = {k: v for k, v in stats.items() if k != "uploaded_by_url"}
+        print(f"IMAGES: {printable}")
         if checkpoint_db is not None:
             checkpoint_sqlite(checkpoint_db)
+
+    if items and (should_upload or uploaded_by_url):
+        items, sanitize_stats = sanitize_items_for_clean_ingest(
+            items,
+            uploaded_by_url=uploaded_by_url,
+            strip_unhosted_images=should_upload,
+        )
+        _write_jsonl(output, items)
+        print(f"INGEST_SANITIZED: {sanitize_stats}")
 
     if skip_ingest:
         print("INGEST_SKIPPED: --skip-ingest")
         return 0
 
-    try:
-        url, key = env_ingest_config()
-    except IngestError as exc:
-        print(f"INGEST_SKIPPED: {exc}")
+    if ingest_cfg is None:
+        print("INGEST_SKIPPED: SCRAPER_INGEST_URL / SCRAPER_INGEST_API_KEY brak")
         return 0
+    url, key = ingest_cfg
 
     if not items:
         print("INGEST_SKIPPED: no offers in output")

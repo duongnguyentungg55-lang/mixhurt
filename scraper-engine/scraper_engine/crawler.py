@@ -572,7 +572,7 @@ def build_offer(
             booth = location.stall
             stall_name = f"{location.zone} / {location.stall}"
 
-    description = f"Cena ze źródła: {price_text}. Źródło: {raw.source_url}"
+    description = f"Cena hurtowa: {price_text}."
     if raw.is_new:
         description += " Nowy."
     if raw.location_note and stall_name:

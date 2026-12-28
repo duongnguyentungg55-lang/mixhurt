@@ -3522,24 +3522,48 @@ app.get("/api/media/:id", async (c) => {
     }
   }
 
-  const row = await c.env.DB.prepare(
-    "SELECT id, content_type, data_base64, byte_size FROM media_assets WHERE id = ?",
-  )
-    .bind(id)
-    .first<MediaRow>();
+  let contentType = "";
+  let bytes: Uint8Array | null = null;
 
-  if (!row || !ALLOWED_MEDIA_TYPES.has(row.content_type)) {
+  const tryReadR2 = async (): Promise<boolean> => {
+    if (!c.env.MEDIA_BUCKET) return false;
+    const obj = await c.env.MEDIA_BUCKET.get(id);
+    const r2Type = obj?.httpMetadata?.contentType || "";
+    if (!obj || !ALLOWED_MEDIA_TYPES.has(r2Type)) return false;
+    contentType = r2Type;
+    bytes = new Uint8Array(await obj.arrayBuffer());
+    return true;
+  };
+
+  if (id.startsWith("r2_")) {
+    await tryReadR2();
+  }
+
+  if (!bytes) {
+    const row = await c.env.DB.prepare(
+      "SELECT id, content_type, data_base64, byte_size FROM media_assets WHERE id = ?",
+    )
+      .bind(id)
+      .first<MediaRow>();
+
+    if (row && ALLOWED_MEDIA_TYPES.has(row.content_type)) {
+      contentType = row.content_type;
+      const binStr = atob(row.data_base64);
+      bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+    } else if (!id.startsWith("r2_")) {
+      await tryReadR2();
+    }
+  }
+
+  if (!bytes || !contentType) {
     return c.json({ error: "Nie znaleziono pliku." }, 404);
   }
 
-  const binStr = atob(row.data_base64);
-  const bytes = new Uint8Array(binStr.length);
-  for (let i = 0; i < binStr.length; i++) {
-    bytes[i] = binStr.charCodeAt(i);
-  }
-
   const headers: Record<string, string> = {
-    "Content-Type": row.content_type,
+    "Content-Type": contentType,
     "Content-Length": String(bytes.byteLength),
     "Cache-Control": "public, max-age=31536000, immutable",
     "X-Content-Type-Options": "nosniff",
@@ -4564,10 +4588,11 @@ app.post("/api/admin/products/restore", async (c) => {
   return c.json({ products: (res.results ?? []).map(serializeProduct) });
 });
 
-// Admin image/logo upload stored in D1
+// Admin & Scraper image/logo upload stored in R2 MEDIA_BUCKET (D1 fallback)
 app.post("/api/admin/media", async (c) => {
-  const denied = await requireAdmin(c);
-  if (denied) return denied;
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji (wymagana sesja admina lub poprawny klucz API)." }, 401);
+  }
 
   let body: { dataUrl?: unknown };
   try {
@@ -4592,6 +4617,23 @@ app.post("/api/admin/media", async (c) => {
     );
   }
 
+  if (c.env.MEDIA_BUCKET) {
+    const id = `r2_${generateSecureToken(12)}`;
+    const binStr = atob(base64Data);
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) {
+      bytes[i] = binStr.charCodeAt(i);
+    }
+    await c.env.MEDIA_BUCKET.put(id, bytes, {
+      httpMetadata: { contentType },
+      customMetadata: {
+        byteSize: String(bytes.byteLength),
+        createdAt: String(Date.now()),
+      },
+    });
+    return c.json({ id, url: `/api/media/${id}`, storage: "r2" }, 201);
+  }
+
   const id = `m_${generateSecureToken(12)}`;
   await c.env.DB.prepare(
     "INSERT INTO media_assets (id, content_type, data_base64, byte_size, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -4599,7 +4641,7 @@ app.post("/api/admin/media", async (c) => {
     .bind(id, contentType, base64Data, approxBytes, Date.now())
     .run();
 
-  return c.json({ id, url: `/api/media/${id}` }, 201);
+  return c.json({ id, url: `/api/media/${id}`, storage: "d1" }, 201);
 });
 
 // Admin settings & password update
