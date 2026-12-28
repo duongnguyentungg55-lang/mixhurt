@@ -1,5 +1,5 @@
-import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { env, SELF } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
 
 async function loginAsAdmin(password = "test-admin-password-123"): Promise<string> {
   const res = await SELF.fetch("https://example.com/api/admin/login", {
@@ -453,5 +453,95 @@ describe("Mix Hurt Wolka Worker API", () => {
     expect(statusRes.status).toBe(200);
     const statusJson = (await statusRes.json()) as { fb_auto_post_enabled: boolean };
     expect(statusJson.fb_auto_post_enabled).toBe(true);
+  });
+
+  it("handles native Interactions input, outputs parsing, and Workers AI 502 fallback on POST /api/admin/gemini", async () => {
+    const cookie = await loginAsAdmin("NewStrongPassword#2026");
+    const mutableEnv = env as unknown as {
+      GEMINI_API_KEY?: string;
+      AI?: { run: (model: string, input: unknown) => Promise<{ response?: string }> };
+    };
+    const prevKey = mutableEnv.GEMINI_API_KEY;
+    const prevAi = mutableEnv.AI;
+    const origFetch = globalThis.fetch.bind(globalThis);
+
+    let mode: "ok" | "502" = "ok";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://generativelanguage.googleapis.com/v1/interactions") {
+        if (mode === "ok") {
+          const sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          expect(sent.system_instruction).toBe("Rola B2B");
+          expect(sent.input).toEqual([{ type: "text", text: "Napisz post B2B" }]);
+          return new Response(
+            JSON.stringify({ outputs: [{ type: "text", text: "Post B2B z Interactions" }] }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response("bad gateway", { status: 502 });
+      }
+      return origFetch(input, init);
+    });
+
+    try {
+      mutableEnv.GEMINI_API_KEY = "test-gemini-key-xyz";
+
+      const okRes = await SELF.fetch("https://example.com/api/admin/gemini", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: cookie,
+          Origin: "https://example.com",
+        },
+        body: JSON.stringify({
+          model: "gemini-4-hydrogen",
+          payload: {
+            system_instruction: { parts: [{ text: "Rola B2B" }] },
+            input: [{ type: "text", text: "Napisz post B2B" }],
+          },
+        }),
+      });
+      expect(okRes.status).toBe(200);
+      const okJson = (await okRes.json()) as {
+        candidates: Array<{ content: { parts: Array<{ text: string }> } }>;
+      };
+      expect(okJson.candidates[0].content.parts[0].text).toBe("Post B2B z Interactions");
+
+      mode = "502";
+      let capturedAiMessages: unknown = null;
+      mutableEnv.AI = {
+        run: async (_model: string, input: unknown) => {
+          capturedAiMessages = (input as { messages?: unknown }).messages;
+          return { response: "Awaryjna odpowiedź Workers AI" };
+        },
+      };
+
+      const fbRes = await SELF.fetch("https://example.com/api/admin/gemini", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: cookie,
+          Origin: "https://example.com",
+        },
+        body: JSON.stringify({
+          model: "gemini-4-hydrogen",
+          payload: {
+            input: [{ type: "text", text: "Zapytanie awaryjne" }],
+          },
+        }),
+      });
+      expect(fbRes.status).toBe(200);
+      const fbJson = (await fbRes.json()) as {
+        candidates: Array<{ content: { parts: Array<{ text: string }> } }>;
+        fallbackProvider?: string;
+      };
+      expect(fbJson.fallbackProvider).toBe("cloudflare-workers-ai");
+      expect(fbJson.candidates[0].content.parts[0].text).toBe("Awaryjna odpowiedź Workers AI");
+      expect(JSON.stringify(capturedAiMessages)).toContain("Zapytanie awaryjne");
+    } finally {
+      fetchSpy.mockRestore();
+      mutableEnv.GEMINI_API_KEY = prevKey;
+      mutableEnv.AI = prevAi;
+    }
   });
 });

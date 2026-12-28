@@ -4770,7 +4770,7 @@ app.put("/api/admin/settings", async (c) => {
   });
 });
 
-// Admin-only server Gemini proxy for Command Center (with automatic Gemini model fallback + Cloudflare Workers AI 429 fallback)
+// Admin-only server Gemini proxy for Command Center (with automatic Gemini model fallback + Cloudflare Workers AI fallback)
 async function runWorkersAiFallback(
   ai: Ai,
   payload: Record<string, unknown>,
@@ -4779,7 +4779,39 @@ async function runWorkersAiFallback(
   const textChunks: string[] = [];
   const imageDataUrls: string[] = [];
 
+  const sys = payload.system_instruction;
+  if (typeof sys === "string" && sys.trim()) {
+    textChunks.push(sys.trim());
+  } else if (sys && typeof sys === "object" && Array.isArray((sys as { parts?: unknown }).parts)) {
+    for (const p of (sys as { parts: Array<{ text?: unknown }> }).parts) {
+      if (typeof p?.text === "string" && p.text.trim()) textChunks.push(p.text.trim());
+    }
+  }
+
+  if (typeof payload.input === "string" && payload.input.trim()) {
+    textChunks.push(payload.input.trim());
+  } else if (Array.isArray(payload.input)) {
+    for (const item of payload.input) {
+      if (typeof item === "string" && item.trim()) {
+        textChunks.push(item.trim());
+        continue;
+      }
+      if (!item || typeof item !== "object") continue;
+      const part = item as { type?: unknown; text?: unknown; data?: unknown; mime_type?: unknown };
+      if ((part.type === "text" || part.type === undefined) && typeof part.text === "string" && part.text.trim()) {
+        textChunks.push(part.text.trim());
+      } else if (part.type === "image" && typeof part.data === "string" && part.data) {
+        const mime = typeof part.mime_type === "string" && part.mime_type ? part.mime_type : "image/jpeg";
+        imageDataUrls.push(`data:${mime};base64,${part.data}`);
+      }
+    }
+  }
+
   for (const item of contents) {
+    if (typeof item === "string" && item.trim()) {
+      textChunks.push(item.trim());
+      continue;
+    }
     const parts = Array.isArray((item as { parts?: unknown })?.parts)
       ? ((item as { parts: unknown[] }).parts)
       : [];
@@ -4788,16 +4820,18 @@ async function runWorkersAiFallback(
         const p = part as {
           text?: unknown;
           inlineData?: { mimeType?: unknown; data?: unknown };
+          inline_data?: { mime_type?: unknown; data?: unknown };
         };
         if (typeof p.text === "string" && p.text.trim()) {
           textChunks.push(p.text);
         }
-        if (p.inlineData && typeof p.inlineData.data === "string" && p.inlineData.data) {
-          const mime =
-            typeof p.inlineData.mimeType === "string" && p.inlineData.mimeType
-              ? p.inlineData.mimeType
-              : "image/jpeg";
-          imageDataUrls.push(`data:${mime};base64,${p.inlineData.data}`);
+        const inline = p.inlineData || p.inline_data;
+        if (inline && typeof inline.data === "string" && inline.data) {
+          const rawMime =
+            ("mimeType" in inline ? inline.mimeType : undefined) ??
+            ("mime_type" in inline ? inline.mime_type : undefined);
+          const mime = typeof rawMime === "string" && rawMime ? rawMime : "image/jpeg";
+          imageDataUrls.push(`data:${mime};base64,${inline.data}`);
         }
       }
     }
@@ -4854,11 +4888,25 @@ async function runWorkersAiFallback(
   return null;
 }
 
+function flattenSystemInstructionText(raw: unknown): string | undefined {
+  if (typeof raw === "string") return raw.trim() ? raw : undefined;
+  if (raw && typeof raw === "object" && Array.isArray((raw as { parts?: unknown }).parts)) {
+    const joined = ((raw as { parts: Array<{ text?: unknown }> }).parts)
+      .map((p) => (typeof p?.text === "string" ? p.text : ""))
+      .filter(Boolean)
+      .join("\n")
+      .trim();
+    return joined || undefined;
+  }
+  return undefined;
+}
+
 // Translate legacy generateContent payloads (contents/system_instruction/
-// generationConfig) into the Interactions API v1 shape. response_format stays
-// top-level; the API key is never placed in the URL.
+// generationConfig) or pass through native Interactions API payloads.
+// response_format stays top-level; the API key is never placed in the URL.
 function toInteractionsPayload(payloadObj: Record<string, unknown>): Record<string, unknown> {
   const {
+    input,
     contents,
     system_instruction,
     generationConfig,
@@ -4866,13 +4914,36 @@ function toInteractionsPayload(payloadObj: Record<string, unknown>): Record<stri
     response_format: legacyResponseFormat,
   } = payloadObj;
 
-  const system =
+  const rawSystem =
     system_instruction ??
     (generationConfig as { systemInstruction?: unknown } | undefined)?.systemInstruction ??
     (generation_config as { systemInstruction?: unknown } | undefined)?.systemInstruction;
+  const system = flattenSystemInstructionText(rawSystem);
 
   const inputParts: GeminiInputPart[] = [];
-  if (Array.isArray(contents)) {
+  if (typeof input === "string" && input.trim()) {
+    inputParts.push({ type: "text", text: input });
+  } else if (Array.isArray(input)) {
+    for (const item of input) {
+      if (typeof item === "string" && item) {
+        inputParts.push({ type: "text", text: item });
+        continue;
+      }
+      if (!item || typeof item !== "object") continue;
+      const p = item as { type?: unknown; text?: unknown; data?: unknown; mime_type?: unknown };
+      if ((p.type === "text" || p.type === undefined) && typeof p.text === "string") {
+        inputParts.push({ type: "text", text: p.text });
+      } else if (p.type === "image" && typeof p.data === "string" && p.data) {
+        inputParts.push({
+          type: "image",
+          data: p.data,
+          mime_type: typeof p.mime_type === "string" && p.mime_type ? p.mime_type : "image/jpeg",
+        });
+      }
+    }
+  }
+
+  if (inputParts.length === 0 && Array.isArray(contents)) {
     for (const item of contents) {
       if (typeof item === 'string') {
         inputParts.push({ type: 'text', text: item });
@@ -4889,13 +4960,13 @@ function toInteractionsPayload(payloadObj: Record<string, unknown>): Record<stri
           continue;
         }
         const inline = (p.inline_data ?? p.inlineData) as
-          | { mime_type?: string; data?: string }
+          | { mime_type?: string; mimeType?: string; data?: string }
           | undefined;
         if (inline?.data) {
           inputParts.push({
             type: 'image',
             data: inline.data,
-            mime_type: inline.mime_type || 'image/jpeg',
+            mime_type: inline.mime_type || inline.mimeType || 'image/jpeg',
           });
         }
       }
@@ -4904,21 +4975,23 @@ function toInteractionsPayload(payloadObj: Record<string, unknown>): Record<stri
 
   const legacyGen = (generationConfig || generation_config || {}) as Record<string, unknown>;
   const generationConfigOut: Record<string, unknown> = {};
-    if (typeof legacyGen.temperature === 'number') generationConfigOut.temperature = legacyGen.temperature;
-    if (typeof legacyGen.topP === 'number') generationConfigOut.top_p = legacyGen.topP;
-    if (typeof legacyGen.maxOutputTokens === 'number') {
-      generationConfigOut.max_output_tokens = legacyGen.maxOutputTokens;
-    }
+  if (typeof legacyGen.temperature === 'number') generationConfigOut.temperature = legacyGen.temperature;
+  const topP = typeof legacyGen.top_p === 'number' ? legacyGen.top_p : legacyGen.topP;
+  if (typeof topP === 'number') generationConfigOut.top_p = topP;
+  const maxOutput = typeof legacyGen.max_output_tokens === 'number' ? legacyGen.max_output_tokens : legacyGen.maxOutputTokens;
+  if (typeof maxOutput === 'number') {
+    generationConfigOut.max_output_tokens = maxOutput;
+  }
 
   const responseFormat =
-      (legacyResponseFormat as Record<string, unknown> | undefined) ??
-      (typeof legacyGen.responseMimeType === 'string'
-        ? {
-            type: 'text',
-            mime_type: legacyGen.responseMimeType,
-            ...(legacyGen.responseSchema ? { schema: legacyGen.responseSchema } : {}),
-          }
-        : undefined);
+    (legacyResponseFormat as Record<string, unknown> | undefined) ??
+    (typeof legacyGen.responseMimeType === 'string'
+      ? {
+          type: 'text',
+          mime_type: legacyGen.responseMimeType,
+          ...(legacyGen.responseSchema ? { schema: legacyGen.responseSchema } : {}),
+        }
+      : undefined);
 
   const output: Record<string, unknown> = { input: inputParts };
   if (system !== undefined) output.system_instruction = system;
@@ -4947,37 +5020,36 @@ app.post("/api/admin/gemini", async (c) => {
   }
 
   const serverKey = (c.env.GEMINI_API_KEY || "").trim();
-    const payloadObj = body.payload as Record<string, unknown>;
-    const settings = await loadToolSettings(c.env.DB);
-    const interactionsPayload = toInteractionsPayload(payloadObj);
-    const preferredModel = (settings.ai?.model as string | undefined) || rawModel;
+  const payloadObj = body.payload as Record<string, unknown>;
+  const settings = await loadToolSettings(c.env.DB);
+  const interactionsPayload = toInteractionsPayload(payloadObj);
+  const preferredModel = (settings.ai?.model as string | undefined) || rawModel;
 
-    let lastStatus = 503;
-    let lastText = JSON.stringify({ error: "Brak skonfigurowanego GEMINI_API_KEY na serwerze." });
-    let lastContentType = "application/json; charset=utf-8";
+  let lastStatus = 503;
+  let lastText = JSON.stringify({ error: "Brak skonfigurowanego GEMINI_API_KEY na serwerze." });
+  let lastContentType = "application/json; charset=utf-8";
 
-    if (serverKey) {
-      const geminiRequest = { ...interactionsPayload, model: rawModel } as unknown as GeminiRequest;
-          const gemini = await callGeminiInteractions(geminiRequest, {
-          apiKey: serverKey,
-          models: [preferredModel, "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
-        },
+  if (serverKey) {
+    const geminiRequest = { ...interactionsPayload, model: rawModel } as unknown as GeminiRequest;
+    const gemini = await callGeminiInteractions(geminiRequest, {
+      apiKey: serverKey,
+      models: [preferredModel, "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+    });
+
+    if (gemini.ok) {
+      return c.json(
+        { candidates: [{ content: { parts: [{ text: gemini.text }] } }] },
+        200,
       );
-
-      if (gemini.ok) {
-        return c.json(
-          { candidates: [{ content: { parts: [{ text: gemini.text }] } }] },
-          200,
-        );
-      }
-
-      lastStatus = gemini.status || 503;
-      lastText = JSON.stringify({ error: gemini.error || "Gemini request failed" });
-      lastContentType = "application/json; charset=utf-8";
     }
 
-  // Automatic Cloudflare Workers AI fallback when Gemini free-tier quota is exhausted (429) or key is missing
-  if (c.env.AI && (lastStatus === 429 || lastStatus === 404 || lastStatus === 503 || !serverKey)) {
+    lastStatus = gemini.status || 503;
+    lastText = JSON.stringify({ error: gemini.error || "Gemini request failed" });
+    lastContentType = "application/json; charset=utf-8";
+  }
+
+  // Automatic Cloudflare Workers AI fallback when Gemini fails or key is missing
+  if (c.env.AI) {
     const aiRes = await runWorkersAiFallback(c.env.AI, payloadObj);
     if (aiRes) {
       return c.json(
