@@ -42,7 +42,11 @@ import {
   type ControlledQuoteResult,
   type QuoteProduct,
 } from "./messengerGuard";
-import { sanitizeAndValidateIngestPayload } from "./ingestDomainGuard";
+import {
+  BLOCKED_SUPPLIER_DOMAINS,
+  hasBlockedSupplierDomain,
+  sanitizeAndValidateIngestPayload,
+} from "./ingestDomainGuard";
 import {
   handleSkillRoute,
   runScheduledSkills,
@@ -440,29 +444,122 @@ function serializeProduct(row: ProductRow) {
   };
 }
 
+const SENSITIVE_PUBLIC_PRODUCT_KEYS = new Set([
+  "source",
+  "source_url",
+  "source_name",
+  "supplier",
+  "supplier_url",
+  "origin_url",
+  "scraped_from",
+  "external_id",
+  "vendor",
+  "raw_url",
+  "booth",
+  "hall_code",
+  "wholesale_origin",
+  "source_origin",
+  "sourcecode",
+  "sourcedomain",
+  "hala",
+  "stall_name",
+  "supplier_unit_netto",
+  "source_url_hash",
+]);
+
+function stripSensitiveProductKeys<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (SENSITIVE_PUBLIC_PRODUCT_KEYS.has(k.toLowerCase())) continue;
+    out[k] = v;
+  }
+  return out as T;
+}
+
+function sanitizePublicCatalogText(raw: string): string {
+  let out = String(raw || "");
+  for (const domain of BLOCKED_SUPPLIER_DOMAINS) {
+    const escaped = domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?:https?:\\/\\/)?(?:[a-z0-9-]+\\.)*${escaped}(?:\\/[^\\s,;)\\]]*)?`, "gi");
+    out = out.replace(re, "");
+  }
+  out = out
+    .replace(/https?:\/\/(?!(?:www\.)?mixhurtwolka\.shop\b)[^\s,;\])]+/gi, "")
+    .replace(/\bwww\.(?!mixhurtwolka\.shop\b)[a-z0-9.-]+\.[a-z]{2,}[^\s,;\])]*/gi, "")
+    .replace(/\b(?:supplier_unit_netto|wholesale_origin|raw_encoded_tokens|decoded_candidates_json|cipher_method|cluster_key)\b/gi, "")
+    .replace(/\b(?:hala|boks|stoisko)\s*[:#-]?\s*[A-Za-z0-9_-]*/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return out;
+}
+
+function isInternalOrSafeStaticImageUrl(rawUrl: string): boolean {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return true;
+  if (hasBlockedSupplierDomain(trimmed)) return false;
+  if (
+    trimmed.startsWith("/api/media/") ||
+    trimmed.startsWith("/api/img/") ||
+    trimmed.startsWith("/cdn-img/") ||
+    trimmed.startsWith("/pimg/")
+  ) {
+    return true;
+  }
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "mixhurtwolka.shop" ||
+      host.endsWith(".mixhurtwolka.shop") ||
+      host.endsWith(".r2.dev") ||
+      host.endsWith(".r2.cloudflarestorage.com") ||
+      host === "images.unsplash.com"
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function toPublicProductImageUrl(rawUrl: string, sku: string, id: string): string {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  if (isInternalOrSafeStaticImageUrl(trimmed)) return trimmed;
+  const key = (sku || id || "").trim();
+  if (!key) return "";
+  return `/api/img/${encodeURIComponent(key)}`;
+}
+
 // Public catalog serialization: exposes public packPrice per B2B storefront setting,
-// while strictly excluding private floor prices, internal notes, and bot fields.
+// while strictly excluding private floor prices, internal notes, supplier URLs, and bot fields.
 function serializePublicProduct(row: ProductRow) {
   const effectiveCategory = PERFUME_COSMETICS_REGEX.test(row.name || "")
     ? "Perfumy, Kosmetyki i Zapachy"
     : row.category;
-  return {
+  const safeName = sanitizePublicCatalogText(row.name || "");
+  const safeVariant = sanitizePublicCatalogText(row.variant || "");
+  const safeDesc = sanitizePublicCatalogText(row.description || "");
+  const safeCategory = sanitizePublicCatalogText(effectiveCategory || "Akcesoria") || "Akcesoria";
+  return stripSensitiveProductKeys({
     id: row.id,
     sku: row.sku,
-    category: effectiveCategory,
-    name: row.name,
+    category: safeCategory,
+    name: safeName,
     packSize: Number(row.pack_size),
     packPrice: Number(row.pack_price),
-    variant: row.variant,
+    variant: safeVariant,
     badge: row.badge,
     stock: row.stock,
-    imageUrl: row.image_url,
-    desc: row.description,
+    imageUrl: toPublicProductImageUrl(row.image_url, row.sku, row.id),
+    desc: safeDesc,
     sortOrder: Number(row.sort_order),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
     isPublished: row.is_published ?? 1,
-  };
+  });
 }
 
 function parsePromoCodes(raw: string | undefined): Record<string, number> {
@@ -866,6 +963,7 @@ type PublicCatalogProduct = ReturnType<typeof serializePublicProduct>;
 const STATIC_EXTRA_TTL_MS = 30 * 60 * 1000;
 const SITEMAP_CHUNK_SIZE = 2500;
 let staticExtraMemo: PublicCatalogProduct[] | null = null;
+let staticExtraRawImageMap = new Map<string, string>();
 let staticExtraFetchedAt = 0;
 
 async function loadStaticExtraProducts(c: AppContext): Promise<PublicCatalogProduct[]> {
@@ -887,12 +985,14 @@ async function loadStaticExtraProducts(c: AppContext): Promise<PublicCatalogProd
       return staticExtraMemo ?? [];
     }
     const normalized: PublicCatalogProduct[] = [];
+    const nextRawImgMap = new Map<string, string>();
     for (const item of raw) {
       if (!item || typeof item !== "object") continue;
       const r = item as Record<string, unknown>;
       const id = typeof r.id === "string" ? r.id.trim() : "";
       const sku = typeof r.sku === "string" ? r.sku.trim() : "";
-      const name = typeof r.name === "string" ? r.name.trim() : "";
+      const rawName = typeof r.name === "string" ? r.name.trim() : "";
+      const name = sanitizePublicCatalogText(rawName);
       const packPrice = Number(r.packPrice);
       if (!id || !name || !Number.isFinite(packPrice) || packPrice <= 0) continue;
       const packSizeRaw = Number(r.packSize);
@@ -901,25 +1001,34 @@ async function loadStaticExtraProducts(c: AppContext): Promise<PublicCatalogProd
       const updatedAtRaw = Number(r.updatedAt);
       const createdAt = Number.isFinite(createdAtRaw) && createdAtRaw > 0 ? createdAtRaw : now;
       const updatedAt = Number.isFinite(updatedAtRaw) && updatedAtRaw > 0 ? updatedAtRaw : createdAt;
-      normalized.push({
-        id,
-        sku,
-        category: typeof r.category === "string" && r.category.trim() ? r.category.trim() : "Akcesoria",
-        name,
-        packSize,
-        packPrice: Math.round(packPrice * 100) / 100,
-        variant: typeof r.variant === "string" ? r.variant : "",
-        badge: typeof r.badge === "string" ? r.badge : "",
-        stock: typeof r.stock === "string" && r.stock.trim() ? r.stock.trim() : "Dostępny",
-        imageUrl: typeof r.imageUrl === "string" ? r.imageUrl : "",
-        desc: typeof r.desc === "string" ? r.desc : "",
-        sortOrder: Number.isFinite(Number(r.sortOrder)) ? Number(r.sortOrder) : 0,
-        createdAt,
-        updatedAt,
-        isPublished: 1,
-      });
+      const rawImageUrl = typeof r.imageUrl === "string" ? r.imageUrl.trim() : "";
+      if (rawImageUrl) {
+        if (sku) nextRawImgMap.set(sku.toUpperCase(), rawImageUrl);
+        nextRawImgMap.set(id.toUpperCase(), rawImageUrl);
+      }
+      const categoryRaw = typeof r.category === "string" && r.category.trim() ? r.category.trim() : "Akcesoria";
+      normalized.push(
+        stripSensitiveProductKeys({
+          id,
+          sku,
+          category: sanitizePublicCatalogText(categoryRaw) || "Akcesoria",
+          name,
+          packSize,
+          packPrice: Math.round(packPrice * 100) / 100,
+          variant: typeof r.variant === "string" ? sanitizePublicCatalogText(r.variant) : "",
+          badge: typeof r.badge === "string" ? r.badge : "",
+          stock: typeof r.stock === "string" && r.stock.trim() ? r.stock.trim() : "Dostępny",
+          imageUrl: toPublicProductImageUrl(rawImageUrl, sku, id),
+          desc: typeof r.desc === "string" ? sanitizePublicCatalogText(r.desc) : "",
+          sortOrder: Number.isFinite(Number(r.sortOrder)) ? Number(r.sortOrder) : 0,
+          createdAt,
+          updatedAt,
+          isPublished: 1,
+        }),
+      );
     }
     staticExtraMemo = normalized;
+    staticExtraRawImageMap = nextRawImgMap;
     staticExtraFetchedAt = now;
     return normalized;
   } catch {
@@ -1009,10 +1118,13 @@ app.use("/api/skills/*", async (c) => {
 app.use("/api/*", async (c, next) => {
   const start = Date.now();
   await next();
-  const isMedia = c.req.path.startsWith("/api/media/");
+  const isMedia =
+    c.req.path.startsWith("/api/media/") ||
+    c.req.path.startsWith("/api/img/") ||
+    c.req.path.startsWith("/cdn-img/");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
-  c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  c.header("Referrer-Policy", isMedia ? "no-referrer" : "strict-origin-when-cross-origin");
   c.header("X-Robots-Tag", "noindex, nofollow");
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
   c.header("Cross-Origin-Resource-Policy", isMedia ? "cross-origin" : "same-origin");
@@ -1022,7 +1134,9 @@ app.use("/api/*", async (c, next) => {
   if (
     !isMedia &&
     c.req.path !== "/api/bootstrap" &&
-    c.req.path !== "/api/products"
+    c.req.path !== "/api/products" &&
+    c.req.path !== "/api/bestsellers" &&
+    c.req.path !== "/api/search"
   ) {
     c.header("Cache-Control", "no-store");
   }
@@ -3206,21 +3320,6 @@ app.get("/sitemaps/:part", async (c) => {
   return new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
 });
 
-function sanitizePublicCatalogText(raw: string): string {
-  let out = String(raw || "");
-  for (const domain of PROPOSAL_BLOCKED_DOMAINS) {
-    const re = new RegExp(domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-    out = out.replace(re, "");
-  }
-  out = out
-    .replace(/\bsupplier_unit_netto\b/gi, "")
-    .replace(/\b(raw_encoded_tokens|decoded_candidates_json|cipher_method|cluster_key)\b/gi, "")
-    .replace(/\b(hala|boks|stoisko)\s*[:#-]?\s*[A-Za-z0-9_-]*/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-  return out;
-}
-
 // GET /feeds/merkandi.xml — Zero-price public B2B catalog XML feed (strict & escaping, no supplier leaks)
 app.get("/feeds/merkandi.xml", async (c) => {
   const cacheKey = new Request(MERKANDI_FEED_CACHE_URL);
@@ -3443,6 +3542,45 @@ app.get("/api/products", async (c) => {
   });
 });
 
+app.get("/api/bestsellers", async (c) => {
+  const limitRaw = parseInt(c.req.query("limit") || "12", 10);
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(48, limitRaw) : 12;
+  const catalog = await loadFullPublicCatalog(c);
+  const best = catalog.products
+    .filter((p) => p.badge === "BESTSELLER" || p.badge === "HIT SEZONU")
+    .slice(0, limit);
+  c.header(
+    "Cache-Control",
+    catalog.cacheState === "DEGRADED"
+      ? "no-store"
+      : "public, max-age=60, s-maxage=300, stale-while-revalidate=120",
+  );
+  return c.json({ products: best, total: best.length });
+});
+
+app.get("/api/search", async (c) => {
+  const q = sanitizePublicCatalogText((c.req.query("q") || "").trim()).toLowerCase();
+  const category = (c.req.query("category") || "").trim();
+  const limitRaw = parseInt(c.req.query("limit") || "24", 10);
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 24;
+  const catalog = await loadFullPublicCatalog(c);
+  let filtered = catalog.products;
+  if (category && category !== "Wszystkie") {
+    filtered = filtered.filter((p) => p.category === category);
+  }
+  if (q) {
+    filtered = filtered.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.variant || "").toLowerCase().includes(q),
+    );
+  }
+  c.header("Cache-Control", "public, max-age=30, s-maxage=120");
+  return c.json({ products: filtered.slice(0, limit), total: filtered.length });
+});
+
 // Public AI visual product search endpoint (Workers AI Vision + cached catalog ranking)
 app.post("/api/search/image", async (c) => {
   const rl = checkSlidingWindowRateLimit(
@@ -3516,15 +3654,15 @@ app.post("/api/search/image", async (c) => {
   const searchable = rows.map((r) => ({
     id: r.id,
     sku: r.sku,
-    category: r.category,
-    name: r.name,
-    variant: r.variant,
-    description: r.description,
+    category: sanitizePublicCatalogText(r.category),
+    name: sanitizePublicCatalogText(r.name),
+    variant: sanitizePublicCatalogText(r.variant),
+    description: sanitizePublicCatalogText(r.description),
     badge: r.badge,
     stock: r.stock,
     packPrice: r.pack_price,
     packSize: r.pack_size,
-    imageUrl: r.image_url,
+    imageUrl: toPublicProductImageUrl(r.image_url, r.sku, r.id),
   }));
 
   const matches = rankProductsForVisualQuery(searchable, analysis, limit);
@@ -3549,9 +3687,11 @@ app.post("/api/search/image", async (c) => {
   });
 });
 
-// Serve uploaded images / logos stored in D1 (Edge-cached immutably)
-app.get("/api/media/:id", async (c) => {
-  const id = c.req.param("id");
+async function serveMediaAssetById(
+  c: AppContext,
+  id: string,
+  cacheControl = "public, max-age=31536000, immutable",
+): Promise<Response> {
   if (!/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
     return c.json({ error: "Nieprawidłowy identyfikator pliku." }, 400);
   }
@@ -3564,9 +3704,12 @@ app.get("/api/media/:id", async (c) => {
     try {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
+        const headers = new Headers(cached.headers);
+        headers.set("Cache-Control", cacheControl);
+        headers.set("Referrer-Policy", "no-referrer");
         return new Response(cached.body, {
           status: cached.status,
-          headers: new Headers(cached.headers),
+          headers,
         });
       }
     } catch {
@@ -3617,8 +3760,9 @@ app.get("/api/media/:id", async (c) => {
   const headers: Record<string, string> = {
     "Content-Type": contentType,
     "Content-Length": String(bytes.byteLength),
-    "Cache-Control": "public, max-age=31536000, immutable",
+    "Cache-Control": cacheControl,
     "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
     "Content-Security-Policy": "default-src 'none'",
   };
 
@@ -3633,7 +3777,149 @@ app.get("/api/media/:id", async (c) => {
   }
 
   return new Response(bytes, { status: 200, headers });
+}
+
+// Serve uploaded images / logos stored in D1 or R2 (Edge-cached immutably)
+app.get("/api/media/:id", async (c) => {
+  return serveMediaAssetById(c, c.req.param("id"));
 });
+
+// Privacy-shielded image proxy: streams external/R2/local product images without exposing supplier origin headers
+async function handleProductImageProxy(c: AppContext): Promise<Response> {
+  const rawKey = decodeURIComponent(c.req.param("sku") || "").trim();
+  if (!rawKey || rawKey.length > 120) {
+    return c.json({ error: "Nieprawidłowy klucz produktu." }, 400);
+  }
+  const upperKey = rawKey.toUpperCase();
+
+  let targetUrl = "";
+  const catalog = await loadCatalogWithCache(c);
+  const rawRow = catalog.rawRows.find(
+    (r) => r.id.toUpperCase() === upperKey || String(r.sku || "").trim().toUpperCase() === upperKey,
+  );
+  if (rawRow?.image_url) {
+    targetUrl = rawRow.image_url.trim();
+  }
+
+  if (!targetUrl) {
+    await loadStaticExtraProducts(c);
+    const staticRaw = staticExtraRawImageMap.get(upperKey);
+    if (staticRaw) targetUrl = staticRaw.trim();
+  }
+
+  if (!targetUrl) {
+    try {
+      const dbRow = await c.env.DB.prepare(
+        "SELECT image_url FROM products WHERE (UPPER(TRIM(sku)) = ? OR UPPER(TRIM(id)) = ?) AND is_published = 1 LIMIT 1",
+      )
+        .bind(upperKey, upperKey)
+        .first<{ image_url?: string }>();
+      if (dbRow?.image_url) targetUrl = dbRow.image_url.trim();
+    } catch {
+      // ignore fallback query errors
+    }
+  }
+
+  if (!targetUrl) {
+    return c.json({ error: "Nie znaleziono zdjęcia produktu." }, 404);
+  }
+
+  if (targetUrl.startsWith("/api/media/")) {
+    const mediaId = targetUrl.slice("/api/media/".length).split("?")[0];
+    return serveMediaAssetById(c, mediaId, "public, max-age=604800");
+  }
+
+  if (targetUrl.startsWith("/pimg/") && c.env.ASSETS) {
+    const assetPath = targetUrl.split("?")[0];
+    const assetRes = await c.env.ASSETS.fetch(new Request(`https://mixhurtwolka.shop${assetPath}`));
+    if (!assetRes.ok) return c.json({ error: "Nie znaleziono pliku." }, 404);
+    const headers = new Headers(assetRes.headers);
+    headers.delete("server");
+    headers.delete("via");
+    headers.delete("x-powered-by");
+    headers.delete("referer");
+    headers.delete("set-cookie");
+    headers.set("Cache-Control", "public, max-age=604800");
+    headers.set("Referrer-Policy", "no-referrer");
+    headers.set("X-Content-Type-Options", "nosniff");
+    return new Response(assetRes.body, { status: 200, headers });
+  }
+
+  let parsedUpstream: URL;
+  try {
+    parsedUpstream = new URL(targetUrl);
+  } catch {
+    return c.json({ error: "Nieprawidłowy adres obrazu." }, 400);
+  }
+  if (parsedUpstream.protocol !== "https:" && parsedUpstream.protocol !== "http:") {
+    return c.json({ error: "Niedozwolony protokół." }, 400);
+  }
+
+  const proxyCacheKey = new Request(
+    `https://mixhurtwolka.shop/__cache/img-proxy/${encodeURIComponent(upperKey)}`,
+  );
+  const edgeCache =
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  if (edgeCache) {
+    try {
+      const cached = await edgeCache.match(proxyCacheKey);
+      if (cached) {
+        const headers = new Headers(cached.headers);
+        headers.set("Cache-Control", "public, max-age=604800");
+        headers.set("Referrer-Policy", "no-referrer");
+        return new Response(cached.body, { status: 200, headers });
+      }
+    } catch {
+      // Ignore cache API errors
+    }
+  }
+
+  try {
+    const upstreamRes = await fetch(parsedUpstream.toString(), {
+      method: "GET",
+      headers: {
+        "User-Agent": "MixHurtWolka-ImageProxy/1.0",
+        Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8",
+      },
+      redirect: "follow",
+    });
+    if (!upstreamRes.ok) {
+      return c.json({ error: "Błąd pobierania zdjęcia." }, 502);
+    }
+    const contentType = (upstreamRes.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!contentType.startsWith("image/")) {
+      return c.json({ error: "Nieobsługiwany typ zasobu." }, 415);
+    }
+
+    const bytes = await upstreamRes.arrayBuffer();
+    const outHeaders = new Headers({
+      "Content-Type": contentType,
+      "Content-Length": String(bytes.byteLength),
+      "Cache-Control": "public, max-age=604800",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Security-Policy": "default-src 'none'",
+    });
+
+    if (edgeCache) {
+      try {
+        c.executionCtx.waitUntil(
+          edgeCache.put(proxyCacheKey, new Response(bytes, { status: 200, headers: outHeaders })),
+        );
+      } catch {
+        // Ignore cache errors
+      }
+    }
+
+    return new Response(bytes, { status: 200, headers: outHeaders });
+  } catch {
+    return c.json({ error: "Usługa obrazu chwilowo niedostępna." }, 502);
+  }
+}
+
+app.get("/api/img/:sku", handleProductImageProxy);
+app.get("/cdn-img/:sku", handleProductImageProxy);
 
 // Submit wholesale order (authoritative server-side price & discount calculation)
 app.post("/api/orders", async (c) => {
@@ -9437,13 +9723,12 @@ app.all("*", async (c) => {
         const safeSku = sanitizePublicCatalogText(p.sku || p.id);
         const productUrl = `https://mixhurtwolka.shop/?produkt=${encodeURIComponent(p.id)}`;
         const catUrl = `https://mixhurtwolka.shop/?kategoria=${encodeURIComponent(safeCat)}`;
-        const rawImg = p.imageUrl || "";
-        const img =
-          rawImg && !PROPOSAL_BLOCKED_DOMAINS.some((d) => rawImg.toLowerCase().includes(d))
-            ? rawImg.startsWith("http")
-              ? rawImg
-              : `https://mixhurtwolka.shop${rawImg.startsWith("/") ? "" : "/"}${rawImg}`
-            : "https://mixhurtwolka.shop/og-image.png";
+        const proxiedImg = toPublicProductImageUrl(p.imageUrl || "", p.sku, p.id);
+        const img = proxiedImg
+          ? proxiedImg.startsWith("http")
+            ? proxiedImg
+            : `https://mixhurtwolka.shop${proxiedImg.startsWith("/") ? "" : "/"}${proxiedImg}`
+          : "https://mixhurtwolka.shop/og-image.png";
         const priceNote = p.packPrice > 0 ? ` — ${p.packPrice.toFixed(2)} zł netto/pak.` : "";
         const description = `${safeCat} • Pakiet ${p.packSize} szt.${priceNote}. Wysyłka 24h PL i UE z Wólki Kosowskiej.`;
         const safeDesc = sanitizePublicCatalogText(p.desc || description) || description;
