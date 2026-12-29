@@ -55,11 +55,11 @@ jobs:
       - name: Run tests (Node)
         run: npm test
 
-      - name: Run tests (Cloudflare D1 / workerd)
-        run: npm run test:cf
-
       - name: Build production bundle
         run: npm run build
+
+      - name: Run tests (Cloudflare D1 / workerd)
+        run: npm run test:cf
 
   python-bots:
     name: Python Bots (scraper-engine & fb-autopilot)
