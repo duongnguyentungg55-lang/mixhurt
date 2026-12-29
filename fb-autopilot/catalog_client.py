@@ -168,7 +168,12 @@ def is_clean_image_url(url: str, site_url: str = SITE_URL) -> bool:
     if find_domain_leaks(lower):
         return False
 
-    if raw.startswith("/api/media/") or raw.startswith("/pimg/"):
+    if (
+        raw.startswith("/api/media/")
+        or raw.startswith("/api/img/")
+        or raw.startswith("/cdn-img/")
+        or raw.startswith("/pimg/")
+    ):
         return True
 
     parsed = urlparse(raw)
@@ -497,6 +502,9 @@ class CatalogClient:
         extra_products_path: Path | None = None,
         cache_ttl_seconds: int = 300,
         http_get: Callable[[str, int], tuple[int, dict[str, str], bytes]] | None = None,
+        retry_attempts: int = 3,
+        retry_backoff_seconds: float = 1.0,
+        sleeper: Callable[[float], None] | None = None,
     ) -> None:
         self.site_url = site_url.rstrip("/")
         self.extra_products_path = (
@@ -506,37 +514,67 @@ class CatalogClient:
         )
         self.cache_ttl_seconds = max(0, int(cache_ttl_seconds))
         self.http_get = http_get or _default_http_get
+        self.retry_attempts = max(1, int(retry_attempts))
+        self.retry_backoff_seconds = max(0.0, float(retry_backoff_seconds))
+        self.sleeper = sleeper or time.sleep
         self.last_source: str = ""
 
     def _cache_key(self) -> str:
         return f"{self.site_url}|{self.extra_products_path}"
 
+    def _http_get_with_retry(self, url: str, timeout: int) -> tuple[int, dict[str, str], bytes]:
+        last_exc: Exception | None = None
+        last_result: tuple[int, dict[str, str], bytes] | None = None
+        for attempt in range(self.retry_attempts):
+            try:
+                status, headers, body = self.http_get(url, timeout)
+                last_result = (status, headers, body)
+                if status < 500 and status != 429:
+                    return status, headers, body
+            except Exception as exc:
+                last_exc = exc
+            if attempt + 1 < self.retry_attempts and self.retry_backoff_seconds > 0:
+                self.sleeper(self.retry_backoff_seconds * (2**attempt))
+        if last_result is not None:
+            return last_result
+        assert last_exc is not None
+        raise last_exc
+
     def _fetch_api_products(self, max_items: int = 500) -> list[dict[str, Any]]:
         collected: list[dict[str, Any]] = []
-        # 1. Query MHW- directly first (fast, minimal payload)
-        for query in ("?q=MHW-&limit=500", ""):
+        # 1. Query D1-only MHW- directly first (skips 9k+ static extra-products JSON, avoids Worker CPU spikes)
+        last_error: Exception | None = None
+        for query in ("?source=d1&q=MHW-&limit=500", "?q=MHW-&limit=500", ""):
             page = 1
             per_page = 200 if not query else 500
-            while len(collected) < max_items:
-                if query:
-                    url = f"{self.site_url}/api/products{query}&page={page}"
-                else:
-                    url = f"{self.site_url}/api/products?page={page}&limit={per_page}"
-                status, _, body = self.http_get(url, 20)
-                if status >= 400:
-                    raise RuntimeError(f"HTTP {status} from {url}")
-                payload = json.loads(body.decode("utf-8"))
-                batch = payload.get("products") if isinstance(payload, dict) else payload
-                if not isinstance(batch, list) or not batch:
-                    break
-                collected.extend(batch)
-                if len(batch) < per_page:
-                    break
-                page += 1
-                if page > 5:
-                    break
+            batch_collected: list[dict[str, Any]] = []
+            try:
+                while len(batch_collected) < max_items:
+                    if query:
+                        url = f"{self.site_url}/api/products{query}&page={page}"
+                    else:
+                        url = f"{self.site_url}/api/products?page={page}&limit={per_page}"
+                    status, _, body = self._http_get_with_retry(url, 20)
+                    if status >= 400:
+                        raise RuntimeError(f"HTTP {status} from {url}")
+                    payload = json.loads(body.decode("utf-8"))
+                    batch = payload.get("products") if isinstance(payload, dict) else payload
+                    if not isinstance(batch, list) or not batch:
+                        break
+                    batch_collected.extend(batch)
+                    if len(batch) < per_page:
+                        break
+                    page += 1
+                    if page > 5:
+                        break
+            except Exception as exc:
+                last_error = exc
+                continue
+            collected.extend(batch_collected)
             if any(str(p.get("sku") or "").upper().startswith("MHW-") for p in collected if isinstance(p, dict)):
                 break
+        if not collected and last_error is not None:
+            raise last_error
         return collected
 
     def _load_extra_products_file(self) -> list[dict[str, Any]]:
@@ -547,7 +585,7 @@ class CatalogClient:
 
     def _fetch_merkandi_xml(self) -> list[dict[str, Any]]:
         url = f"{self.site_url}/feeds/merkandi.xml"
-        status, _, body = self.http_get(url, 20)
+        status, _, body = self._http_get_with_retry(url, 20)
         if status >= 400:
             raise RuntimeError(f"HTTP {status} from {url}")
         return parse_merkandi_xml(body.decode("utf-8", errors="replace"))
@@ -598,7 +636,7 @@ class CatalogClient:
         full_url = urljoin(self.site_url + "/", product.image_url)
         if find_domain_leaks(full_url):
             raise ValueError(f"Blocked domain in image URL for {product.sku}")
-        status, headers, raw = self.http_get(full_url, 25)
+        status, headers, raw = self._http_get_with_retry(full_url, 25)
         if status >= 400:
             raise RuntimeError(f"Image fetch failed ({status}) for {product.sku}")
         content_len = headers.get("content-length")

@@ -68,6 +68,8 @@ type AppEnv = Env & {
   EUR_PLN_RATE?: string;
   USD_PLN_RATE?: string;
   SHEETS_LOG_WEBHOOK_URL?: string;
+  GITHUB_DISPATCH_TOKEN?: string;
+  GITHUB_REPO?: string;
 };
 type AppContext = Context<{ Bindings: AppEnv }>;
 
@@ -476,26 +478,55 @@ function stripSensitiveProductKeys<T extends Record<string, unknown>>(obj: T): T
   return out as T;
 }
 
+const BLOCKED_SUPPLIER_PATTERN = BLOCKED_SUPPLIER_DOMAINS.map((domain) =>
+  domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+).join("|");
+const BLOCKED_SUPPLIER_URL_RE = new RegExp(
+  `(?:https?:\\/\\/)?(?:[a-z0-9-]+\\.)*(?:${BLOCKED_SUPPLIER_PATTERN})(?:\\/[^\\s,;)\\]]*)?`,
+  "gi",
+);
+const EXTERNAL_HTTP_URL_RE = /https?:\/\/(?!(?:www\.)?mixhurtwolka\.shop\b)[^\s,;\])]+/gi;
+const EXTERNAL_WWW_URL_RE = /\bwww\.(?!mixhurtwolka\.shop\b)[a-z0-9.-]+\.[a-z]{2,}[^\s,;\])]*/gi;
+const INTERNAL_CATALOG_TOKENS_RE =
+  /\b(?:supplier_unit_netto|wholesale_origin|raw_encoded_tokens|decoded_candidates_json|cipher_method|cluster_key)\b/gi;
+const BOOTH_HALA_RE = /\b(?:hala|boks|stoisko)\s*[:#-]?\s*[A-Za-z0-9_-]*/gi;
+const MULTI_WHITESPACE_RE = /\s{2,}/g;
+const CATALOG_SANITIZE_FAST_TEST_RE = new RegExp(
+  `(?:${BLOCKED_SUPPLIER_PATTERN}|https?:\\/\\/|\\bwww\\.|\\b(?:supplier_unit_netto|wholesale_origin|raw_encoded_tokens|decoded_candidates_json|cipher_method|cluster_key)\\b|\\b(?:hala|boks|stoisko)|\\s{2,})`,
+  "i",
+);
+const FAST_BLOCKED_DOMAIN_TEST_RE = new RegExp(`(?:${BLOCKED_SUPPLIER_PATTERN})`, "i");
+const ASCII_SAFE_URL_RE = /^[\x20-\x7e]+$/;
+
 function sanitizePublicCatalogText(raw: string): string {
-  let out = String(raw || "");
-  for (const domain of BLOCKED_SUPPLIER_DOMAINS) {
-    const escaped = domain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(?:https?:\\/\\/)?(?:[a-z0-9-]+\\.)*${escaped}(?:\\/[^\\s,;)\\]]*)?`, "gi");
-    out = out.replace(re, "");
-  }
-  out = out
-    .replace(/https?:\/\/(?!(?:www\.)?mixhurtwolka\.shop\b)[^\s,;\])]+/gi, "")
-    .replace(/\bwww\.(?!mixhurtwolka\.shop\b)[a-z0-9.-]+\.[a-z]{2,}[^\s,;\])]*/gi, "")
-    .replace(/\b(?:supplier_unit_netto|wholesale_origin|raw_encoded_tokens|decoded_candidates_json|cipher_method|cluster_key)\b/gi, "")
-    .replace(/\b(?:hala|boks|stoisko)\s*[:#-]?\s*[A-Za-z0-9_-]*/gi, "")
-    .replace(/\s{2,}/g, " ")
+  if (!raw) return "";
+  const trimmed = String(raw).trim();
+  if (!trimmed) return "";
+  if (!CATALOG_SANITIZE_FAST_TEST_RE.test(trimmed)) return trimmed;
+  return trimmed
+    .replace(BLOCKED_SUPPLIER_URL_RE, "")
+    .replace(EXTERNAL_HTTP_URL_RE, "")
+    .replace(EXTERNAL_WWW_URL_RE, "")
+    .replace(INTERNAL_CATALOG_TOKENS_RE, "")
+    .replace(BOOTH_HALA_RE, "")
+    .replace(MULTI_WHITESPACE_RE, " ")
     .trim();
-  return out;
 }
 
 function isInternalOrSafeStaticImageUrl(rawUrl: string): boolean {
   const trimmed = String(rawUrl || "").trim();
   if (!trimmed) return true;
+  if (
+    (trimmed.startsWith("/pimg/") ||
+      trimmed.startsWith("/api/media/") ||
+      trimmed.startsWith("/api/img/") ||
+      trimmed.startsWith("/cdn-img/")) &&
+    !trimmed.includes("%") &&
+    ASCII_SAFE_URL_RE.test(trimmed) &&
+    !FAST_BLOCKED_DOMAIN_TEST_RE.test(trimmed)
+  ) {
+    return true;
+  }
   if (hasBlockedSupplierDomain(trimmed)) return false;
   if (
     trimmed.startsWith("/api/media/") ||
@@ -1007,25 +1038,23 @@ async function loadStaticExtraProducts(c: AppContext): Promise<PublicCatalogProd
         nextRawImgMap.set(id.toUpperCase(), rawImageUrl);
       }
       const categoryRaw = typeof r.category === "string" && r.category.trim() ? r.category.trim() : "Akcesoria";
-      normalized.push(
-        stripSensitiveProductKeys({
-          id,
-          sku,
-          category: sanitizePublicCatalogText(categoryRaw) || "Akcesoria",
-          name,
-          packSize,
-          packPrice: Math.round(packPrice * 100) / 100,
-          variant: typeof r.variant === "string" ? sanitizePublicCatalogText(r.variant) : "",
-          badge: typeof r.badge === "string" ? r.badge : "",
-          stock: typeof r.stock === "string" && r.stock.trim() ? r.stock.trim() : "Dostępny",
-          imageUrl: toPublicProductImageUrl(rawImageUrl, sku, id),
-          desc: typeof r.desc === "string" ? sanitizePublicCatalogText(r.desc) : "",
-          sortOrder: Number.isFinite(Number(r.sortOrder)) ? Number(r.sortOrder) : 0,
-          createdAt,
-          updatedAt,
-          isPublished: 1,
-        }),
-      );
+      normalized.push({
+        id,
+        sku,
+        category: sanitizePublicCatalogText(categoryRaw) || "Akcesoria",
+        name,
+        packSize,
+        packPrice: Math.round(packPrice * 100) / 100,
+        variant: typeof r.variant === "string" ? sanitizePublicCatalogText(r.variant) : "",
+        badge: typeof r.badge === "string" ? r.badge : "",
+        stock: typeof r.stock === "string" && r.stock.trim() ? r.stock.trim() : "Dostępny",
+        imageUrl: toPublicProductImageUrl(rawImageUrl, sku, id),
+        desc: typeof r.desc === "string" ? sanitizePublicCatalogText(r.desc) : "",
+        sortOrder: Number.isFinite(Number(r.sortOrder)) ? Number(r.sortOrder) : 0,
+        createdAt,
+        updatedAt,
+        isPublished: 1,
+      });
     }
     staticExtraMemo = normalized;
     staticExtraRawImageMap = nextRawImgMap;
@@ -7362,10 +7391,50 @@ async function runHourlyAutopilot(env: AppEnv, settings?: ToolSettingsConfig): P
   }
 }
 
-// ---- Cron handler: Warsaw-hour scan, windowed publish, hourly maintenance + autopilot ----
+export async function dispatchGitHubFbAutopilot(
+  env: AppEnv,
+  meta: { dateKey: string; phase: PublishPhase },
+): Promise<{ ok: true; repo: string; workflow: string; phase: PublishPhase }> {
+  const token = String(env.GITHUB_DISPATCH_TOKEN || "").trim();
+  if (!token) {
+    throw new Error("GITHUB_DISPATCH_TOKEN secret is not configured");
+  }
+  const repo = String(env.GITHUB_REPO || "duongnguyentungg55-lang/mixhurt").trim();
+  const workflow = "fb-autopilot.yml";
+  const url = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "MixHurtWolka-Worker-Cron/1.0",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      ref: "main",
+      inputs: {
+        dry_run: "false",
+        init_page: "false",
+      },
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(
+      `GitHub workflow_dispatch failed (${res.status}) for ${meta.dateKey}:${meta.phase}: ${errText.slice(0, 200)}`,
+    );
+  }
+  return { ok: true, repo, workflow, phase: meta.phase };
+}
+
+// ---- Cron handler: Warsaw-hour scan, windowed publish/dispatch, hourly maintenance + autopilot ----
 export async function scheduled(controller: ScheduledController, env: AppEnv, ctx: ExecutionContext): Promise<void> {
   const cron = controller?.cron || "";
-  const now = new Date();
+  const now =
+    typeof controller?.scheduledTime === "number" && controller.scheduledTime > 0
+      ? new Date(controller.scheduledTime)
+      : new Date();
   const warsaw = warsawParts(now);
 
   ctx.waitUntil((async () => {
@@ -7401,18 +7470,24 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
 
     const morning = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.morning);
     const evening = isInClockWindow(warsaw.hour, warsaw.minute, settings.facebook.schedule_windows_cet.evening);
-    if (
-      (morning || evening) &&
-      settings.facebook.auto_post_enabled &&
-      settings.facebook.worker_cron_publish_enabled
-    ) {
-      try {
-        const phase: PublishPhase = morning ? 'am' : 'pm';
-        await withCronLock(env.DB, 'publish', `publish:${warsaw.dateKey}:${phase}`, async () =>
-          publishScheduledPosts(env, ctx, settings, { phase, auto: true }),
-        );
-      } catch (err) {
-        await emitCronFailure(env, 'publish', err, 'critical');
+    if ((morning || evening) && settings.facebook.auto_post_enabled) {
+      const phase: PublishPhase = morning ? 'am' : 'pm';
+      if (settings.facebook.worker_cron_publish_enabled) {
+        try {
+          await withCronLock(env.DB, 'publish', `publish:${warsaw.dateKey}:${phase}`, async () =>
+            publishScheduledPosts(env, ctx, settings, { phase, auto: true }),
+          );
+        } catch (err) {
+          await emitCronFailure(env, 'publish', err, 'critical');
+        }
+      } else {
+        try {
+          await withCronLock(env.DB, 'fb_dispatch', `fb_dispatch:${warsaw.dateKey}:${phase}`, async () =>
+            dispatchGitHubFbAutopilot(env, { dateKey: warsaw.dateKey, phase }),
+          );
+        } catch (err) {
+          await emitCronFailure(env, 'fb_dispatch', err, 'critical');
+        }
       }
     }
 

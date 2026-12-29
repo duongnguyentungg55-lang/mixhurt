@@ -31,6 +31,32 @@ def test_command_center_autopilot_switch_and_standalone_fallback() -> None:
     client_err = CommandCenterClient(api_key="secret-key", http_request=timeout_http)
     assert client_err.check_autopilot_enabled(fb_live_flag=True) == (True, "standalone_timeout_or_error")
 
+    # 4. /api/internal/autopilot/status disables via fb_auto_post_enabled=False
+    seen_paths: list[str] = []
+
+    def internal_disabled_http(method, url, headers, body, timeout):
+        seen_paths.append(url)
+        assert url.endswith("/api/internal/autopilot/status")
+        return 200, {"ok": True, "fb_auto_post_enabled": False}
+
+    client_internal = CommandCenterClient(api_key="secret-key", http_request=internal_disabled_http)
+    assert client_internal.check_autopilot_enabled(fb_live_flag=True) == (False, "command_center_disabled")
+    assert len(seen_paths) == 1
+
+    # 5. Fallback to /api/admin/autopilot/status when /api/internal returns 404, handling integer 0
+    fallback_paths: list[str] = []
+
+    def fallback_zero_http(method, url, headers, body, timeout):
+        fallback_paths.append(url)
+        if url.endswith("/api/internal/autopilot/status"):
+            return 404, {"error": "Not found"}
+        return 200, {"ok": True, "fb": {"autopilot_enabled": 0}}
+
+    client_zero = CommandCenterClient(api_key="secret-key", http_request=fallback_zero_http)
+    assert client_zero.check_autopilot_enabled(fb_live_flag=True) == (False, "command_center_disabled")
+    assert len(fallback_paths) == 2
+    assert fallback_paths[1].endswith("/api/admin/autopilot/status")
+
 
 def test_command_center_trend_inbox_merge_and_fallback(tmp_path: Path) -> None:
     local_inbox = tmp_path / "trends-inbox.json"
