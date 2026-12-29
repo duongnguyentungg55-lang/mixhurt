@@ -21,6 +21,7 @@
  */
 
 import { Hono, type Context } from "hono";
+import { base64ToBytes } from "./image-watermark";
 import { hasBlockedSupplierDomain } from "./ingestDomainGuard";
 import {
   ADMIN_ONLY_TOPICS,
@@ -222,12 +223,7 @@ export function detectAllowedProofImageFormat(
 
 function decodeBase64ToBytes(raw: string): Uint8Array {
   const cleaned = raw.replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
-  const binary = atob(cleaned);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i);
-  }
-  return out;
+  return base64ToBytes(cleaned);
 }
 
 async function sha256BytesHex(data: ArrayBuffer | Uint8Array): Promise<string> {

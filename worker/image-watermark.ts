@@ -21,7 +21,28 @@ export const MAX_STORED_MEDIA_BYTES = 720 * 1024;
 export const MAX_FETCH_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+type NativeBufferLike = {
+  from(data: string | Uint8Array, encoding?: string): Uint8Array & { toString(encoding?: string): string };
+};
+
+type NativeBase64Uint8ArrayConstructor = Uint8ArrayConstructor & {
+  fromBase64?: (b64: string) => Uint8Array<ArrayBuffer>;
+};
+
+type Uint8ArrayWithToBase64 = Uint8Array & {
+  toBase64?: () => string;
+};
+
 export function bytesToBase64(bytes: Uint8Array): string {
+  if (bytes.byteLength === 0) return "";
+  const withToBase64 = bytes as Uint8ArrayWithToBase64;
+  if (typeof withToBase64.toBase64 === "function") {
+    return withToBase64.toBase64();
+  }
+  const nativeBuffer = (globalThis as { Buffer?: NativeBufferLike }).Buffer;
+  if (nativeBuffer && typeof nativeBuffer.from === "function") {
+    return nativeBuffer.from(bytes).toString("base64");
+  }
   const chunkSize = 0x8000;
   let binary = "";
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -31,8 +52,74 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function throwInvalidBase64(): never {
+  if (typeof DOMException === "function") {
+    throw new DOMException("Invalid base64 string", "InvalidCharacterError");
+  }
+  const err = new Error("Invalid base64 string");
+  err.name = "InvalidCharacterError";
+  throw err;
+}
+
+function stripAsciiWhitespaceIfPresent(b64: string): string {
+  const hasAsciiWs =
+    b64.includes("\n") ||
+    b64.includes("\r") ||
+    b64.includes(" ") ||
+    b64.includes("\t") ||
+    b64.includes("\f");
+  return hasAsciiWs ? b64.replace(/[\t\n\f\r ]+/g, "") : b64;
+}
+
+const INVALID_BASE64_CHAR_RE = /[^A-Za-z0-9+/]/;
+
 export function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
-  const binStr = atob(b64);
+  if (!b64) return new Uint8Array(new ArrayBuffer(0));
+
+  const nativeFromBase64 = (Uint8Array as NativeBase64Uint8ArrayConstructor).fromBase64;
+  if (typeof nativeFromBase64 === "function") {
+    try {
+      const decoded = nativeFromBase64(b64);
+      if (
+        decoded.byteOffset === 0 &&
+        decoded.buffer instanceof ArrayBuffer &&
+        decoded.buffer.byteLength === decoded.byteLength
+      ) {
+        return decoded;
+      }
+      const out = new Uint8Array(new ArrayBuffer(decoded.byteLength));
+      out.set(decoded);
+      return out;
+    } catch {
+      throwInvalidBase64();
+    }
+  }
+
+  const cleaned = stripAsciiWhitespaceIfPresent(b64);
+  if (cleaned.length === 0) return new Uint8Array(new ArrayBuffer(0));
+
+  const nativeBuffer = (globalThis as { Buffer?: NativeBufferLike }).Buffer;
+  if (nativeBuffer && typeof nativeBuffer.from === "function") {
+    const len = cleaned.length;
+    if (len % 4 === 1) throwInvalidBase64();
+    const eqIdx = cleaned.indexOf("=");
+    if (eqIdx !== -1) {
+      if (
+        len % 4 !== 0 ||
+        (eqIdx !== len - 1 && (eqIdx !== len - 2 || cleaned.charCodeAt(len - 1) !== 61))
+      ) {
+        throwInvalidBase64();
+      }
+    }
+    const body = eqIdx === -1 ? cleaned : cleaned.slice(0, eqIdx);
+    if (INVALID_BASE64_CHAR_RE.test(body)) throwInvalidBase64();
+    const decoded = nativeBuffer.from(cleaned, "base64");
+    const out = new Uint8Array(new ArrayBuffer(decoded.byteLength));
+    out.set(decoded);
+    return out;
+  }
+
+  const binStr = atob(cleaned);
   const buffer = new ArrayBuffer(binStr.length);
   const bytes = new Uint8Array(buffer);
   for (let i = 0; i < binStr.length; i++) {

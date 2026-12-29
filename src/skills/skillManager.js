@@ -831,6 +831,11 @@ export async function callSkill(name, payload, env, ctx) {
 
 export async function runScheduledSkills(event, env, ctx, settings) {
   for (const [name, handler] of SKILL_REGISTRY.entries()) {
+    // competitor-news-monitor scrapes 6 sites sequentially and exceeds Free Tier 10ms CPU;
+    // scheduled scraping runs on GitHub Actions (daily-scrape-zero-vps.yml). Manual calls still work.
+    if (name === 'competitor-news-monitor') {
+      continue;
+    }
     try {
       await handler(
         { trigger: 'cron', cron: event ? event.cron : 'manual', settings },
