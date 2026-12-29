@@ -24,7 +24,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urljoin, urlparse
@@ -115,8 +115,13 @@ def _badge_from_text(text: str) -> str:
     return ""
 
 
+PAIR_UNIT_RE = re.compile(
+    r"(?<![\d.,])(\d+)\s*(?:par|para|pary|szt|sztuk|szt\.)", re.I
+)
+
+
 def _pack_size_from_text(text: str) -> int:
-    """Extract a pack size from 'Paczka: 12', 'opak. 12 szt', '(40 szt)'."""
+    """Extract a pack size from 'Paczka: 12', 'opak. 12 szt', '(40 szt)', '40 par'."""
     value = (text or "").strip()
     patterns = (
 r"(?:paczka|opak\.?|komplet)\s*:?\s*(\d+)\s*(?:szt|szt\.|sztuk)?",
@@ -132,6 +137,14 @@ r"\((\d+)\s*szt",
                 continue
             if size > 0:
                 return size
+    pair = PAIR_UNIT_RE.search(value)
+    if pair:
+        try:
+            size = int(pair.group(1))
+        except ValueError:
+            size = 0
+        if size > 0:
+            return size
     return 1
 
 
@@ -176,6 +189,23 @@ def parse_price(raw: str | None) -> Decimal | None:
     if value <= 0:
         return None
     return value.quantize(Decimal("0.01"))
+
+
+BRUTTO_RE = re.compile(r"\(brutto\)", re.I)
+VAT_BRUTTO_FACTOR = Decimal("1.23")
+
+
+def brutto_to_netto_pack(pack_price: Decimal, pack_size: int) -> Decimal:
+    """Convert a gross per-pack price to netto per pack, cent precision.
+
+    Example: 5.90 gross / 6 szt -> unit gross 0.98 -> unit netto 0.80 -> 4.80 netto per pack.
+    Idempotent-safe: callers must still guard with the pre-change price.
+    """
+    if pack_size < 1:
+        pack_size = 1
+    unit_gross = (pack_price / Decimal(pack_size)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    unit_netto = (unit_gross / VAT_BRUTTO_FACTOR).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return (unit_netto * Decimal(pack_size)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _absolute(base: str, url: str) -> str:
