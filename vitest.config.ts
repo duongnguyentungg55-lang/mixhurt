@@ -12,10 +12,14 @@ export default defineConfig({
         remoteBindings: false,
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
+          kvNamespaces: ["CHAT_KV"],
           bindings: {
             TEST_MIGRATIONS: migrations,
             ADMIN_PASSWORD: "test-admin-password-123",
             BOT_API_TOKEN: "test-bot-token-secret",
+            IOS_ADMIN_API_KEY: "test-ios-admin-key-32chars-00001",
+            IOS_PICKER_API_KEY: "test-ios-picker-key-32chars-0002",
+            MCP_READ_API_KEY: "test-mcp-readonly-key-32chars-03",
           },
         },
       };
