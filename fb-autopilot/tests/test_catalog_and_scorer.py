@@ -289,3 +289,51 @@ def test_trend_scorer_weights_and_14d_exclusion() -> None:
 
     selected = select_top_products([hot_prod, dup_prod], history=history, now=now)
     assert [s.product.sku for s in selected] == ["MHW-AGD-777"]
+
+
+def test_catalog_client_prefers_source_d1_retries_503_and_accepts_api_img_proxy(tmp_path: Path) -> None:
+    clear_catalog_cache()
+    seen_urls: list[str] = []
+    sleeps: list[float] = []
+    attempts = {"n": 0}
+
+    def flaky_http_get(url: str, timeout: int) -> tuple[int, dict[str, str], bytes]:
+        seen_urls.append(url)
+        attempts["n"] += 1
+        if attempts["n"] < 3:
+            return 503, {"content-type": "text/plain"}, b"error code: 1102"
+        payload = {
+            "products": [
+                {
+                    "sku": "MHW-PRZ-901",
+                    "name": "Lustro kosmetyczne z oświetleniem LED",
+                    "category": "Prezenty",
+                    "packSize": 6,
+                    "variant": "Kartony 6 szt.",
+                    "stock": "Dostępny",
+                    "imageUrl": "/api/img/MHW-PRZ-901",
+                    "desc": "Eleganckie lustro do sprzedaży hurtowej",
+                    "updatedAt": 1798300000000,
+                    "isPublished": 1,
+                }
+            ]
+        }
+        return 200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8")
+
+    client = CatalogClient(
+        extra_products_path=tmp_path / "missing.json",
+        cache_ttl_seconds=0,
+        http_get=flaky_http_get,
+        retry_attempts=3,
+        retry_backoff_seconds=0.5,
+        sleeper=sleeps.append,
+    )
+    prods = client.fetch_products()
+    assert len(prods) == 1
+    assert prods[0].sku == "MHW-PRZ-901"
+    assert prods[0].image_url == "/api/img/MHW-PRZ-901"
+    assert client.last_source == "api/products"
+    assert seen_urls[0].endswith("/api/products?source=d1&q=MHW-&limit=500&page=1")
+    assert len(seen_urls) == 3
+    assert sleeps == [0.5, 1.0]
+

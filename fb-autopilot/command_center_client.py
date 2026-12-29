@@ -71,23 +71,48 @@ class CommandCenterClient:
             headers["Content-Type"] = "application/json"
         return headers
 
+    @staticmethod
+    def _is_explicitly_disabled(value: Any) -> bool:
+        if value is False or value == 0:
+            return True
+        if isinstance(value, str) and value.strip().lower() in ("false", "0", "off", "no"):
+            return True
+        return False
+
     def check_autopilot_enabled(self, *, fb_live_flag: bool) -> tuple[bool, str]:
-        """Check FB_LIVE switch + optional admin_fb_config.autopilot_enabled (8s timeout)."""
+        """Check FB_LIVE switch + /api/internal/autopilot/status (fallback /api/admin/autopilot/status)."""
         if not fb_live_flag:
             return False, "fb_live_false"
         if not self.api_key:
             return True, "standalone_no_api_key"
-        try:
-            url = f"{self.site_url}/api/admin/autopilot/status"
-            status, data = self.http_request("GET", url, self._headers(), None, self.timeout)
-            if status >= 400 or not isinstance(data, dict):
-                return True, f"standalone_http_{status}"
-            fb_cfg = data.get("fb")
-            if isinstance(fb_cfg, dict) and fb_cfg.get("autopilot_enabled") is False:
-                return False, "command_center_disabled"
-            return True, "command_center_enabled"
-        except Exception:
+        last_http_status: int | None = None
+        had_error = False
+        for path in ("/api/internal/autopilot/status", "/api/admin/autopilot/status"):
+            try:
+                url = f"{self.site_url}{path}"
+                status, data = self.http_request("GET", url, self._headers(), None, self.timeout)
+                if status >= 400 or not isinstance(data, dict):
+                    last_http_status = status
+                    continue
+                if "fb_auto_post_enabled" in data:
+                    if self._is_explicitly_disabled(data.get("fb_auto_post_enabled")):
+                        return False, "command_center_disabled"
+                    return True, "command_center_enabled"
+                fb_cfg = data.get("fb")
+                if isinstance(fb_cfg, dict) and "autopilot_enabled" in fb_cfg:
+                    if self._is_explicitly_disabled(fb_cfg.get("autopilot_enabled")):
+                        return False, "command_center_disabled"
+                    return True, "command_center_enabled"
+                if path == "/api/admin/autopilot/status":
+                    return True, "command_center_enabled"
+            except Exception:
+                had_error = True
+                continue
+        if last_http_status is not None:
+            return True, f"standalone_http_{last_http_status}"
+        if had_error:
             return True, "standalone_timeout_or_error"
+        return True, "command_center_enabled"
 
     def fetch_trend_inbox(self, local_path: Path | None) -> dict[str, Any]:
         """Merge optional /api/admin/trends/inbox with local trends-inbox.json fallback."""

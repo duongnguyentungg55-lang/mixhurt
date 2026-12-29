@@ -1,10 +1,8 @@
 name: FB Autopilot (24/7 State-Separated)
 
 on:
-  schedule:
-    # 2 fixed slots/day (>= 12h apart, max 2/day): 06:30 UTC (07:30 CET) & 18:30 UTC (19:30 CET)
-    - cron: "30 6 * * *"
-    - cron: "30 18 * * *"
+  # Triggered on-time at 07:30 & 19:30 Europe/Warsaw (CET/CEST) via Cloudflare Worker Cron
+  # calling GitHub workflow_dispatch (eliminates 6-10h GitHub Actions schedule lag).
   workflow_dispatch:
     inputs:
       dry_run:

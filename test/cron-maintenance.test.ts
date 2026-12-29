@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { runMaintenance, withCronLock } from '../worker/index';
+import { describe, expect, it, vi } from 'vitest';
+import { dispatchGitHubFbAutopilot, runMaintenance, scheduled, withCronLock } from '../worker/index';
 
 type TestD1 = Parameters<typeof runMaintenance>[0]['DB'];
 
@@ -153,5 +153,72 @@ describe('D1 maintenance cleanup', () => {
     expect(deletes.some((sql) => sql.includes('DELETE FROM fb_post_queue'))).toBe(true);
     expect(deletes.some((sql) => sql.includes('DELETE FROM fb_delayed_comments'))).toBe(true);
     expect(deletes.some((sql) => sql.includes('DELETE FROM cron_runs'))).toBe(true);
+  });
+});
+
+describe('FB Autopilot GitHub workflow_dispatch cron', () => {
+  it('dispatches fb-autopilot.yml once per Warsaw morning window and deduplicates repeats', async () => {
+    const { db, rows } = fakeCronDb();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const env = {
+        DB: db,
+        GITHUB_DISPATCH_TOKEN: 'gh-dispatch-test-token',
+      } as unknown as Parameters<typeof scheduled>[1];
+
+      const makeCtx = () => {
+        const pending: Promise<unknown>[] = [];
+        const ctx = {
+          waitUntil(p: Promise<unknown>) {
+            pending.push(p);
+          },
+        } as unknown as ExecutionContext;
+        return { ctx, flush: () => Promise.all(pending) };
+      };
+
+      // 06:30 UTC in December = 07:30 CET (Europe/Warsaw morning window 07:30-08:30)
+      const firstRun = makeCtx();
+      await scheduled(
+        { cron: '30 5,6 * * *', scheduledTime: Date.parse('2026-12-29T06:30:00Z'), noRetry() {} } as ScheduledController,
+        env,
+        firstRun.ctx,
+      );
+      await firstRun.flush();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchSpy.mock.calls[0]!;
+      expect(url).toBe('https://api.github.com/repos/duongnguyentungg55-lang/mixhurt/actions/workflows/fb-autopilot.yml/dispatches');
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ref: 'main',
+        inputs: { dry_run: 'false', init_page: 'false' },
+      });
+      expect(rows.some((r) => r.job === 'fb_dispatch' && r.run_key === 'fb_dispatch:2026-12-29:am' && r.status === 'success')).toBe(true);
+
+      // Duplicate trigger inside same window must be skipped by withCronLock
+      const secondRun = makeCtx();
+      await scheduled(
+        { cron: '0 * * * *', scheduledTime: Date.parse('2026-12-29T07:00:00Z'), noRetry() {} } as ScheduledController,
+        env,
+        secondRun.ctx,
+      );
+      await secondRun.flush();
+
+      const dispatchCalls = fetchSpy.mock.calls.filter(([u]) =>
+        String(u).includes('/actions/workflows/fb-autopilot.yml/dispatches'),
+      );
+      expect(dispatchCalls).toHaveLength(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('throws clear error when GITHUB_DISPATCH_TOKEN is missing', async () => {
+    await expect(
+      dispatchGitHubFbAutopilot({} as Parameters<typeof dispatchGitHubFbAutopilot>[0], {
+        dateKey: '2026-12-29',
+        phase: 'am',
+      }),
+    ).rejects.toThrow('GITHUB_DISPATCH_TOKEN');
   });
 });
