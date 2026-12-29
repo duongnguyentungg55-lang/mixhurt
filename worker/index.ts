@@ -7,6 +7,7 @@ import {
   generateSecureToken,
   hashPassword,
   isAllowedAdminOrigin,
+  peekSlidingWindowRateLimit,
   sanitizeImageUrl,
   sha256Hex,
   verifyPasswordHash,
@@ -773,15 +774,25 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
   return null;
 }
 
-const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v4";
-const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v2";
-const MERKANDI_FEED_CACHE_URL = "https://mixhurtwolka.shop/__cache/merkandi-xml-v1";
-const SITEMAP_INDEX_CACHE_URL = "https://mixhurtwolka.shop/__cache/sitemap-index-v1";
+const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v5";
+const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v3";
+const MERKANDI_FEED_CACHE_URL = "https://mixhurtwolka.shop/__cache/merkandi-xml-v2";
+const SITEMAP_INDEX_CACHE_URL = "https://mixhurtwolka.shop/__cache/sitemap-index-v2";
+const SITEMAP_DYNAMIC_CACHE_URL = "https://mixhurtwolka.shop/__cache/sitemap-dynamic-v1";
 const SITEMAP_CORE_CACHE_URL = "https://mixhurtwolka.shop/__cache/sitemap-core-v1";
 const SITEMAP_PURGE_MAX_PAGES = 8;
 function sitemapProductsCacheUrl(page: number): string {
   return `https://mixhurtwolka.shop/__cache/sitemap-products-${page}-v1`;
 }
+
+function hasPrivateAuthSignals(c: AppContext): boolean {
+  const cookie = c.req.header("Cookie") || "";
+  if (cookie.includes("mhw_admin_session=")) return true;
+  if ((c.req.header("Authorization") || "").trim()) return true;
+  if ((c.req.header("X-API-Key") || "").trim()) return true;
+  return false;
+}
+
 const MESSENGER_URL = "https://m.me/61597170003642";
 const UNIFIED_FIRST_COMMENT_FOOTER = `🔗 Sklep internetowy: https://mixhurtwolka.shop\n📩 Messenger: ${MESSENGER_URL}`;
 const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
@@ -827,6 +838,7 @@ function getEdgeCatalogPurgeUrls(): string[] {
     PRODUCTS_CACHE_URL,
     MERKANDI_FEED_CACHE_URL,
     SITEMAP_INDEX_CACHE_URL,
+    SITEMAP_DYNAMIC_CACHE_URL,
     SITEMAP_CORE_CACHE_URL,
   ];
   for (let page = 1; page <= SITEMAP_PURGE_MAX_PAGES; page++) {
@@ -1049,90 +1061,150 @@ async function loadCatalogWithCache(
 }
 
 type PublicCatalogProduct = ReturnType<typeof serializePublicProduct>;
-const STATIC_EXTRA_TTL_MS = 30 * 60 * 1000;
-const SITEMAP_CHUNK_SIZE = 2500;
-let staticExtraMemo: PublicCatalogProduct[] | null = null;
-let staticExtraRawImageMap = new Map<string, string>();
-let staticExtraByIdOrSku = new Map<string, PublicCatalogProduct>();
-let staticExtraCategoryCounts = new Map<string, number>();
-let staticExtraFetchedAt = 0;
+const SEO_SHARD_COUNT = 128;
+const SEO_SHARD_TTL_MS = 30 * 60 * 1000;
+const SEO_SHARD_MAX_CACHE = 16;
 
-async function loadStaticExtraProducts(c: AppContext): Promise<PublicCatalogProduct[]> {
+interface SeoShardRecord {
+  id: string;
+  sku: string;
+  category: string;
+  name: string;
+  packSize: number;
+  packPrice: number;
+  variant: string;
+  badge: string;
+  stock: string;
+  imageUrl: string;
+  desc: string;
+  updatedAt: number;
+}
+
+interface SeoShardMeta {
+  total: number;
+  shardCount: number;
+  categoryCounts: Record<string, number>;
+  generatedAt: string;
+}
+
+const seoShardCache = new Map<string, { data: Record<string, SeoShardRecord>; fetchedAt: number }>();
+let seoShardMetaMemo: { data: SeoShardMeta; fetchedAt: number } | null = null;
+
+/** Deterministic FNV-1a 32-bit hash -> 2-char hex bucket ("00".."7f"). Must match scripts/build-seo-shards.mjs. */
+function shardPrefixForKey(rawKey: string): string {
+  const key = String(rawKey || "").trim().toUpperCase();
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const bucket = (hash >>> 0) % SEO_SHARD_COUNT;
+  return bucket.toString(16).padStart(2, "0");
+}
+
+function normalizeShardRecord(r: SeoShardRecord, now: number): PublicCatalogProduct {
+  const safeCategory = sanitizePublicCatalogText(r.category || "Akcesoria") || "Akcesoria";
+  const rawImageUrl = typeof r.imageUrl === "string" ? r.imageUrl.trim() : "";
+  const updatedAt = Number.isFinite(Number(r.updatedAt)) && Number(r.updatedAt) > 0 ? Number(r.updatedAt) : now;
+  return {
+    id: r.id,
+    sku: r.sku || r.id,
+    category: safeCategory,
+    name: sanitizePublicCatalogText(r.name),
+    packSize: Number.isFinite(Number(r.packSize)) && Number(r.packSize) > 0 ? Math.round(Number(r.packSize)) : 1,
+    packPrice: Math.round(Number(r.packPrice) * 100) / 100,
+    variant: sanitizePublicCatalogText(r.variant || ""),
+    badge: r.badge || "",
+    stock: r.stock || "Dostępny",
+    imageUrl: toPublicProductImageUrl(rawImageUrl, r.sku, r.id),
+    desc: sanitizePublicCatalogText(r.desc || ""),
+    sortOrder: 0,
+    createdAt: updatedAt,
+    updatedAt,
+    isPublished: 1,
+  };
+}
+
+async function loadStaticShardMeta(c: AppContext): Promise<SeoShardMeta | null> {
   const now = Date.now();
-  if (staticExtraMemo && now - staticExtraFetchedAt < STATIC_EXTRA_TTL_MS) {
-    return staticExtraMemo;
+  if (seoShardMetaMemo && now - seoShardMetaMemo.fetchedAt < SEO_SHARD_TTL_MS) {
+    return seoShardMetaMemo.data;
   }
-  if (!c.env.ASSETS) return [];
+  if (!c.env.ASSETS) return null;
   try {
-    const assetRes = await c.env.ASSETS.fetch(
-      new Request("https://mixhurtwolka.shop/pimg/extra-products.json"),
-    );
-    const contentType = (assetRes.headers.get("content-type") || "").toLowerCase();
-    if (!assetRes.ok || !contentType.includes("json")) {
-      return staticExtraMemo ?? [];
-    }
-    const raw = (await assetRes.json()) as unknown;
-    if (!Array.isArray(raw)) {
-      return staticExtraMemo ?? [];
-    }
-    const normalized: PublicCatalogProduct[] = [];
-    const nextRawImgMap = new Map<string, string>();
-    const nextByIdOrSku = new Map<string, PublicCatalogProduct>();
-    const nextCategoryCounts = new Map<string, number>();
-    for (const item of raw) {
-      if (!item || typeof item !== "object") continue;
-      const r = item as Record<string, unknown>;
-      const id = typeof r.id === "string" ? r.id.trim() : "";
-      const sku = typeof r.sku === "string" ? r.sku.trim() : "";
-      const rawName = typeof r.name === "string" ? r.name.trim() : "";
-      const name = sanitizePublicCatalogText(rawName);
-      const packPrice = Number(r.packPrice);
-      if (!id || !name || !Number.isFinite(packPrice) || packPrice <= 0) continue;
-      const packSizeRaw = Number(r.packSize);
-      const packSize = Number.isFinite(packSizeRaw) && packSizeRaw > 0 ? Math.round(packSizeRaw) : 1;
-      const createdAtRaw = Number(r.createdAt);
-      const updatedAtRaw = Number(r.updatedAt);
-      const createdAt = Number.isFinite(createdAtRaw) && createdAtRaw > 0 ? createdAtRaw : now;
-      const updatedAt = Number.isFinite(updatedAtRaw) && updatedAtRaw > 0 ? updatedAtRaw : createdAt;
-      const rawImageUrl = typeof r.imageUrl === "string" ? r.imageUrl.trim() : "";
-      if (rawImageUrl) {
-        if (sku) nextRawImgMap.set(sku.toUpperCase(), rawImageUrl);
-        nextRawImgMap.set(id.toUpperCase(), rawImageUrl);
-      }
-      const categoryRaw = typeof r.category === "string" && r.category.trim() ? r.category.trim() : "Akcesoria";
-      const safeCategory = sanitizePublicCatalogText(categoryRaw) || "Akcesoria";
-      const prod: PublicCatalogProduct = {
-        id,
-        sku,
-        category: safeCategory,
-        name,
-        packSize,
-        packPrice: Math.round(packPrice * 100) / 100,
-        variant: typeof r.variant === "string" ? sanitizePublicCatalogText(r.variant) : "",
-        badge: typeof r.badge === "string" ? r.badge : "",
-        stock: typeof r.stock === "string" && r.stock.trim() ? r.stock.trim() : "Dostępny",
-        imageUrl: toPublicProductImageUrl(rawImageUrl, sku, id),
-        desc: typeof r.desc === "string" ? sanitizePublicCatalogText(r.desc) : "",
-        sortOrder: Number.isFinite(Number(r.sortOrder)) ? Number(r.sortOrder) : 0,
-        createdAt,
-        updatedAt,
-        isPublished: 1,
-      };
-      normalized.push(prod);
-      nextByIdOrSku.set(id, prod);
-      nextByIdOrSku.set(id.toUpperCase(), prod);
-      if (sku) nextByIdOrSku.set(sku.toUpperCase(), prod);
-      nextCategoryCounts.set(safeCategory, (nextCategoryCounts.get(safeCategory) ?? 0) + 1);
-    }
-    staticExtraMemo = normalized;
-    staticExtraRawImageMap = nextRawImgMap;
-    staticExtraByIdOrSku = nextByIdOrSku;
-    staticExtraCategoryCounts = nextCategoryCounts;
-    staticExtraFetchedAt = now;
-    return normalized;
+    const res = await c.env.ASSETS.fetch(new Request("https://mixhurtwolka.shop/pimg/seo-shards/meta.json"));
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!res.ok || !ct.includes("json")) return seoShardMetaMemo?.data ?? null;
+    const data = (await res.json()) as SeoShardMeta;
+    if (!data || typeof data.total !== "number") return seoShardMetaMemo?.data ?? null;
+    seoShardMetaMemo = { data, fetchedAt: now };
+    return data;
   } catch {
-    return staticExtraMemo ?? [];
+    return seoShardMetaMemo?.data ?? null;
   }
+}
+
+async function loadSeoShardBucket(
+  c: AppContext,
+  prefix: string,
+): Promise<Record<string, SeoShardRecord> | null> {
+  const now = Date.now();
+  const cached = seoShardCache.get(prefix);
+  if (cached && now - cached.fetchedAt < SEO_SHARD_TTL_MS) {
+    return cached.data;
+  }
+  if (!c.env.ASSETS) return null;
+  try {
+    const res = await c.env.ASSETS.fetch(
+      new Request(`https://mixhurtwolka.shop/pimg/seo-shards/${prefix}.json`),
+    );
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!res.ok || !ct.includes("json")) return null;
+    const data = (await res.json()) as Record<string, SeoShardRecord>;
+    if (!data || typeof data !== "object") return null;
+    if (seoShardCache.size >= SEO_SHARD_MAX_CACHE && !seoShardCache.has(prefix)) {
+      const oldestKey = seoShardCache.keys().next().value;
+      if (oldestKey) seoShardCache.delete(oldestKey);
+    }
+    seoShardCache.set(prefix, { data, fetchedAt: now });
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function loadStaticShardItem(
+  c: AppContext,
+  idOrSku: string,
+): Promise<{ product: PublicCatalogProduct; rawImageUrl: string } | null> {
+  const key = String(idOrSku || "").trim().toUpperCase();
+  if (!key) return null;
+  const bucket = await loadSeoShardBucket(c, shardPrefixForKey(key));
+  const record = bucket?.[key];
+  if (!record || !record.id || !record.name || !(Number(record.packPrice) > 0)) return null;
+  return {
+    product: normalizeShardRecord(record, Date.now()),
+    rawImageUrl: (record.imageUrl || "").trim(),
+  };
+}
+
+async function loadStaticShardItemsBatch(
+  c: AppContext,
+  idsOrSkus: string[],
+): Promise<Map<string, PublicCatalogProduct>> {
+  const result = new Map<string, PublicCatalogProduct>();
+  const prefixes = Array.from(new Set(idsOrSkus.map((k) => shardPrefixForKey(k))));
+  const buckets = await Promise.all(prefixes.map(async (p) => [p, await loadSeoShardBucket(c, p)] as const));
+  const bucketMap = new Map(buckets);
+  const now = Date.now();
+  for (const rawId of idsOrSkus) {
+    const key = String(rawId || "").trim().toUpperCase();
+    const record = bucketMap.get(shardPrefixForKey(key))?.[key];
+    if (record && record.id && record.name && Number(record.packPrice) > 0) {
+      result.set(rawId, normalizeShardRecord(record, now));
+    }
+  }
+  return result;
 }
 
 async function loadFullPublicCatalog(c: AppContext): Promise<{
@@ -1144,39 +1216,14 @@ async function loadFullPublicCatalog(c: AppContext): Promise<{
   settings: ReturnType<typeof serializePublicSettings>;
   cacheState: "MEMO" | "D1" | "DEGRADED" | "EDGE";
 }> {
-  const [catalog, staticExtras] = await Promise.all([
+  const [catalog, meta] = await Promise.all([
     loadCatalogWithCache(c),
-    loadStaticExtraProducts(c),
+    loadStaticShardMeta(c),
   ]);
-  if (staticExtras.length === 0) {
-    return {
-      products: catalog.products,
-      d1Count: catalog.products.length,
-      staticCount: 0,
-      hiddenIds: catalog.hiddenIds,
-      hiddenSkus: catalog.hiddenSkus,
-      settings: catalog.settings,
-      cacheState: catalog.cacheState,
-    };
-  }
-  const seenIds = new Set<string>([...catalog.products.map((p) => p.id), ...catalog.hiddenIds]);
-  const seenSkus = new Set<string>([
-    ...catalog.products.map((p) => String(p.sku || "").trim().toUpperCase()).filter(Boolean),
-    ...catalog.hiddenSkus.map((s) => String(s || "").trim().toUpperCase()).filter(Boolean),
-  ]);
-  const mergedExtras: PublicCatalogProduct[] = [];
-  for (const p of staticExtras) {
-    const normSku = p.sku.trim().toUpperCase();
-    if (seenIds.has(p.id)) continue;
-    if (normSku && seenSkus.has(normSku)) continue;
-    seenIds.add(p.id);
-    if (normSku) seenSkus.add(normSku);
-    mergedExtras.push(p);
-  }
   return {
-    products: [...catalog.products, ...mergedExtras],
+    products: catalog.products,
     d1Count: catalog.products.length,
-    staticCount: mergedExtras.length,
+    staticCount: meta?.total ?? 0,
     hiddenIds: catalog.hiddenIds,
     hiddenSkus: catalog.hiddenSkus,
     settings: catalog.settings,
@@ -1952,6 +1999,11 @@ function foldDiacritics(input: string): string {
     .trim();
 }
 
+const COMPILED_PICK_ZONE_MATCHERS = PICK_ZONE_RULES.map((rule) => ({
+  rule,
+  patterns: rule.aliases.map((alias) => new RegExp(`(?<!\\w)${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`)),
+}));
+
 function resolvePickLocation(rawText: string, explicitHala?: string | null, explicitBooth?: string | null) {
   const halaSource = foldDiacritics(explicitHala || "");
   const fullFolded = foldDiacritics(`${explicitHala || ""} ${rawText || ""}`);
@@ -1959,9 +2011,9 @@ function resolvePickLocation(rawText: string, explicitHala?: string | null, expl
   let matched: (typeof PICK_ZONE_RULES)[number] | null = null;
   for (const candidate of [halaSource, fullFolded]) {
     if (!candidate) continue;
-    for (const rule of PICK_ZONE_RULES) {
-      if (rule.aliases.some((alias) => new RegExp(`(?<!\\w)${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`).test(candidate))) {
-        matched = rule;
+    for (const entry of COMPILED_PICK_ZONE_MATCHERS) {
+      if (entry.patterns.some((re) => re.test(candidate))) {
+        matched = entry.rule;
         break;
       }
     }
@@ -3253,26 +3305,8 @@ app.get("/api/admin/export/products", async (c) => {
     rows.push(mapRow(r, "D1_DB"));
   }
 
-  if (includeStatic && scopeRaw !== "unpublished") {
-    try {
-      const staticRes = await c.env.ASSETS.fetch(new Request("https://local.assets/pimg/extra-products.json"));
-      if (staticRes.ok) {
-        const extra = (await staticRes.json()) as Array<Record<string, unknown>>;
-        if (Array.isArray(extra)) {
-          for (const item of extra) {
-            const skuKey = String(item.sku || "").trim().toUpperCase();
-            if (!skuKey || seenSkus.has(skuKey)) continue;
-            if (scopeRaw === "hothit") {
-              const badge = String(item.badge || "").toUpperCase();
-              if (!/HOT|HIT|BESTSELLER/.test(badge)) continue;
-            }
-            seenSkus.add(skuKey);
-            rows.push(mapRow({ ...item, pack_size: item.packSize, pack_price: item.packPrice, is_published: 1 }, "STATIC_CATALOG"));
-          }
-        }
-      }
-    } catch { /* static catalog optional in unit test env */ }
-  }
+  // Runtime Worker intentionally skips parsing full static catalog JSON to stay within Free Tier CPU budget.
+  void includeStatic;
 
   const columns = [
     "id", "sku", "name", "name_pl", "category", "pack_size", "units_per_pack",
@@ -3366,7 +3400,19 @@ const SITEMAP_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
-// Dynamic XML Sitemap Index covering 100% of D1 + static extra-products (~15,000+ SKUs)
+const SITEMAP_CHUNK_SIZE = 2500;
+const SITEMAP_DYNAMIC_HEADERS = {
+  "Content-Type": "application/xml; charset=utf-8",
+  "Cache-Control": "public, max-age=3600, s-maxage=21600, stale-while-revalidate=3600",
+  "X-Content-Type-Options": "nosniff",
+};
+const MERKANDI_FEED_HEADERS = {
+  "Content-Type": "application/xml; charset=utf-8",
+  "Cache-Control": "public, max-age=900, s-maxage=7200, stale-while-revalidate=3600",
+  "X-Content-Type-Options": "nosniff",
+};
+
+// Lightweight XML Sitemap Index: static shard sitemap (0 ms Worker CPU) + dynamic D1 sitemap (Edge-cached 6h)
 app.get("/sitemap.xml", async (c) => {
   const cacheKey = new Request(SITEMAP_INDEX_CACHE_URL);
   const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
@@ -3381,24 +3427,16 @@ app.get("/sitemap.xml", async (c) => {
     }
   }
 
-  const full = await loadFullPublicCatalog(c);
   const baseUrl = "https://mixhurtwolka.shop";
   const today = new Date().toISOString().slice(0, 10);
-  const totalChunks = Math.max(1, Math.ceil(full.products.length / SITEMAP_CHUNK_SIZE));
-  const entries: string[] = [
+  const entries = [
     `  <sitemap><loc>${baseUrl}/sitemaps/core.xml</loc><lastmod>${today}</lastmod></sitemap>`,
+    `  <sitemap><loc>${baseUrl}/pimg/seo-shards/sitemap-static.xml</loc><lastmod>${today}</lastmod></sitemap>`,
+    `  <sitemap><loc>${baseUrl}/sitemap-dynamic.xml</loc><lastmod>${today}</lastmod></sitemap>`,
   ];
-  for (let page = 1; page <= totalChunks; page++) {
-    const start = (page - 1) * SITEMAP_CHUNK_SIZE;
-    const chunk = full.products.slice(start, start + SITEMAP_CHUNK_SIZE);
-    const maxTs = chunk.reduce((acc, p) => Math.max(acc, p.updatedAt || p.createdAt || 0), 0);
-    entries.push(
-      `  <sitemap><loc>${baseUrl}/sitemaps/products-${page}.xml</loc><lastmod>${formatSitemapLastmod(maxTs)}</lastmod></sitemap>`,
-    );
-  }
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</sitemapindex>`;
   const response = new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
-  if (edgeCache && full.cacheState !== "DEGRADED") {
+  if (edgeCache) {
     try {
       c.executionCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
     } catch {
@@ -3408,7 +3446,59 @@ app.get("/sitemap.xml", async (c) => {
   return response;
 });
 
-// Child sitemaps: /sitemaps/core.xml and /sitemaps/products-1.xml .. /sitemaps/products-N.xml
+// Dynamic sitemap containing only D1-backed published SKUs with LIMIT, Edge-cached 6h
+app.get("/sitemap-dynamic.xml", async (c) => {
+  const cacheKey = new Request(SITEMAP_DYNAMIC_CACHE_URL);
+  const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  if (edgeCache) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+      }
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+
+  const baseUrl = "https://mixhurtwolka.shop";
+  let rows: Array<{ id: string; updated_at: number; created_at: number }> = [];
+  let ok = true;
+  try {
+    const res = await c.env.DB.prepare(
+      `SELECT id, updated_at, created_at
+         FROM products
+        WHERE is_published = 1
+        ORDER BY updated_at DESC
+        LIMIT 5000`,
+    ).all<{ id: string; updated_at: number; created_at: number }>();
+    rows = res.results ?? [];
+  } catch {
+    ok = false;
+  }
+
+  const urls = rows
+    .filter((r) => r && r.id)
+    .map(
+      (r) =>
+        `  <url><loc>${xmlEscape(`${baseUrl}/?produkt=${encodeURIComponent(r.id)}`)}</loc><lastmod>${formatSitemapLastmod(r.updated_at || r.created_at)}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>`,
+    );
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>`;
+  const response = new Response(xml, {
+    status: 200,
+    headers: ok ? SITEMAP_DYNAMIC_HEADERS : { ...SITEMAP_DYNAMIC_HEADERS, "Cache-Control": "no-store" },
+  });
+  if (edgeCache && ok) {
+    try {
+      c.executionCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
+  return response;
+});
+
+// Child sitemaps: /sitemaps/core.xml and /sitemaps/products-1.xml .. /sitemaps/products-N.xml (D1-only, no 3.7 MB JSON parse)
 app.get("/sitemaps/:part", async (c) => {
   const part = c.req.param("part") || "";
   const baseUrl = "https://mixhurtwolka.shop";
@@ -3468,7 +3558,7 @@ app.get("/sitemaps/:part", async (c) => {
     }
   }
 
-  const full = await loadFullPublicCatalog(c);
+  const full = await loadCatalogWithCache(c);
   const totalChunks = Math.max(1, Math.ceil(full.products.length / SITEMAP_CHUNK_SIZE));
   if (page > totalChunks) {
     return c.text("Not Found", 404);
@@ -3492,7 +3582,7 @@ app.get("/sitemaps/:part", async (c) => {
   return response;
 });
 
-// GET /feeds/merkandi.xml — Zero-price public B2B catalog XML feed (strict & escaping, no supplier leaks)
+// GET /feeds/merkandi.xml — Zero-price public B2B catalog XML feed (strict & escaping, Edge-cached 2h, no supplier leaks)
 app.get("/feeds/merkandi.xml", async (c) => {
   const cacheKey = new Request(MERKANDI_FEED_CACHE_URL);
   const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
@@ -3537,8 +3627,8 @@ app.get("/feeds/merkandi.xml", async (c) => {
     }>();
     rows = res.results ?? [];
   } catch {
-    const full = await loadFullPublicCatalog(c);
-    rows = full.products.slice(0, 500).map((p) => ({
+    const catalog = await loadCatalogWithCache(c);
+    rows = catalog.products.slice(0, 500).map((p) => ({
       id: p.id,
       sku: p.sku || p.id,
       category: p.category || "Ogólne",
@@ -3590,7 +3680,7 @@ app.get("/feeds/merkandi.xml", async (c) => {
     .join("\n");
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<catalog name="Mix Hurt Wolka" url="${xmlEscape(baseUrl)}" updated="${new Date().toISOString()}">\n${itemsXml}\n</catalog>`;
-  const response = new Response(xml, { status: 200, headers: SITEMAP_HEADERS });
+  const response = new Response(xml, { status: 200, headers: MERKANDI_FEED_HEADERS });
   if (edgeCache) {
     try {
       c.executionCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
@@ -3601,19 +3691,20 @@ app.get("/feeds/merkandi.xml", async (c) => {
   return response;
 });
 
-// Bootstrap endpoint for storefront initial load (Edge-cached 30 min + isolate memo 10 min to protect D1 quota)
+// Bootstrap endpoint for storefront initial load (Edge-cached 60s + SWR 300s, bypassed for admin/auth requests)
 app.get("/api/bootstrap", async (c) => {
-  const authenticated = await isAuthenticatedAdmin(c);
+  const bypassCache = hasPrivateAuthSignals(c);
+  const authenticated = bypassCache ? await isAuthenticatedAdmin(c) : false;
   const cacheKey = new Request(BOOTSTRAP_CACHE_URL);
   const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
 
-  if (!authenticated && edgeCache) {
+  if (!bypassCache && edgeCache) {
     try {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
         const headers = new Headers(cached.headers);
-        headers.set("Cache-Control", "public, max-age=120, s-maxage=1800, stale-while-revalidate=300");
-        headers.set("Vary", "Cookie");
+        headers.set("Cache-Control", "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
+        headers.set("Vary", "Cookie, Authorization, X-API-Key");
         headers.set("X-Cache", "HIT");
         return new Response(cached.body, { status: cached.status, headers });
       }
@@ -3634,13 +3725,13 @@ app.get("/api/bootstrap", async (c) => {
     ...(degraded ? { degraded: true } : {}),
   });
 
-  if (!authenticated && !degraded && edgeCache) {
+  if (!bypassCache && !authenticated && !degraded && edgeCache) {
     try {
       const toCache = new Response(payload, {
         status: 200,
         headers: {
           "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "public, max-age=120, s-maxage=1800, stale-while-revalidate=300",
+          "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
         },
       });
       c.executionCtx.waitUntil(edgeCache.put(cacheKey, toCache));
@@ -3654,16 +3745,17 @@ app.get("/api/bootstrap", async (c) => {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control":
-        authenticated || degraded
+        bypassCache || authenticated || degraded
           ? "no-store"
-          : "public, max-age=120, s-maxage=1800, stale-while-revalidate=300",
-      Vary: "Cookie",
+          : "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+      Vary: "Cookie, Authorization, X-API-Key",
       "X-Cache": catalog.cacheState,
     },
   });
 });
 
 app.get("/api/products", async (c) => {
+  const bypassCache = hasPrivateAuthSignals(c);
   const category = (c.req.query("category") || "").trim();
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const source = (c.req.query("source") || "").trim().toLowerCase();
@@ -3671,12 +3763,15 @@ app.get("/api/products", async (c) => {
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
   const limitRaw = c.req.query("limit");
   const limit = limitRaw ? Math.max(1, Math.min(2000, parseInt(limitRaw, 10) || 24)) : undefined;
+  const offsetRaw = c.req.query("offset");
+  const hasOffset = offsetRaw !== undefined && offsetRaw !== "";
+  const offset = hasOffset ? Math.max(0, parseInt(offsetRaw || "0", 10) || 0) : (limit !== undefined ? (page - 1) * limit : 0);
 
   const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
   const cacheKey =
-    !q && edgeCache
+    !bypassCache && !q && edgeCache
       ? new Request(
-          `https://mixhurtwolka.shop/__cache/api/products?category=${encodeURIComponent(category || "Wszystkie")}&source=${encodeURIComponent(source || "all")}&page=${page}&limit=${limit ?? "all"}`,
+          `https://mixhurtwolka.shop/__cache/api/products-v3?category=${encodeURIComponent(category || "Wszystkie")}&source=${encodeURIComponent(source || "all")}&offset=${offset}&limit=${limit ?? "all"}`,
         )
       : null;
 
@@ -3684,7 +3779,10 @@ app.get("/api/products", async (c) => {
     try {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
-        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+        const headers = new Headers(cached.headers);
+        headers.set("X-Cache", "HIT");
+        headers.set("Vary", "Cookie, Authorization, X-API-Key");
+        return new Response(cached.body, { status: cached.status, headers });
       }
     } catch {
       // Ignore cache API errors in local/test environments
@@ -3714,19 +3812,20 @@ app.get("/api/products", async (c) => {
         (p.variant || "").toLowerCase().includes(q),
     );
   }
-  const total = filtered.length;
+  const total = source === "d1" || category || q ? filtered.length : catalog.d1Count + catalog.staticCount;
   const products =
-    limit !== undefined ? filtered.slice((page - 1) * limit, page * limit) : filtered;
+    limit !== undefined ? filtered.slice(offset, offset + limit) : filtered;
   const cacheControl =
-    catalog.cacheState === "DEGRADED"
+    bypassCache || catalog.cacheState === "DEGRADED"
       ? "no-store"
-      : "public, max-age=60, s-maxage=300, stale-while-revalidate=120";
+      : "public, max-age=60, s-maxage=60, stale-while-revalidate=300";
   const payload = JSON.stringify({
     products,
     total,
     d1Count: catalog.d1Count,
     staticCount: catalog.staticCount,
     page,
+    offset,
     limit: limit ?? total,
   });
   const response = new Response(payload, {
@@ -3734,6 +3833,8 @@ app.get("/api/products", async (c) => {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": cacheControl,
+      Vary: "Cookie, Authorization, X-API-Key",
+      "X-Cache": bypassCache ? "BYPASS" : catalog.cacheState,
     },
   });
   if (edgeCache && cacheKey && catalog.cacheState !== "DEGRADED") {
@@ -3952,7 +4053,7 @@ app.post("/api/search/image", async (c) => {
 async function serveMediaAssetById(
   c: AppContext,
   id: string,
-  cacheControl = "public, max-age=31536000, immutable",
+  cacheControl = "public, max-age=2592000, immutable",
 ): Promise<Response> {
   if (!/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
     return c.json({ error: "Nieprawidłowy identyfikator pliku." }, 400);
@@ -4088,11 +4189,10 @@ async function handleProductImageProxy(c: AppContext): Promise<Response> {
     targetUrl = catalogMemo.rawImageByKey[upperKey].trim();
   }
 
-  // 3. Fallback to memoized static extra image map
+  // 3. Fallback to single compact SEO shard lookup (~55 KB, <1 ms CPU)
   if (!targetUrl) {
-    await loadStaticExtraProducts(c);
-    const staticRaw = staticExtraRawImageMap.get(upperKey);
-    if (staticRaw) targetUrl = staticRaw.trim();
+    const shardHit = await loadStaticShardItem(c, upperKey);
+    if (shardHit?.rawImageUrl) targetUrl = shardHit.rawImageUrl.trim();
   }
 
   // 4. Final fallback to cached catalog raw image map
@@ -4270,14 +4370,14 @@ app.post("/api/orders", async (c) => {
     productById.set(row.id, row);
   }
 
-  // Fallback for static extra-products.json items not yet persisted in D1:
-  // authoritative server-side O(1) price lookup from memoized Static Assets Map, never trusting client prices.
+  // Fallback for static catalog items not yet persisted in D1:
+  // authoritative server-side price lookup from compact SEO shards, never trusting client prices.
   if (productById.size + hiddenPrimaryIds.size < productIds.length) {
-    await loadStaticExtraProducts(c);
+    const missingIds = productIds.filter((id) => !productById.has(id) && !hiddenPrimaryIds.has(id));
+    const shardItems = await loadStaticShardItemsBatch(c, missingIds);
     const candidates: PublicCatalogProduct[] = [];
-    for (const id of productIds) {
-      if (productById.has(id) || hiddenPrimaryIds.has(id)) continue;
-      const p = staticExtraByIdOrSku.get(id);
+    for (const id of missingIds) {
+      const p = shardItems.get(id);
       if (p) candidates.push(p);
     }
     if (candidates.length > 0) {
@@ -4553,6 +4653,22 @@ app.post("/api/admin/login", async (c) => {
   const ipKey = await sha256Hex(clientIp);
   const now = Date.now();
 
+  // Fast in-memory IP rate-limit check BEFORE D1 or PBKDF2 (blocks CPU burn bursts)
+  const memPreCheck = peekSlidingWindowRateLimit(
+    "admin-login-ip",
+    ipKey,
+    MAX_LOGIN_ATTEMPTS,
+    LOGIN_WINDOW_MS,
+    now,
+  );
+  if (!memPreCheck.allowed) {
+    c.header("Retry-After", String(memPreCheck.retryAfterSeconds));
+    return c.json(
+      { error: "Zbyt wiele nieudanych prób logowania. Spróbuj ponownie za kilka minut." },
+      429,
+    );
+  }
+
   let d1Available = true;
   let attemptRow: {
     ip_key: string;
@@ -4608,6 +4724,7 @@ app.post("/api/admin/login", async (c) => {
 
   const usernameValid = await constantTimeEquals(username, expectedUsername);
   if (!usernameValid || !passwordValid) {
+    checkSlidingWindowRateLimit("admin-login-ip", ipKey, MAX_LOGIN_ATTEMPTS, LOGIN_WINDOW_MS, now);
     if (d1Available) {
       const inWindow = attemptRow !== null && now - Number(attemptRow.window_start) < LOGIN_WINDOW_MS;
       const nextAttempts = inWindow && attemptRow ? Number(attemptRow.attempts) + 1 : 1;
@@ -10259,15 +10376,17 @@ app.all("*", async (c) => {
   }
 
   const isGet = c.req.method === "GET";
+  const bypassSeoCache = hasPrivateAuthSignals(c);
   const edgeCache =
     typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-  const seoCacheKey = isGet
-    ? new Request(
-        prodId
-          ? `https://mixhurtwolka.shop/__cache/seo/p/${encodeURIComponent(prodId)}`
-          : `https://mixhurtwolka.shop/__cache/seo/c/${encodeURIComponent(cat)}`,
-      )
-    : null;
+  const seoCacheKey =
+    isGet && !bypassSeoCache
+      ? new Request(
+          prodId
+            ? `https://mixhurtwolka.shop/__cache/seo/p/${encodeURIComponent(prodId)}`
+            : `https://mixhurtwolka.shop/__cache/seo/c/${encodeURIComponent(cat)}`,
+        )
+      : null;
 
   if (edgeCache && seoCacheKey) {
     try {
@@ -10290,7 +10409,7 @@ app.all("*", async (c) => {
     if (edgeCache && targetKey && htmlRes.status === 200) {
       try {
         const cacheHeaders = new Headers(htmlRes.headers);
-        cacheHeaders.set("Cache-Control", "public, max-age=300, s-maxage=3600");
+        cacheHeaders.set("Cache-Control", "public, max-age=300, s-maxage=600");
         const toCache = new Response(htmlRes.clone().body, { status: 200, headers: cacheHeaders });
         c.executionCtx.waitUntil(edgeCache.put(targetKey, toCache));
       } catch {
@@ -10304,7 +10423,7 @@ app.all("*", async (c) => {
     if (prodId) {
       const normProd = prodId.toUpperCase();
       let p: PublicCatalogProduct | undefined;
-      // 1. Indexed single-row D1 query FIRST (avoids loading 3.7 MB static JSON / full catalog)
+      // 1. Indexed single-row D1 query FIRST
       try {
         const row = await c.env.DB.prepare(
           `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
@@ -10340,10 +10459,10 @@ app.all("*", async (c) => {
       } catch {
         // public_catalog view may not exist on unmigrated local DB
       }
-      // 2. Fallback to memoized O(1) static extra Map (NOT loadFullPublicCatalog)
+      // 2. Fallback to single compact SEO shard lookup (~55 KB, <1 ms CPU)
       if (!p) {
-        await loadStaticExtraProducts(c);
-        p = staticExtraByIdOrSku.get(prodId) ?? staticExtraByIdOrSku.get(normProd);
+        const shardHit = await loadStaticShardItem(c, prodId);
+        if (shardHit) p = shardHit.product;
       }
       if (p) {
         const safeName = sanitizePublicCatalogText(p.name);
@@ -10426,8 +10545,8 @@ app.all("*", async (c) => {
         d1Count = 0;
         d1CountOk = false;
       }
-      await loadStaticExtraProducts(c);
-      const staticCount = staticExtraCategoryCounts.get(cat) ?? 0;
+      const shardMeta = await loadStaticShardMeta(c);
+      const staticCount = shardMeta?.categoryCounts?.[cat] ?? 0;
       const catCount = d1Count + staticCount;
       const collectionJsonLd: Record<string, unknown> = {
         "@context": "https://schema.org",
@@ -10450,7 +10569,7 @@ app.all("*", async (c) => {
       };
       // Only cache CollectionPage HTML under /__cache/seo/c/<cat> when not a missed ?produkt= fallback and D1 count succeeded
       const catCacheKey =
-        isGet && !prodId && d1CountOk
+        isGet && !bypassSeoCache && !prodId && d1CountOk
           ? new Request(`https://mixhurtwolka.shop/__cache/seo/c/${encodeURIComponent(cat)}`)
           : null;
       return cacheAndReturnSeo(
