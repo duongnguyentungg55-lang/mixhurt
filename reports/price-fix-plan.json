@@ -1,0 +1,574 @@
+[
+ {
+  "sku": "HW-3002301",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 6,
+   "packPrice": 4.8
+  },
+  "target": {
+   "packSize": 6,
+   "packPrice": 3.9
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-10366",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002257",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002255",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 24,
+   "packPrice": 4.56
+  },
+  "target": {
+   "packSize": 24,
+   "packPrice": 3.6
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002254",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002253",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 1.8
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002252",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002251",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 1.8
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002250",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002248",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 1.8
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002247",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002246",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 1.8
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002245",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002244",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002243",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002242",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 1.8
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002241",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002240",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002239",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002238",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002237",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002236",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 24,
+   "packPrice": 3.12
+  },
+  "target": {
+   "packSize": 24,
+   "packPrice": 2.64
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002235",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002234",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002233",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002232",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 24,
+   "packPrice": 2.88
+  },
+  "target": {
+   "packSize": 24,
+   "packPrice": 2.4
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002231",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 24,
+   "packPrice": 4.8
+  },
+  "target": {
+   "packSize": 24,
+   "packPrice": 3.84
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002230",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 24,
+   "packPrice": 6.24
+  },
+  "target": {
+   "packSize": 24,
+   "packPrice": 5.04
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002229",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002228",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002227",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 24,
+   "packPrice": 2.88
+  },
+  "target": {
+   "packSize": 24,
+   "packPrice": 2.4
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002226",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 24,
+   "packPrice": 4.08
+  },
+  "target": {
+   "packSize": 24,
+   "packPrice": 3.36
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002225",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002224",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 1.8
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002223",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002222",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002221",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.52
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002220",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 36,
+   "packPrice": 2.16
+  },
+  "target": {
+   "packSize": 36,
+   "packPrice": 1.8
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002092",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.92
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002090",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.92
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002088",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002086",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 48,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 48,
+   "packPrice": 0.96
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002083",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ },
+ {
+  "sku": "HW-3002081",
+  "source": "B_brutto_netto",
+  "current": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "target": {
+   "packSize": 72,
+   "packPrice": 1.44
+  },
+  "guard": "WHERE sku=? AND ABS(pack_price - current) < 0.01"
+ }
+]
