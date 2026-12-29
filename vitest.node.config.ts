@@ -8,6 +8,7 @@ export default defineConfig({
     include: [
       "test/fb-validator.test.ts",
       "test/fb-upload-hardening.test.ts",
+      "test/product-lookup.test.ts",
       "test/broker-v2.test.ts",
       "test/gemini.test.ts",
       "test/cron-maintenance.test.ts",

@@ -1,6 +1,7 @@
 import "./styles.css";
 import { getTaxMode } from "./theme";
 import { t, translateBadge, translateCategory, translateGroup, translateStock } from "./i18n";
+import { findProductByIdOrSku } from "./productLookup";
 
 type LogoPosition =
   | "bottom-right"
@@ -2162,18 +2163,20 @@ document.getElementById("fb-preview-queue")?.addEventListener("click", () => {
 
 
 
-function openQuickView(id: string) {
-  const p = state.products.find((x) => x.id === id);
-  if (!p) return;
-  state.qvProductId = id;
+function openQuickView(idOrSku: string, sourceTag = "quick_view"): boolean {
+  const p = findProductByIdOrSku(state.products, idOrSku, {
+    includeUnpublished: state.isAdmin,
+  });
+  if (!p) return false;
+  state.qvProductId = p.id;
   state.qvQty = 1;
-  void recordInteraction(id, "view", "shop", { source: "quick_view" });
+  void recordInteraction(p.id, "view", "shop", { source: sourceTag });
   const isSoldOut = p.stock === "Wyprzedany";
   const imgKey = p.sku || p.id;
   const imgSrc = safeImageSrc(p.imageUrl, imgKey);
   const rawSrc = safeRawImageSrc(p.imageUrl, imgKey);
   const content = document.getElementById("quickViewContent");
-  if (!content) return;
+  if (!content) return false;
 
   content.innerHTML = `
     <div class="grid grid-cols-1 md:grid-cols-12">
@@ -2309,7 +2312,8 @@ function openQuickView(id: string) {
 
   document.getElementById("quickViewModal")?.classList.remove("hidden");
   document.body.style.overflow = "hidden";
-  syncUrlWithState(id);
+  syncUrlWithState(p.id);
+  return true;
 }
 
 function closeQuickView() {
@@ -5389,7 +5393,7 @@ function bindEvents() {
 }
 
 
-  // Browser back/forward support for pagination & pageSize
+  // Browser back/forward support for pagination, pageSize, and deep-linked products
   window.addEventListener("popstate", () => {
     const params = new URLSearchParams(window.location.search);
     const pageParam = params.get("page")?.trim() || "";
@@ -5412,7 +5416,38 @@ function bindEvents() {
     }
     renderCategoryPills();
     renderCatalog();
+
+    const urlProd = params.get("produkt")?.trim() || "";
+    if (urlProd) {
+      openQuickView(urlProd);
+    } else {
+      const qvModal = document.getElementById("quickViewModal");
+      if (qvModal && !qvModal.classList.contains("hidden")) {
+        qvModal.classList.add("hidden");
+        document.body.style.overflow = "";
+      }
+    }
   });
+
+async function fetchProductByDeepLink(idOrSku: string): Promise<Product | null> {
+  const q = idOrSku.trim();
+  if (!q) return null;
+  try {
+    const res = await fetch(`/api/product?produkt=${encodeURIComponent(q)}`, {
+      credentials: "same-origin",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as { product?: Product } | null;
+    if (!data?.product?.id) return null;
+    const normalized = applyStaticImageManifest(data.product);
+    if (!state.products.some((x) => x.id === normalized.id)) {
+      state.products.unshift(normalized);
+    }
+    return normalized;
+  } catch {
+    return null;
+  }
+}
 
 async function fetchStaticExtraProducts(): Promise<Product[]> {
   for (const url of ["/pimg/extra-products.json?v=dedup1", "/pimg/extra-products.json"]) {
@@ -5476,6 +5511,7 @@ async function init() {
   const urlGroup = params.get("grupa")?.trim() || "";
   const urlSearch = params.get("szukaj")?.trim() || "";
   const urlProduct = params.get("produkt")?.trim() || "";
+  const urlSource = params.get("src")?.trim() || "";
   const urlPage = params.get("page")?.trim() || "";
   const rawUrlPerPage = params.get("perPage")?.trim() || "";
   if (rawUrlPerPage === "all") {
@@ -5519,7 +5555,17 @@ async function init() {
   updateAdminUI();
 
   if (urlProduct) {
-    openQuickView(urlProduct);
+    const sourceTag = urlSource || "deep_link";
+    let opened = openQuickView(urlProduct, sourceTag);
+    if (!opened) {
+      const fetched = await fetchProductByDeepLink(urlProduct);
+      if (fetched) {
+        opened = openQuickView(fetched.id, sourceTag);
+      }
+    }
+    if (!opened) {
+      showToast(`Nie znaleziono produktu (${urlProduct}) — sprawdź aktualną ofertę poniżej.`, "error");
+    }
   } else if (urlCat || urlGroup || urlSearch) {
     document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
   }
