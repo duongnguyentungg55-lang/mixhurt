@@ -52,6 +52,14 @@ import {
   runScheduledSkills,
   callSkill,
 } from "../src/skills/skillManager";
+import {
+  flushPushOutbox,
+  pruneIosIdempotency,
+} from "./iosApns";
+import {
+  buildOrderPickAndPushStatements,
+  createIosWarehouseRouter,
+} from "./iosWarehouseRoutes";
 
 type AppEnv = Env & {
   GEMINI_API_KEY?: string;
@@ -70,6 +78,14 @@ type AppEnv = Env & {
   SHEETS_LOG_WEBHOOK_URL?: string;
   GITHUB_DISPATCH_TOKEN?: string;
   GITHUB_REPO?: string;
+  CHAT_KV?: KVNamespace;
+  IOS_ADMIN_API_KEY?: string;
+  IOS_PICKER_API_KEY?: string;
+  MCP_READ_API_KEY?: string;
+  APNS_AUTH_KEY_P8?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_BUNDLE_ID?: string;
 };
 type AppContext = Context<{ Bindings: AppEnv }>;
 
@@ -1162,6 +1178,7 @@ app.use("/api/*", async (c, next) => {
   }
   if (
     !isMedia &&
+    !c.req.path.startsWith("/api/ios/v1/") &&
     c.req.path !== "/api/bootstrap" &&
     c.req.path !== "/api/products" &&
     c.req.path !== "/api/bestsellers" &&
@@ -1215,6 +1232,12 @@ const adminAlertGuard: MiddlewareHandler<{ Bindings: AppEnv }> = async (c, next)
 };
 
 app.route("/api/admin/alerts", createAdminAlertsRouter<{ Bindings: AppEnv }>(adminAlertGuard));
+app.route(
+  "/api/ios/v1",
+  createIosWarehouseRouter({
+    onCatalogMutated: purgeEdgeCatalogCaches,
+  }),
+);
 
 async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
   if (await hasValidAdminApiKey(c, [c.env.SCRAPER_INGEST_API_KEY, c.env.BRAIN_API_KEY, c.env.BOT_API_TOKEN])) {
@@ -4133,35 +4156,68 @@ app.post("/api/orders", async (c) => {
   const id = crypto.randomUUID();
   const orderCode = generateOrderCode();
 
-  await c.env.DB.prepare(
+  const orderInsertStmt = c.env.DB.prepare(
     `INSERT INTO orders (
       id, order_code, channel, status, customer_name, customer_phone, customer_city,
       delivery_method, notes, promo_code, total_cartons, total_pieces,
       subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
       created_at, updated_at
     ) VALUES (?, ?, ?, 'Nowe', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      id,
-      orderCode,
-      channel,
-      customerName,
-      customerPhone,
-      customerCity,
-      deliveryMethod,
-      notes,
-      appliedPromo,
-      totalCartons,
-      totalPieces,
-      subtotal,
-      volumeDiscount,
-      promoDiscount,
-      totalPln,
-      JSON.stringify(orderItems),
-      now,
-      now,
-    )
-    .run();
+  ).bind(
+    id,
+    orderCode,
+    channel,
+    customerName,
+    customerPhone,
+    customerCity,
+    deliveryMethod,
+    notes,
+    appliedPromo,
+    totalCartons,
+    totalPieces,
+    subtotal,
+    volumeDiscount,
+    promoDiscount,
+    totalPln,
+    JSON.stringify(orderItems),
+    now,
+    now,
+  );
+
+  const pickAndPushStmts = await buildOrderPickAndPushStatements(c.env.DB, {
+    orderCode,
+    notes,
+    deliveryMethod,
+    totalCartons,
+    items: orderItems.map((it) => ({
+      sku: it.sku,
+      cartons: it.cartons,
+      packSize: it.packSize,
+    })),
+    nowIso: new Date(now).toISOString(),
+  });
+
+  // Always keep the order + push_outbox + initial pick items atomic in the first D1 batch
+  const pushStmt = pickAndPushStmts[pickAndPushStmts.length - 1];
+  const pickStmts = pickAndPushStmts.slice(0, -1);
+  const firstPickChunk = pickStmts.slice(0, 38);
+  const restPickStmts = pickStmts.slice(38);
+
+  await c.env.DB.batch([
+    orderInsertStmt,
+    ...firstPickChunk,
+    ...(pushStmt ? [pushStmt] : []),
+  ]);
+  for (let i = 0; i < restPickStmts.length; i += 40) {
+    await c.env.DB.batch(restPickStmts.slice(i, i + 40));
+  }
+
+  // Non-blocking APNs delivery (no-op if APNS_* secrets are not yet configured)
+  try {
+    c.executionCtx.waitUntil(flushPushOutbox(c.env).catch(() => undefined));
+  } catch {
+    // Safe fallback if executionCtx is unavailable in direct invocation
+  }
 
   console.log(
     JSON.stringify({
@@ -7455,6 +7511,18 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
         );
       } catch (err) {
         await emitCronFailure(env, 'autopilot_hourly', err, 'warn');
+      }
+
+      try {
+        await flushPushOutbox(env, 25);
+      } catch (err) {
+        await emitCronFailure(env, 'ios_push_outbox', err, 'warn');
+      }
+
+      try {
+        await pruneIosIdempotency(env);
+      } catch (err) {
+        await emitCronFailure(env, 'ios_idempotency_prune', err, 'warn');
       }
     }
 

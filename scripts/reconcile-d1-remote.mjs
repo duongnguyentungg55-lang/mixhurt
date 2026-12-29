@@ -80,6 +80,10 @@ export const REQUIRED_CORE_OBJECTS = [
   "tool_settings",
   "cron_runs",
   "system_heartbeat",
+  "ios_devices",
+  "push_outbox",
+  "ios_pick_items",
+  "ios_idempotency_keys",
 ];
 
 /**
@@ -454,11 +458,11 @@ function main() {
     }
   }
 
-  // Apply 0014, 0015, 0016, 0017 via standard wrangler migration runner.
+  // Apply 0014–0018 via standard wrangler migration runner.
   if (dryRun) {
     console.log(`[reconcile-d1][dry-run] Would run: npx wrangler d1 migrations apply DB ${modeFlag} --config wrangler.jsonc --force`);
   } else {
-    console.log("[reconcile-d1] Running wrangler d1 migrations apply for remaining migrations (0014–0017)...");
+    console.log("[reconcile-d1] Running wrangler d1 migrations apply for remaining migrations (0014–0018)...");
     runWrangler(
       ["d1", "migrations", "apply", "DB", modeFlag, "--config", "wrangler.jsonc", "--force"],
       { capture: false },

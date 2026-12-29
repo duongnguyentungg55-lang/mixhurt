@@ -14,6 +14,7 @@ export default defineConfig({
       "test/messenger-guard.test.ts",
       "test/ingest-domain-guard.test.ts",
       "test/reconcile-d1.test.mjs",
+      "test/ios-apns.test.ts",
     ],
   },
 });
