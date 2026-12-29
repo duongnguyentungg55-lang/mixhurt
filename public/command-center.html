@@ -1826,13 +1826,16 @@
         error: 'bg-mhw-surface border-rose-500 text-rose-200',
         info: 'bg-mhw-surface border-sky-500 text-white'
       };
-      toast.className = `px-4 py-3 rounded-xl border-l-4 shadow-2xl text-xs font-medium flex items-center gap-2.5 transition-all ${styles[type] || styles.info}`;
-      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+      toast.className = `px-4 py-3 rounded-xl border-l-4 shadow-2xl text-xs font-medium flex items-start justify-between gap-2.5 transition-all cursor-pointer ${styles[type] || styles.info}`;
+      toast.title = 'Bấm để đóng thông báo';
+      toast.innerHTML = `<span class="break-words">${escapeHtml(message)}</span>`;
+      toast.addEventListener('click', () => toast.remove());
       container.appendChild(toast);
+      const durationMs = type === 'error' ? 10000 : 3600;
       setTimeout(() => {
         toast.style.opacity = '0';
         setTimeout(() => toast.remove(), 300);
-      }, 3600);
+      }, durationMs);
     }
 
     /**
@@ -1935,6 +1938,7 @@
      * 4. IMAGE COMPRESSION & OPTIMIZATION PIPELINE
      */
     const ImagePipeline = (() => {
+      const MAX_FB_BASE64_LEN = 4_700_000; // ~3.5 MB binary (< 4 MB Meta /photos limit)
       const compressFile = (file, maxDim = 1920, quality = 0.92) => {
         return new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -1951,9 +1955,15 @@
               ctx.imageSmoothingEnabled = true;
               ctx.imageSmoothingQuality = 'high';
               ctx.drawImage(img, 0, 0, width, height);
-              const dataUrl = canvas.toDataURL('image/jpeg', quality);
-              const base64 = dataUrl.split(',')[1];
-              Logger.push('INFO', 'ImagePipeline', `Full HD ${file.name} (${width}x${height})`);
+              let q = quality;
+              let dataUrl = canvas.toDataURL('image/jpeg', q);
+              let base64 = dataUrl.split(',')[1] || '';
+              while (base64.length > MAX_FB_BASE64_LEN && q > 0.6) {
+                q = Math.max(0.6, Number((q - 0.1).toFixed(2)));
+                dataUrl = canvas.toDataURL('image/jpeg', q);
+                base64 = dataUrl.split(',')[1] || '';
+              }
+              Logger.push('INFO', 'ImagePipeline', `Full HD ${file.name} (${width}x${height}, q=${q})`);
               resolve({ dataUrl, base64, mimeType: 'image/jpeg', name: file.name });
             };
             img.onerror = reject;
@@ -2174,6 +2184,70 @@ KRYTYCZNE ZASADY BIZNESOWE:
      */
     const MetaGraphService = (() => {
       const MAX_PHOTOS = 50;
+      const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+      async function uploadOnePhotoWithRetry(item, index, total, pageId, token) {
+        const maxAttempts = 3;
+        let lastErrMsg = 'Lỗi Graph API';
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          let upRes;
+          try {
+            upRes = await fetch('/api/admin/facebook/upload-photo', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                dataUrl: item.dataUrl,
+                caption: item.caption,
+                index: index + 1,
+                pageId,
+                token
+              })
+            });
+          } catch (netErr) {
+            lastErrMsg = netErr?.message ? `Lỗi kết nối (${netErr.message})` : 'Lỗi kết nối mạng';
+            if (attempt < maxAttempts) {
+              Logger.push('WARN', 'MetaGraph', `Thử lại ảnh #${index + 1}/${total} (lần ${attempt + 1}/${maxAttempts}): ${lastErrMsg}`);
+              await sleep(attempt === 1 ? 1000 : 2500);
+              continue;
+            }
+            throw new Error(`Lỗi tải ảnh #${index + 1}/${total}: ${lastErrMsg}`);
+          }
+
+          const rawText = await upRes.text().catch(() => '');
+          let upData = {};
+          if (rawText) {
+            try {
+              upData = JSON.parse(rawText);
+            } catch {
+              upData = {};
+            }
+          }
+
+          if (upRes.ok && upData?.media_fbid) {
+            return upData.media_fbid;
+          }
+
+          if (upRes.status === 400 && /Chưa cấu hình Facebook/i.test(upData?.error || '')) {
+            UI.openModal('apiModal');
+          }
+
+          const rawSnippet = rawText ? rawText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+          lastErrMsg = upData?.error || (rawSnippet ? `HTTP ${upRes.status} (${rawSnippet})` : `HTTP ${upRes.status}`);
+
+          const isRetryable = upRes.status === 429 || upRes.status >= 500 || upRes.status === 408 || Boolean(upData?.retryable);
+          if (isRetryable && attempt < maxAttempts) {
+            Logger.push('WARN', 'MetaGraph', `Thử lại ảnh #${index + 1}/${total} (lần ${attempt + 1}/${maxAttempts}) sau lỗi: ${lastErrMsg}`);
+            await sleep(attempt === 1 ? 1200 : 2800);
+            continue;
+          }
+
+          throw new Error(`Lỗi tải ảnh #${index + 1}/${total}: ${lastErrMsg}`);
+        }
+
+        throw new Error(`Lỗi tải ảnh #${index + 1}/${total}: ${lastErrMsg}`);
+      }
 
       async function publishPost(message, images = [], onProgress = null, firstComment = null) {
         const { fbPageId, fbToken } = Store.get().config;
@@ -2194,46 +2268,19 @@ KRYTYCZNE ZASADY BIZNESOWE:
 
         const mediaFbids = new Array(validImages.length);
         if (validImages.length > 0) {
-          let completed = 0;
-          let nextIdx = 0;
-          const concurrency = Math.min(3, validImages.length);
-
           if (typeof onProgress === 'function') {
             onProgress(0, validImages.length);
           }
 
-          const worker = async () => {
-            while (nextIdx < validImages.length) {
-              const current = nextIdx++;
-              const item = validImages[current];
-              const upRes = await fetch('/api/admin/facebook/upload-photo', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  dataUrl: item.dataUrl,
-                  caption: item.caption,
-                  index: current + 1,
-                  pageId,
-                  token
-                })
-              });
-              const upData = await upRes.json().catch(() => ({}));
-              if (!upRes.ok || !upData?.media_fbid) {
-                if (upRes.status === 400 && /Chưa cấu hình Facebook/i.test(upData?.error || '')) {
-                  UI.openModal('apiModal');
-                }
-                throw new Error(`Lỗi tải ảnh #${current + 1}/${validImages.length}: ${upData?.error || 'Lỗi Graph API'}`);
-              }
-              mediaFbids[current] = upData.media_fbid;
-              completed++;
-              if (typeof onProgress === 'function') {
-                onProgress(completed, validImages.length);
-              }
+          for (let i = 0; i < validImages.length; i++) {
+            mediaFbids[i] = await uploadOnePhotoWithRetry(validImages[i], i, validImages.length, pageId, token);
+            if (typeof onProgress === 'function') {
+              onProgress(i + 1, validImages.length);
             }
-          };
-
-          await Promise.all(Array.from({ length: concurrency }, () => worker()));
+            if (i + 1 < validImages.length) {
+              await sleep(150);
+            }
+          }
         }
 
         // BƯỚC 1: Đăng bài chính (0 link, 0 giá) + ảnh HD
@@ -2253,21 +2300,28 @@ KRYTYCZNE ZASADY BIZNESOWE:
           if (res.status === 400 && /Chưa cấu hình Facebook/i.test(data?.error || '')) {
             UI.openModal('apiModal');
           }
-          throw new Error(data?.error || 'Lỗi Graph API khi đăng bài.');
+          throw new Error(data?.error || `HTTP ${res.status} khi đăng bài lên Graph API.`);
         }
 
         // BƯỚC 2: Tự động chờ 45 giây rồi thả First Comment (link sản phẩm + Messenger + địa chỉ)
         if (firstComment) {
-          await new Promise(resolve => setTimeout(resolve, 45000));
+          await sleep(45000);
           try {
-            await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(data.id)}/comments`, {
+            const cRes = await fetch('/api/admin/facebook/comment', {
               method: 'POST',
+              credentials: 'same-origin',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
+                postId: data.id,
                 message: firstComment,
-                access_token: token
+                pageId,
+                token
               })
             });
+            const cData = await cRes.json().catch(() => ({}));
+            if (!cRes.ok) {
+              throw new Error(cData?.error || `HTTP ${cRes.status}`);
+            }
             Logger.push('INFO', 'MetaGraph', 'Đã thả bình luận đầu tiên sau 45 giây.');
           } catch (commentErr) {
             Logger.push('WARN', 'MetaGraph', 'Lỗi đăng bình luận đầu tiên: ' + commentErr.message);

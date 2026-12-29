@@ -234,6 +234,16 @@ describe("Security Hardening (CSRF, Rate Limiting, Headers)", () => {
       body: JSON.stringify({ message: "Test post" }),
     });
     expect(unauthPub.status).toBe(401);
+
+    const unauthComment = await SELF.fetch("https://mixhurtwolka.shop/api/admin/facebook/comment", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://mixhurtwolka.shop",
+      },
+      body: JSON.stringify({ postId: "1487853314410075_123456", message: "Test" }),
+    });
+    expect(unauthComment.status).toBe(401);
   });
 
   it("blocks invalid Bearer tokens on /api/internal/* and unauthenticated /api/skills/* requests", async () => {
