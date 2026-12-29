@@ -3847,6 +3847,136 @@ app.get("/api/products", async (c) => {
   return response;
 });
 
+async function findPublicProductByIdOrSku(
+  c: AppContext,
+  rawQuery: string,
+  opts: { includeUnpublished?: boolean } = {},
+): Promise<PublicCatalogProduct | undefined> {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return undefined;
+  const stripped = trimmed.replace(/[.,;:!?)\]]+$/, "").trim();
+  const candidates = stripped && stripped !== trimmed ? [trimmed, stripped] : [trimmed];
+  const includeUnpublished = Boolean(opts.includeUnpublished);
+
+  // 1. Indexed single-row D1 query on `products` first (handles both id and SKU, sanitized via serializePublicProduct)
+  for (const candidate of candidates) {
+    const norm = candidate.toUpperCase();
+    try {
+      await ensureIsPublishedColumn(c.env.DB);
+      const sql = includeUnpublished
+        ? `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
+             FROM products
+            WHERE id = ? OR UPPER(TRIM(sku)) = ?
+            LIMIT 1`
+        : `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
+             FROM products
+            WHERE is_published = 1 AND (id = ? OR UPPER(TRIM(sku)) = ?)
+            LIMIT 1`;
+      const row = await c.env.DB.prepare(sql).bind(candidate, norm).first<ProductRow>();
+      if (row) {
+        return serializePublicProduct(row) as PublicCatalogProduct;
+      }
+    } catch {
+      // Fallback to public_catalog view if `products` column layout differs
+    }
+
+    try {
+      const row = await c.env.DB.prepare(
+        `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
+           FROM public_catalog
+          WHERE id = ? OR UPPER(TRIM(sku)) = ?
+          LIMIT 1`,
+      )
+        .bind(candidate, norm)
+        .first<{
+          id: string;
+          sku: string;
+          category: string;
+          name: string;
+          pack_size: number;
+          pack_price: number;
+          stock: string;
+          image_url: string;
+          description: string;
+        }>();
+      if (row) {
+        return serializePublicProduct({
+          id: row.id,
+          sku: row.sku || row.id,
+          category: row.category || "Ogólne",
+          name: row.name || row.sku,
+          pack_size: Number(row.pack_size) || 1,
+          pack_price: Number(row.pack_price) || 0,
+          variant: "",
+          badge: "",
+          stock: row.stock || "Dostępny",
+          image_url: row.image_url || "",
+          description: row.description || "",
+          sort_order: 0,
+          created_at: 0,
+          updated_at: 0,
+          is_published: 1,
+        }) as PublicCatalogProduct;
+      }
+    } catch {
+      // public_catalog view may not exist on unmigrated local DB
+    }
+  }
+
+  // 2. Fallback to compact SEO shard lookup (~58 KB, <1 ms CPU), respecting unpublished rows for non-admin callers
+  for (const candidate of candidates) {
+    const shardHit = await loadStaticShardItem(c, candidate);
+    const extra = shardHit?.product;
+    if (!extra) continue;
+    if (!includeUnpublished) {
+      try {
+        const hidden = await c.env.DB.prepare(
+          `SELECT 1 AS hidden FROM products WHERE is_published = 0 AND (id = ? OR UPPER(TRIM(sku)) = ?) LIMIT 1`,
+        )
+          .bind(extra.id, String(extra.sku || "").trim().toUpperCase())
+          .first<{ hidden: number }>();
+        if (hidden) return undefined;
+      } catch {
+        // Ignore if D1 unavailable
+      }
+    }
+    return extra;
+  }
+
+  return undefined;
+}
+
+app.get("/api/product", async (c) => {
+  const rawQuery = (
+    c.req.query("produkt") ||
+    c.req.query("sku") ||
+    c.req.query("id") ||
+    ""
+  ).trim();
+  if (!rawQuery) {
+    return c.json({ error: "Brak parametru produkt." }, 400);
+  }
+  const bypassCache = hasPrivateAuthSignals(c);
+  const authenticated = bypassCache ? await isAuthenticatedAdmin(c) : false;
+  const product = await findPublicProductByIdOrSku(c, rawQuery, {
+    includeUnpublished: authenticated,
+  });
+  if (!product) {
+    return c.json({ error: "Nie znaleziono produktu." }, 404);
+  }
+  return c.json(
+    { product },
+    200,
+    {
+      "Cache-Control":
+        bypassCache || authenticated
+          ? "no-store"
+          : "public, max-age=60, s-maxage=300, stale-while-revalidate=60",
+      Vary: "Cookie, Authorization, X-API-Key",
+    },
+  );
+});
+
 app.get("/api/bestsellers", async (c) => {
   const limitRaw = parseInt(c.req.query("limit") || "12", 10);
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(48, limitRaw) : 12;
@@ -10421,49 +10551,7 @@ app.all("*", async (c) => {
 
   try {
     if (prodId) {
-      const normProd = prodId.toUpperCase();
-      let p: PublicCatalogProduct | undefined;
-      // 1. Indexed single-row D1 query FIRST
-      try {
-        const row = await c.env.DB.prepare(
-          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
-             FROM public_catalog
-            WHERE id = ? OR UPPER(TRIM(sku)) = ?
-            LIMIT 1`,
-        )
-          .bind(prodId, normProd)
-          .first<{
-            id: string;
-            sku: string;
-            category: string;
-            name: string;
-            pack_size: number;
-            pack_price: number;
-            stock: string;
-            image_url: string;
-            description: string;
-          }>();
-        if (row) {
-          p = {
-            id: row.id,
-            sku: row.sku || row.id,
-            category: row.category || "Ogólne",
-            name: row.name || row.sku,
-            packSize: Number(row.pack_size) || 1,
-            packPrice: Number(row.pack_price) || 0,
-            stock: row.stock || "Dostępny",
-            imageUrl: row.image_url || "",
-            desc: row.description || "",
-          } as PublicCatalogProduct;
-        }
-      } catch {
-        // public_catalog view may not exist on unmigrated local DB
-      }
-      // 2. Fallback to single compact SEO shard lookup (~55 KB, <1 ms CPU)
-      if (!p) {
-        const shardHit = await loadStaticShardItem(c, prodId);
-        if (shardHit) p = shardHit.product;
-      }
+      const p = await findPublicProductByIdOrSku(c, prodId);
       if (p) {
         const safeName = sanitizePublicCatalogText(p.name);
         const safeCat = sanitizePublicCatalogText(p.category || "Ogólne");

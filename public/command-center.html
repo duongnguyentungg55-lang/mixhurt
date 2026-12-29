@@ -4263,7 +4263,11 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             const file = new File([blob], `${p.product_id}.jpg`, { type: blob.type || 'image/jpeg' });
             const compressed = await ImagePipeline.compressFile(file, 1280, 0.88);
             compressed.productId = p.product_id;
-            compressed.caption = writeSeoPost({ ...p, sku: p.sku, name: p.name, category: p.category, pack_size: p.pack_size || 1, pack_price: p.pack_price || 0 });
+            const deepKey = String(p.product_id || p.sku || '').trim();
+            const deepLinkLine = deepKey
+              ? `\n🔗 Sprawdź cenę hurtową i zamów online:\n👉 https://mixhurtwolka.shop/?produkt=${encodeURIComponent(deepKey)}&src=fb_album`
+              : '';
+            compressed.caption = writeSeoPost({ ...p, sku: p.sku, name: p.name, category: p.category, pack_size: p.pack_size || 1, pack_price: p.pack_price || 0 }) + deepLinkLine;
             FBComposer.addImages([compressed]);
             loaded++;
           } catch (e) {
