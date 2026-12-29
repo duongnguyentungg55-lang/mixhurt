@@ -46,10 +46,14 @@
   --emerald: #00B871;
   --amber: #FFB800;
   --price-color: #D93800;
-  --marquee-grad: linear-gradient(90deg, #18102D 0%, #6D28D9 38%, #FF3B81 72%, #FF7A00 100%);
-  --hero-bg: radial-gradient(85% 90% at 90% 10%, rgba(255, 184, 0, 0.50) 0%, transparent 55%),
-             radial-gradient(70% 80% at 8% 92%, rgba(255, 59, 129, 0.55) 0%, transparent 55%),
-             linear-gradient(135deg, #18102D 0%, #4C1D95 48%, #9D174D 100%);
+  --chip-active-bg: #9CD400;
+  --chip-active-ink: #121519;
+  --chip-icon-bg: #1E222A;
+  --chip-icon-ink: #E5E7EB;
+  --marquee-grad: #12151A;
+  --hero-bg: radial-gradient(85% 90% at 90% 10%, rgba(255, 184, 0, 0.30) 0%, transparent 55%),
+             radial-gradient(70% 80% at 8% 92%, rgba(156, 212, 0, 0.16) 0%, transparent 55%),
+             linear-gradient(135deg, #12151A 0%, #1F1B2E 52%, #2B1F38 100%);
   --card-hover-shadow: 0 18px 36px -12px rgba(255, 61, 0, 0.22), 0 4px 14px -4px rgba(109, 40, 217, 0.14);
   --glass-blur: blur(20px) saturate(160%);
 }
@@ -75,10 +79,14 @@
   --emerald: #84FF17;
   --amber: #FFD600;
   --price-color: #00E5FF;
-  --marquee-grad: linear-gradient(90deg, #080614 0%, #FF2E93 35%, #7928CA 68%, #00E5FF 100%);
-  --hero-bg: radial-gradient(75% 85% at 88% 15%, rgba(0, 229, 255, 0.36) 0%, transparent 55%),
-             radial-gradient(65% 75% at 15% 85%, rgba(255, 46, 147, 0.48) 0%, transparent 55%),
-             linear-gradient(135deg, #0B0720 0%, #1F0D3D 52%, #0C2B45 100%);
+  --chip-active-bg: #9CD400;
+  --chip-active-ink: #121519;
+  --chip-icon-bg: #1E222A;
+  --chip-icon-ink: #E2E8F0;
+  --marquee-grad: #12151A;
+  --hero-bg: radial-gradient(75% 85% at 88% 15%, rgba(0, 229, 255, 0.26) 0%, transparent 55%),
+             radial-gradient(65% 75% at 15% 85%, rgba(156, 212, 0, 0.18) 0%, transparent 55%),
+             linear-gradient(135deg, #0D1017 0%, #15122B 52%, #0C2233 100%);
   --card-hover-shadow: 0 18px 40px -10px rgba(0, 229, 255, 0.28), 0 0 0 1px rgba(255, 46, 147, 0.45);
   --glass-blur: blur(22px) saturate(180%);
 }
@@ -104,10 +112,14 @@
   --emerald: #00B871;
   --amber: #FFB800;
   --price-color: #0047FF;
-  --marquee-grad: linear-gradient(90deg, #0B1936 0%, #0047FF 45%, #00C2FF 80%, #FF5E00 100%);
-  --hero-bg: radial-gradient(80% 85% at 88% 12%, rgba(0, 194, 255, 0.50) 0%, transparent 55%),
-             radial-gradient(60% 70% at 10% 88%, rgba(255, 94, 0, 0.34) 0%, transparent 55%),
-             linear-gradient(135deg, #0B1936 0%, #0038CC 55%, #0094FF 100%);
+  --chip-active-bg: #9CD400;
+  --chip-active-ink: #121519;
+  --chip-icon-bg: #1E222A;
+  --chip-icon-ink: #E5E7EB;
+  --marquee-grad: #12151A;
+  --hero-bg: radial-gradient(80% 85% at 88% 12%, rgba(0, 194, 255, 0.30) 0%, transparent 55%),
+             radial-gradient(60% 70% at 10% 88%, rgba(156, 212, 0, 0.16) 0%, transparent 55%),
+             linear-gradient(135deg, #12151A 0%, #0F2342 55%, #0D3559 100%);
   --card-hover-shadow: 0 18px 36px -12px rgba(0, 71, 255, 0.22), 0 4px 12px -4px rgba(0, 194, 255, 0.18);
   --glass-blur: blur(20px) saturate(160%);
 }
@@ -589,3 +601,111 @@ select option {
   background: linear-gradient(135deg, #00B871 0%, #25D366 100%);
   box-shadow: 0 12px 30px -6px rgba(0, 184, 113, 0.55);
 }
+
+/* =========================================================
+   B2B 80-15-5 REDESIGN: TOP BAR, CHIPS, STICKY BAR & DOCK
+   ========================================================= */
+.topbar-dark {
+  background: #12151A;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cat-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+.cat-chip:hover {
+  border-color: color-mix(in srgb, var(--chip-active-bg) 55%, var(--border));
+}
+.cat-chip-icon {
+  background: var(--chip-icon-bg);
+  color: var(--chip-icon-ink);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.cat-chip.is-active {
+  background: var(--chip-active-bg);
+  border-color: var(--chip-active-bg);
+  color: var(--chip-active-ink);
+  box-shadow: 0 6px 18px -6px rgba(156, 212, 0, 0.45);
+}
+.cat-chip.is-active .cat-chip-icon {
+  background: rgba(18, 21, 25, 0.14);
+  color: #121519;
+}
+
+.pack-chip {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  color: var(--sub);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.pack-chip:hover {
+  color: var(--ink);
+}
+.pack-chip.is-active {
+  background: var(--chip-active-bg);
+  border-color: var(--chip-active-bg);
+  color: var(--chip-active-ink);
+}
+
+.sticky-filter-bar {
+  position: sticky;
+  top: 4.95rem;
+  z-index: 30;
+}
+@media (max-width: 767px) {
+  .sticky-filter-bar {
+    position: static;
+  }
+}
+
+.hero-quick-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #F8FAFC;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+.hero-quick-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: var(--chip-active-bg);
+  transform: translateY(-1px);
+}
+.hero-quick-btn.is-active {
+  background: var(--chip-active-bg);
+  border-color: var(--chip-active-bg);
+  color: var(--chip-active-ink);
+}
+
+/* Minimum 40-44px touch targets & >=16px text on steppers */
+.qty-stepper-btn {
+  min-width: 38px;
+  min-height: 40px;
+  font-size: 16px;
+  line-height: 1;
+}
+.add-cart-touch {
+  min-height: 40px;
+}
+
+/* Sticky bottom B2B cart dock (desktop & mobile) */
+#mobileFloatingCart {
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+body.has-cart-dock main {
+  padding-bottom: 6.5rem;
+}
+body.has-cart-dock footer {
+  padding-bottom: 6.5rem;
+}
+#dockTierBar {
+  background: var(--chip-active-bg);
+}
+
+/* Subtle horizontal fade hint for scrolling chip strip */
+.chip-scroll-wrap {
+  mask-image: linear-gradient(to right, #000 0%, #000 94%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 94%, transparent 100%);
+}
+

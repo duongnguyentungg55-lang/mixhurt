@@ -204,4 +204,16 @@ describe("Free Tier cron & skill CPU guards", () => {
     expect(db04.queries.some((q) => q.includes("PRAGMA optimize"))).toBe(false);
     expect(db04.queries.some((q) => q.includes("DELETE FROM ios_idempotency_keys"))).toBe(true);
   });
+
+  it("blocks repeated IPs with peekSlidingWindowRateLimit without mutating counter", async () => {
+    const { checkSlidingWindowRateLimit, peekSlidingWindowRateLimit } = await import("../worker/security");
+    const key = `test-peek-${Date.now()}`;
+    expect(peekSlidingWindowRateLimit("admin-login-test", key, 2, 60_000).allowed).toBe(true);
+    expect(peekSlidingWindowRateLimit("admin-login-test", key, 2, 60_000).remaining).toBe(2);
+    checkSlidingWindowRateLimit("admin-login-test", key, 2, 60_000);
+    checkSlidingWindowRateLimit("admin-login-test", key, 2, 60_000);
+    const blocked = peekSlidingWindowRateLimit("admin-login-test", key, 2, 60_000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+  });
 });

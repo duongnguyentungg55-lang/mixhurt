@@ -11,8 +11,14 @@ describe("Full 15k Catalog, Paginated Sitemap Index, Dynamic JSON-LD & Marketing
     const idxXml = await idxRes.text();
     expect(idxXml).toContain("<sitemapindex");
     expect(idxXml).toContain("https://mixhurtwolka.shop/sitemaps/core.xml");
-    expect(idxXml).toContain("https://mixhurtwolka.shop/sitemaps/products-1.xml");
+    expect(idxXml).toContain("https://mixhurtwolka.shop/pimg/seo-shards/sitemap-static.xml");
+    expect(idxXml).toContain("https://mixhurtwolka.shop/sitemap-dynamic.xml");
     expect(idxXml).toContain("<lastmod>");
+
+    const dynRes = await SELF.fetch("https://mixhurtwolka.shop/sitemap-dynamic.xml");
+    expect(dynRes.status).toBe(200);
+    expect(dynRes.headers.get("Cache-Control")).toContain("s-maxage=21600");
+    expect(await dynRes.text()).toContain("<urlset");
 
     const coreRes = await SELF.fetch("https://mixhurtwolka.shop/sitemaps/core.xml");
     expect(coreRes.status).toBe(200);
@@ -49,13 +55,13 @@ describe("Full 15k Catalog, Paginated Sitemap Index, Dynamic JSON-LD & Marketing
     expect(body.page).toBe(1);
     expect(body.limit).toBe(10);
 
-    // When dist/client is built (e.g. post-build & production), verify full >9k unique static merge, chunk 5 sitemap, SSR JSON-LD, and static order pricing
+    // When dist/client is built (e.g. post-build & production), verify full >9k unique static merge, static shard sitemap, SSR JSON-LD, and static order pricing
     if (body.staticCount > 0) {
       expect(body.staticCount).toBeGreaterThanOrEqual(9_000);
 
-      const prod4Res = await SELF.fetch("https://mixhurtwolka.shop/sitemaps/products-4.xml");
-      expect(prod4Res.status).toBe(200);
-      expect(await prod4Res.text()).toContain("?produkt=");
+      const staticSmRes = await SELF.fetch("https://mixhurtwolka.shop/pimg/seo-shards/sitemap-static.xml");
+      expect(staticSmRes.status).toBe(200);
+      expect(await staticSmRes.text()).toContain("?produkt=");
 
       const prodRes = await SELF.fetch("https://mixhurtwolka.shop/?produkt=hw_13849240");
       expect(prodRes.status).toBe(200);

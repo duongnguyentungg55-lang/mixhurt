@@ -134,4 +134,38 @@ describe("CPU Optimization CF Integration Checks", () => {
       await env.DB.prepare("DELETE FROM products WHERE id = ?").bind(hiddenId).run();
     }
   });
+
+  it("bypasses edge cache on /api/products and /api/bootstrap for requests carrying admin cookie, Authorization, or X-API-Key, and supports ?offset=", async () => {
+    const first = await SELF.fetch("https://mixhurtwolka.shop/api/products?limit=5&offset=0");
+    expect(first.status).toBe(200);
+    expect(first.headers.get("Cache-Control")).toContain("s-maxage=60");
+    const body1 = (await first.json()) as { products: Array<{ id: string }>; offset: number };
+    expect(body1.offset).toBe(0);
+    expect(body1.products.length).toBeGreaterThan(0);
+
+    const page2 = await SELF.fetch("https://mixhurtwolka.shop/api/products?limit=2&offset=2");
+    expect(page2.status).toBe(200);
+    const body2 = (await page2.json()) as { products: Array<{ id: string }>; offset: number };
+    expect(body2.offset).toBe(2);
+    expect(body2.products[0]?.id).toBe(body1.products[2]?.id);
+
+    const bypassHeaders: Record<string, string>[] = [
+      { Cookie: "mhw_admin_session=fake-token" },
+      { Authorization: "Bearer test-token" },
+      { "X-API-Key": "test-key" },
+    ];
+    for (const headers of bypassHeaders) {
+      const rProd = await SELF.fetch("https://mixhurtwolka.shop/api/products?limit=5&offset=0", { headers });
+      expect(rProd.headers.get("Cache-Control")).toContain("no-store");
+      expect(rProd.headers.get("X-Cache")).toBe("BYPASS");
+
+      const rBoot = await SELF.fetch("https://mixhurtwolka.shop/api/bootstrap", { headers });
+      expect(rBoot.headers.get("Cache-Control")).toContain("no-store");
+    }
+
+    const merkandi = await SELF.fetch("https://mixhurtwolka.shop/feeds/merkandi.xml");
+    expect(merkandi.status).toBe(200);
+    expect(merkandi.headers.get("Cache-Control")).toContain("s-maxage=7200");
+    expect(await merkandi.text()).toContain("<catalog");
+  });
 });

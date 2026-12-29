@@ -99,6 +99,14 @@ function foldText(raw: string): string {
     .trim();
 }
 
+const COMPILED_WOLKA_ZONE_MATCHERS = WOLKA_ZONE_SPECS.map((spec) => ({
+  spec,
+  patterns: spec.aliases.map((alias) => {
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`);
+  }),
+}));
+
 export function resolveWolkaZoneAndStall(
   rawText: string,
   explicitHala?: string | null,
@@ -110,14 +118,9 @@ export function resolveWolkaZoneAndStall(
   let matched: WolkaZoneSpec | null = null;
   for (const candidate of [halaFolded, combinedFolded]) {
     if (!candidate) continue;
-    for (const spec of WOLKA_ZONE_SPECS) {
-      if (
-        spec.aliases.some((alias) => {
-          const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`).test(candidate);
-        })
-      ) {
-        matched = spec;
+    for (const entry of COMPILED_WOLKA_ZONE_MATCHERS) {
+      if (entry.patterns.some((re) => re.test(candidate))) {
+        matched = entry.spec;
         break;
       }
     }

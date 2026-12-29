@@ -154,6 +154,28 @@ export function checkSlidingWindowRateLimit(
   };
 }
 
+export function peekSlidingWindowRateLimit(
+  bucket: string,
+  clientKey: string,
+  limit: number,
+  windowMs: number,
+  now = Date.now(),
+): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
+  const compositeKey = `${bucket}:${clientKey}`;
+  const cutoff = now - windowMs;
+  const existing = (rateLimitStore.get(compositeKey) ?? []).filter((ts) => ts > cutoff);
+  if (existing.length >= limit) {
+    const oldest = existing[0] ?? now;
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    return { allowed: false, remaining: 0, retryAfterSeconds };
+  }
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - existing.length),
+    retryAfterSeconds: 0,
+  };
+}
+
 export function isAllowedAdminOrigin(request: Request): boolean {
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {

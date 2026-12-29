@@ -66,6 +66,26 @@ export interface SanitizeResult {
   hits: string[];
 }
 
+const compiledDomainRegexCache = new Map<string, { urlRe: RegExp; bareRe: RegExp }>();
+
+function getCompiledDomainRegex(domain: string): { urlRe: RegExp; bareRe: RegExp } {
+  const existing = compiledDomainRegexCache.get(domain);
+  if (existing) {
+    existing.urlRe.lastIndex = 0;
+    existing.bareRe.lastIndex = 0;
+    return existing;
+  }
+  const escaped = escapeRegex(domain);
+  const compiled = {
+    urlRe: new RegExp(`https?:\\/\\/[^\\s]*${escaped}[^\\s]*`, "gi"),
+    bareRe: new RegExp(escaped, "gi"),
+  };
+  if (compiledDomainRegexCache.size < 256) {
+    compiledDomainRegexCache.set(domain, compiled);
+  }
+  return compiled;
+}
+
 /**
  * Output Guard Regex: redact supplier domains and internal warehouse/cost markers
  * before any AI message is stored or sent to a customer.
@@ -80,15 +100,15 @@ export function sanitizeMessengerOutput(
   for (const rawDomain of blockedDomains) {
     const domain = String(rawDomain || "").trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0];
     if (!domain) continue;
-    // Also catch full URLs referencing the blocked domain.
-    const urlRe = new RegExp(`https?:\\/\\/[^\\s]*${escapeRegex(domain)}[^\\s]*`, "gi");
+    const { urlRe, bareRe } = getCompiledDomainRegex(domain);
     if (urlRe.test(out)) {
       hits.push(`domain_url:${domain}`);
+      urlRe.lastIndex = 0;
       out = out.replace(urlRe, "[link usunięty]");
     }
-    const bareRe = new RegExp(escapeRegex(domain), "gi");
     if (bareRe.test(out)) {
       hits.push(`domain:${domain}`);
+      bareRe.lastIndex = 0;
       out = out.replace(bareRe, "[źródło wewnętrzne]");
     }
   }

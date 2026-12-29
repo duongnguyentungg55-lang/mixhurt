@@ -149,6 +149,8 @@ const state: {
   pageSize: number;
   expandedCategory: string;
   productGroup: string;
+  packFilter: "" | "pakiet" | "karton" | "paleta";
+  hotOnly: boolean;
   visibleCount: number;
   search: string;
   sort: string;
@@ -185,6 +187,8 @@ const state: {
   category: "Wszystkie",
   expandedCategory: "",
   productGroup: "Wszystkie",
+  packFilter: "",
+  hotOnly: false,
   currentPage: 1,
   pageSize: DEFAULT_PAGE_SIZE,
   visibleCount: DEFAULT_PAGE_SIZE,
@@ -707,6 +711,12 @@ function updateAdminUI() {
     pill.classList.toggle("hidden", !state.isAdmin);
     pill.classList.toggle("inline-flex", state.isAdmin);
   }
+  const dot = document.getElementById("adminHeaderDot");
+  if (dot) dot.classList.toggle("hidden", !state.isAdmin);
+  if (!state.isAdmin) {
+    document.getElementById("adminHeaderMenu")?.classList.add("hidden");
+    document.getElementById("adminHeaderBtn")?.setAttribute("aria-expanded", "false");
+  }
   if (state.products.length > 0) {
     renderCatalog();
     renderBestseller();
@@ -936,12 +946,28 @@ function getFilteredProducts(): Product[] {
   if (state.productGroup !== "Wszystkie") {
     list = list.filter((p) => getProductGroup(p) === state.productGroup);
   }
+  if (state.hotOnly) {
+    list = list.filter((p) => {
+      const b = String(p.badge || "").toUpperCase();
+      return /HOT|HIT|BESTSELLER|NOWO/.test(b);
+    });
+  }
+  if (state.packFilter) {
+    const pf = state.packFilter;
+    list = list.filter((p) => {
+      const hay = `${p.variant || ""} ${p.name || ""} ${p.category || ""}`.toLowerCase();
+      if (pf === "paleta") return /palet/.test(hay);
+      if (pf === "karton") return /karton|carton/.test(hay);
+      if (pf === "pakiet") return /pakiet|paczk|zestaw/.test(hay) || getEffectivePackSize(p) >= 2;
+      return true;
+    });
+  }
   if (state.search.trim()) {
     const q = state.search.toLowerCase().trim();
     list = list.filter(
       (p) =>
         getDisplayProductName(p).toLowerCase().includes(q) ||
-        (state.isAdmin && p.sku.toLowerCase().includes(q)) ||
+        ((state.isAdmin || p.sku.toUpperCase().startsWith("MHW-")) && p.sku.toLowerCase().includes(q)) ||
         (p.variant || "").toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         getProductGroup(p).toLowerCase().includes(q),
@@ -1188,9 +1214,35 @@ function renderCategoryPills() {
     const hasFilter =
       state.category !== "Wszystkie" ||
       state.productGroup !== "Wszystkie" ||
+      Boolean(state.packFilter) ||
+      state.hotOnly ||
       Boolean(state.search.trim()) ||
       state.imageSearch.active;
     clearBtn.classList.toggle("hidden", !hasFilter);
+  }
+
+  document.querySelectorAll<HTMLElement>("#categoryChipStrip [data-scroll-category]").forEach((btn) => {
+    const isActive = (btn.dataset.scrollCategory || "Wszystkie") === state.category;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+  });
+
+  document.querySelectorAll<HTMLElement>("[data-pack-filter]").forEach((btn) => {
+    const isActive = (btn.dataset.packFilter || "") === state.packFilter && Boolean(state.packFilter);
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  });
+
+  const heroHot = document.getElementById("btnHeroHot");
+  if (heroHot) {
+    heroHot.classList.toggle("is-active", state.hotOnly);
+    heroHot.setAttribute("aria-pressed", String(state.hotOnly));
+  }
+  const heroPallet = document.getElementById("btnHeroPallet");
+  if (heroPallet) {
+    const palletActive = state.category === "Palety i Kartony" || state.packFilter === "paleta";
+    heroPallet.classList.toggle("is-active", palletActive);
+    heroPallet.setAttribute("aria-pressed", String(palletActive));
   }
 
   renderCategoryAccordion();
@@ -1419,20 +1471,20 @@ function renderCatalog() {
                 </div>
 
                 <div class="flex items-center gap-1.5">
-                  <div class="flex items-center border border-line rounded-xl bg-white shrink-0">
+                  <div class="flex items-center border border-line rounded-xl bg-white shrink-0 overflow-hidden">
                     <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
                       isSoldOut ? "disabled" : ""
-                    } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">−</button>
+                    } class="qty-stepper-btn w-9 h-10 font-bold text-slate-600 hover:text-navy-900 hover:bg-surface cursor-pointer flex items-center justify-center">−</button>
                     <span id="qty-${escapeHtml(
                       p.id,
-                    )}" class="w-5 text-center text-[11px] font-bold text-navy-900">${qty}</span>
+                    )}" class="w-6 text-center text-sm font-bold text-navy-900 tabular-nums">${qty}</span>
                     <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
                       isSoldOut ? "disabled" : ""
-                    } class="w-6 h-8 font-bold text-slate-500 hover:text-navy-900 text-xs cursor-pointer">+</button>
+                    } class="qty-stepper-btn w-9 h-10 font-bold text-slate-600 hover:text-navy-900 hover:bg-surface cursor-pointer flex items-center justify-center">+</button>
                   </div>
                   <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                     isSoldOut ? "disabled" : ""
-                  } class="flex-1 min-w-0 h-8 px-1.5 btn-amber ${isSoldOut ? "opacity-50 cursor-not-allowed" : ""} text-[11px] font-bold transition shadow-xs truncate">
+                  } class="add-cart-touch flex-1 min-w-0 h-10 px-2 rounded-xl bg-[#12151A] hover:bg-[#1E222A] text-[#9CD400] ${isSoldOut ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} text-xs font-extrabold transition shadow-xs truncate">
                     ${escapeHtml(isSoldOut ? t("sold_out_short") : t("add_short"))}
                   </button>
                 </div>
@@ -1499,22 +1551,22 @@ function renderCatalog() {
             }</td>
             <td class="py-3 px-3">
               <div class="flex items-center justify-end gap-1.5">
-                <div class="flex items-center border border-line rounded-xl bg-white shrink-0">
+                <div class="flex items-center border border-line rounded-xl bg-white shrink-0 overflow-hidden">
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="-1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-6 h-8 font-bold text-slate-500 cursor-pointer">−</button>
-                  <span id="tqty-${escapeHtml(p.id)}" class="w-5 text-center text-xs font-bold">${qty}</span>
+                  } class="qty-stepper-btn w-9 h-10 font-bold text-slate-600 hover:bg-surface cursor-pointer flex items-center justify-center">−</button>
+                  <span id="tqty-${escapeHtml(p.id)}" class="w-6 text-center text-sm font-bold tabular-nums">${qty}</span>
                   <button type="button" data-card-qty="${escapeHtml(p.id)}" data-delta="1" ${
                     isSoldOut ? "disabled" : ""
-                  } class="w-6 h-8 font-bold text-slate-500 cursor-pointer">+</button>
+                  } class="qty-stepper-btn w-9 h-10 font-bold text-slate-600 hover:bg-surface cursor-pointer flex items-center justify-center">+</button>
                 </div>
                 <button type="button" data-add-cart="${escapeHtml(p.id)}" ${
                   isSoldOut ? "disabled" : ""
-                } class="px-2.5 py-2 whitespace-nowrap shrink-0 ${
+                } class="add-cart-touch h-10 px-3 whitespace-nowrap shrink-0 ${
                   isSoldOut
                     ? "bg-slate-200 text-slate-400"
-                    : "bg-navy-900 hover:bg-navy-800 text-white cursor-pointer"
-                } text-xs font-bold rounded-xl transition">
+                    : "bg-[#12151A] hover:bg-[#1E222A] text-[#9CD400] cursor-pointer"
+                } text-xs font-extrabold rounded-xl transition">
                   ${escapeHtml(isSoldOut ? t("sold_out_short") : t("add_plus"))}
                 </button>
               </div>
@@ -2710,6 +2762,7 @@ function updateCartBadges() {
   if (floatBar) {
     if (c.totalCartons > 0) {
       floatBar.classList.remove("hidden");
+      document.body.classList.add("has-cart-dock");
       if (floatWa) {
         floatWa.classList.remove("bottom-4");
         floatWa.classList.add("bottom-24");
@@ -2717,11 +2770,26 @@ function updateCartBadges() {
       const cnt = document.getElementById("mobileFloatCount");
       const pcs = document.getElementById("mobileFloatPieces");
       const tot = document.getElementById("mobileFloatTotal");
+      const dockBar = document.getElementById("dockTierBar");
+      const dockLabel = document.getElementById("dockTierLabel");
       if (cnt) cnt.textContent = String(c.totalCartons);
       if (pcs) pcs.textContent = `${c.totalPieces} ${t("unit_szt")}`;
       if (tot) tot.textContent = totalLabel;
+      if (dockBar) {
+        dockBar.style.width = `${Math.min(100, Math.round((c.totalCartons / 10) * 100))}%`;
+      }
+      if (dockLabel) {
+        if (c.totalCartons >= 10) {
+          dockLabel.textContent = `✓ -10% (${t("cart_tier_10")})`;
+        } else if (c.totalCartons >= 3) {
+          dockLabel.textContent = `✓ -5% • +${10 - c.totalCartons} → -10%`;
+        } else {
+          dockLabel.textContent = `+${3 - c.totalCartons} → ${t("cart_tier_3")}`;
+        }
+      }
     } else {
       floatBar.classList.add("hidden");
+      document.body.classList.remove("has-cart-dock");
       if (floatWa) {
         floatWa.classList.remove("bottom-24");
         floatWa.classList.add("bottom-4");
@@ -3022,6 +3090,14 @@ function applyPromo() {
 // --- ADMIN PANEL ---
 function openAdminEntry() {
   if (state.isAdmin) {
+    const menu = document.getElementById("adminHeaderMenu");
+    const btn = document.getElementById("adminHeaderBtn");
+    if (menu) {
+      const opening = menu.classList.contains("hidden");
+      menu.classList.toggle("hidden", !opening);
+      btn?.setAttribute("aria-expanded", String(opening));
+      return;
+    }
     void openAdminPanel();
   } else {
     document.getElementById("loginErrorMsg")?.classList.add("hidden");
@@ -4476,6 +4552,8 @@ async function runImageSearch() {
 function resetFilters() {
   state.category = "Wszystkie";
   state.productGroup = "Wszystkie";
+  state.packFilter = "";
+  state.hotOnly = false;
   state.currentPage = 1;
   state.visibleCount = state.pageSize;
   state.search = "";
@@ -4571,6 +4649,53 @@ function bindEvents() {
     if (searchPickBtn?.dataset.searchPick) {
       closeSearchDropdown();
       openQuickView(searchPickBtn.dataset.searchPick);
+      return;
+    }
+
+    if (!target.closest("#adminHeaderWrap")) {
+      document.getElementById("adminHeaderMenu")?.classList.add("hidden");
+      document.getElementById("adminHeaderBtn")?.setAttribute("aria-expanded", "false");
+    }
+
+    const heroFilterBtn = target.closest<HTMLElement>("[data-hero-filter]");
+    if (heroFilterBtn?.dataset.heroFilter) {
+      e.preventDefault();
+      const mode = heroFilterBtn.dataset.heroFilter;
+      if (mode === "hot") {
+        state.hotOnly = !state.hotOnly;
+        state.category = "Wszystkie";
+        state.packFilter = "";
+        state.sort = state.hotOnly ? "newest" : "featured";
+        const ss = document.getElementById("sortSelect") as HTMLSelectElement | null;
+        if (ss) ss.value = state.sort;
+      } else if (mode === "pallet") {
+        const active = state.category === "Palety i Kartony" || state.packFilter === "paleta";
+        state.hotOnly = false;
+        if (active) {
+          state.category = "Wszystkie";
+          state.packFilter = "";
+        } else {
+          state.category = "Palety i Kartony";
+          state.packFilter = "";
+        }
+      }
+      state.currentPage = 1;
+      state.visibleCount = state.pageSize;
+      renderCategoryPills();
+      renderCatalog();
+      syncUrlWithState();
+      document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+
+    const packBtn = target.closest<HTMLElement>("[data-pack-filter]");
+    if (packBtn?.dataset.packFilter) {
+      const pf = packBtn.dataset.packFilter as "pakiet" | "karton" | "paleta";
+      state.packFilter = state.packFilter === pf ? "" : pf;
+      state.currentPage = 1;
+      state.visibleCount = state.pageSize;
+      renderCategoryPills();
+      renderCatalog();
       return;
     }
 
@@ -5337,22 +5462,12 @@ function bindEvents() {
     void saveAdminSettings(e as SubmitEvent);
   });
 
-  // Admin panel open / logout buttons
-  document.getElementById("adminStatusPill")?.addEventListener("click", (e) => {
+  // Admin panel open / logout handled via delegated [data-action] handler; keep menu synced
+  document.getElementById("adminHeaderMenu")?.addEventListener("click", (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-action]");
     if (!btn) return;
-    const action = btn.dataset.action;
-    if (action === "open-admin-panel") {
-      void openAdminEntry();
-    } else if (action === "logout-admin") {
-      void logoutAdmin();
-    }
-  });
-  document.querySelectorAll<HTMLElement>("[data-action='open-admin-panel']").forEach((el) => {
-    el.addEventListener("click", () => void openAdminEntry());
-  });
-  document.querySelectorAll<HTMLElement>("[data-action='logout-admin']").forEach((el) => {
-    el.addEventListener("click", () => void logoutAdmin());
+    document.getElementById("adminHeaderMenu")?.classList.add("hidden");
+    document.getElementById("adminHeaderBtn")?.setAttribute("aria-expanded", "false");
   });
 
   // FB Post tab: reload bestseller list
