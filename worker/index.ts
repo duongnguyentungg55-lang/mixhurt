@@ -77,8 +77,16 @@ import {
   createEcosystemExpertAdminRouter,
   createSellasistFeedRouter,
 } from "./ecosystemExpertRoutes";
+import {
+  buildCanonicalProductUrl,
+  collectLatestSeoUrls,
+  isSeoSafeText,
+  pingIndexNow,
+  registerSeoPlatformRoutes,
+} from "./seoPlatform";
 
 type AppEnv = Env & {
+  INDEXNOW_KEY?: string;
   GEMINI_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
   MISTRAL_API_KEY?: string;
@@ -1379,6 +1387,16 @@ async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
   return isAuthenticatedAdmin(c);
 }
 
+const scraperOrAdminGuard: MiddlewareHandler<{ Bindings: AppEnv }> = async (c, next) => {
+  if (await isAuthorizedScraperOrAdmin(c as unknown as AppContext)) {
+    await next();
+    return;
+  }
+  return c.json({ error: "Brak autoryzacji." }, 401);
+};
+
+registerSeoPlatformRoutes<{ Bindings: AppEnv }>(app, adminAlertGuard, scraperOrAdminGuard);
+
 // ==========================================
 // BOT 1 & BOT 5 — VPS SCRAPER BRIDGE ENDPOINTS
 // ==========================================
@@ -1661,6 +1679,18 @@ app.post("/api/admin/scraper/ingest", async (c) => {
 
   // Immediately refresh /api/bootstrap, /api/products, and /feeds/merkandi.xml caches
   purgeBootstrapCache(c);
+
+  if (importedCount > 0) {
+    const newUrls = items
+      .filter((it) => it && it.sku && it.name && isSeoSafeText(`${it.name} ${it.sku}`))
+      .slice(0, 200)
+      .map((it) => buildCanonicalProductUrl(String(it.name), String(it.sku)));
+    if (newUrls.length > 0) {
+      c.executionCtx.waitUntil(
+        pingIndexNow(c.env, newUrls, "scraper_ingest").catch(() => undefined),
+      );
+    }
+  }
 
   return c.json({
     ok: true,
@@ -5190,6 +5220,12 @@ app.post("/api/admin/products", async (c) => {
     .bind(id)
     .first<ProductRow>();
 
+  if (created && isSeoSafeText(`${created.name} ${created.sku}`)) {
+    c.executionCtx.waitUntil(
+      pingIndexNow(c.env, [buildCanonicalProductUrl(created.name, created.sku)], "product_create").catch(() => undefined),
+    );
+  }
+
   return c.json({ product: created ? serializeProduct(created) : null }, 201);
 });
 
@@ -5252,6 +5288,12 @@ app.put("/api/admin/products/:id", async (c) => {
   )
     .bind(id)
     .first<ProductRow>();
+
+  if (updated && isSeoSafeText(`${updated.name} ${updated.sku}`)) {
+    c.executionCtx.waitUntil(
+      pingIndexNow(c.env, [buildCanonicalProductUrl(updated.name, updated.sku)], "product_update").catch(() => undefined),
+    );
+  }
 
   return c.json({ product: updated ? serializeProduct(updated) : null });
 });
@@ -8239,6 +8281,17 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
         } catch (err) {
           await emitCronFailure(env, 'ios_idempotency_prune', err, 'warn');
         }
+      }
+    }
+
+    if ((warsaw.hour === 6 || warsaw.hour === 13) && cron === "0 * * * *") {
+      try {
+        await withCronLock(env.DB, "indexnow_ping", `indexnow:${warsaw.dateKey}:${warsaw.hour}`, async () => {
+          const urls = await collectLatestSeoUrls(env.DB, 100);
+          return pingIndexNow(env, urls, `cron_${warsaw.hour}h_cet`);
+        });
+      } catch (err) {
+        await emitCronFailure(env, "indexnow_ping", err, "warn");
       }
     }
 

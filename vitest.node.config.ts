@@ -19,6 +19,7 @@ export default defineConfig({
       "test/worker-static-json-guard.test.mjs",
       "test/ios-apns.test.ts",
       "test/ecosystem-2027.test.ts",
+      "test/seo-platform.test.ts",
     ],
   },
 });

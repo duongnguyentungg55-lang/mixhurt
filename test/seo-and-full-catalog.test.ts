@@ -10,10 +10,22 @@ describe("Full 15k Catalog, Paginated Sitemap Index, Dynamic JSON-LD & Marketing
     expect(idxRes.headers.get("Content-Type")).toContain("application/xml");
     const idxXml = await idxRes.text();
     expect(idxXml).toContain("<sitemapindex");
-    expect(idxXml).toContain("https://mixhurtwolka.shop/sitemaps/core.xml");
-    expect(idxXml).toContain("https://mixhurtwolka.shop/pimg/seo-shards/sitemap-static.xml");
-    expect(idxXml).toContain("https://mixhurtwolka.shop/sitemap-dynamic.xml");
+    expect(idxXml).toContain("https://mixhurtwolka.shop/sitemaps/static-hubs.xml");
+    expect(idxXml).toContain("https://mixhurtwolka.shop/sitemaps/categories.xml");
+    expect(idxXml).toContain("https://mixhurtwolka.shop/sitemaps/products-1.xml");
     expect(idxXml).toContain("<lastmod>");
+
+    const hubsRes = await SELF.fetch("https://mixhurtwolka.shop/sitemaps/static-hubs.xml");
+    expect(hubsRes.status).toBe(200);
+    const hubsXml = await hubsRes.text();
+    expect(hubsXml).toContain("/pl/hurtownia-wolka-kosowska");
+    expect(hubsXml).toContain("/vi/cho-si-wolka-kosowska-gom-hang");
+
+    const catsRes = await SELF.fetch("https://mixhurtwolka.shop/sitemaps/categories.xml");
+    expect(catsRes.status).toBe(200);
+    const catsXml = await catsRes.text();
+    expect(catsXml).toContain("/hurtownia/agd");
+    expect(catsXml).toContain("/hurtownia/palety");
 
     const dynRes = await SELF.fetch("https://mixhurtwolka.shop/sitemap-dynamic.xml");
     expect(dynRes.status).toBe(200);
@@ -31,7 +43,8 @@ describe("Full 15k Catalog, Paginated Sitemap Index, Dynamic JSON-LD & Marketing
     expect(prod1Res.status).toBe(200);
     const prod1Xml = await prod1Res.text();
     expect(prod1Xml).toContain("<urlset");
-    expect(prod1Xml).toContain("?produkt=");
+    expect(prod1Xml).toContain("/produkt/");
+    expect(prod1Xml).toContain("<image:image>");
     expect(prod1Xml).toContain("<lastmod>");
 
     const outOfRangeRes = await SELF.fetch("https://mixhurtwolka.shop/sitemaps/products-9999.xml");

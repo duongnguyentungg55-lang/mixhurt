@@ -5,4 +5,22 @@ Disallow: /command-center
 Disallow: /command-center/
 Disallow: /command-center.html
 
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
 Sitemap: https://mixhurtwolka.shop/sitemap.xml

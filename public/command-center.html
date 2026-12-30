@@ -257,6 +257,10 @@
                     <i data-lucide="shield-check" class="w-4 h-4"></i>
                     <span>M2 TikTok &amp; Tuân Thủ</span>
                   </button>
+                  <button onclick="UI.switchTab('seo-geo')" id="tab-seo-geo" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+                    <i data-lucide="globe" class="w-4 h-4"></i>
+                    <span>SEO &amp; IndexNow</span>
+                  </button>
                 </nav>
     </div>
   </header>
@@ -1928,6 +1932,60 @@
             <div id="m2HooksBox" class="pt-1 text-amber-200 font-mono whitespace-pre-wrap">Bấm "🖨️ In phiếu GPSR / CE tiếng Ba Lan (Khổ A6)" hoặc chạy quét để sinh 3 Hook #AIGC tiếng Ba Lan.</div>
           </div>
           <pre id="ecoHealthOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-mhw-muted font-mono whitespace-pre-wrap">—</pre>
+        </div>
+      </section>
+
+      <!-- SEO, AI Search (GEO) & IndexNow Tab -->
+      <section id="view-seo-geo" class="hidden space-y-4">
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-white flex items-center gap-2">
+              <i data-lucide="globe" class="w-5 h-5 text-mhw-lime"></i>
+              Nền Tảng SEO, AI Search (GEO) &amp; IndexNow
+            </h2>
+            <p class="text-xs text-mhw-muted mt-1">Edge-SSR 14 danh mục + 15.000+ SKU + 5 Hub Hreflang (PL/DE/CS/UK/VI) • Giữ nguyên 100% giá gốc netto/brutto (+23% VAT) • Lọc an toàn IP Điều 305 PWP • Ping tự động Bing/Yandex/Seznam lúc 06:00 &amp; 13:00 CET</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="SeoHub.loadStatus()" class="px-3 py-2 rounded-xl bg-mhw-elevated border border-mhw-border text-white text-xs font-bold hover:border-mhw-lime">Làm mới SEO</button>
+            <button type="button" onclick="SeoHub.pingNow()" class="px-3 py-2 rounded-xl bg-mhw-lime text-black text-xs font-extrabold hover:opacity-90">⚡ Ping IndexNow Ngay</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">Tổng URL đã cấp phát</div>
+            <div id="seoKpiUrls" class="text-2xl font-extrabold text-mhw-lime font-mono mt-1">0</div>
+          </div>
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">SKU D1 published / Shards</div>
+            <div id="seoKpiSkus" class="text-2xl font-extrabold text-white font-mono mt-1">0 / 0</div>
+          </div>
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">Lọc IP Điều 305 (mẫu 2k)</div>
+            <div id="seoKpiFlagged" class="text-2xl font-extrabold text-amber-300 font-mono mt-1">0</div>
+          </div>
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">IndexNow (Tổng URL đã ping)</div>
+            <div id="seoKpiPing" class="text-lg font-extrabold text-sky-300 font-mono mt-1">0 • ready</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2.5">
+            <h3 class="text-sm font-extrabold text-white border-b border-mhw-border pb-2">1. Link Copy Nhanh (Sitemaps / Feeds / llms.txt / Key)</h3>
+            <div id="seoQuickLinks" class="space-y-1.5 text-[11px] font-mono text-mhw-muted">Bấm "Làm mới SEO" để tải danh sách link.</div>
+          </div>
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2.5">
+            <h3 class="text-sm font-extrabold text-white border-b border-mhw-border pb-2">2. Ping IndexNow Thủ Công &amp; Nhật Ký</h3>
+            <textarea id="seoCustomUrls" rows="2" placeholder="Để trống = tự động lấy 100 URL mới nhất + 5 hub + 14 danh mục. Hoặc dán mỗi URL 1 dòng..." class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono"></textarea>
+            <pre id="seoPingOut" class="p-2.5 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-emerald-300 font-mono whitespace-pre-wrap">—</pre>
+            <div id="seoLogsBox" class="max-h-56 overflow-y-auto text-[11px] font-mono text-mhw-muted">Chưa có log IndexNow.</div>
+          </div>
+        </div>
+
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2 text-xs">
+          <h3 class="text-sm font-extrabold text-white">3. 14 Danh Mục Edge-SSR (/hurtownia/[slug]) &amp; 5 Hub Hreflang</h3>
+          <div id="seoCatsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-[11px]"></div>
         </div>
       </section>
 
@@ -4193,7 +4251,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
      */
     const UI = (() => {
       const switchTab = (tabName) => {
-        ['workspace', 'trends', 'vision', 'autopilot', 'autopilot-control', 'hothit', 'alerts', 'tools', 'settings', 'm1-ai', 'm2-tiktok'].forEach(t => {
+        ['workspace', 'trends', 'vision', 'autopilot', 'autopilot-control', 'hothit', 'alerts', 'tools', 'settings', 'm1-ai', 'm2-tiktok', 'seo-geo'].forEach(t => {
           const view = document.getElementById(`view-${t}`);
           if (view) view.classList.toggle('hidden', t !== tabName);
           const btn = document.getElementById(`tab-${t}`);
@@ -4210,6 +4268,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         if (tabName === 'settings') ToolSettings.load();
         if (tabName === 'm1-ai' && window.M1Hub) window.M1Hub.loadAll();
         if (tabName === 'm2-tiktok' && window.M2Hub) window.M2Hub.loadAll();
+        if (tabName === 'seo-geo' && window.SeoHub) window.SeoHub.loadStatus();
       };
 
       const openModal = (id) => document.getElementById(id).classList.remove('hidden');
@@ -6423,6 +6482,65 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           w.document.close();
           w.focus();
           w.print();
+        },
+      };
+
+      window.SeoHub = {
+        async loadStatus() {
+          const { data } = await ecoFetch('/api/seo/status');
+          if (!data?.ok) {
+            document.getElementById('seoPingOut').textContent = JSON.stringify(data || { error: 'failed' }, null, 2);
+            return;
+          }
+          const t = data.totals || {};
+          document.getElementById('seoKpiUrls').textContent = String(t.totalAllocatedUrls || 0).toLocaleString('pl-PL');
+          document.getElementById('seoKpiSkus').textContent = `${t.publishedProducts || 0} / ${t.sitemapChunks || 1}`;
+          document.getElementById('seoKpiFlagged').textContent = String(t.flaggedArt305InSample || 0);
+          const st = data.indexnow?.state || {};
+          document.getElementById('seoKpiPing').textContent = `${st.total_urls_pinged || 0} • ${st.last_status || 'ready'}`;
+
+          const ql = document.getElementById('seoQuickLinks');
+          ql.innerHTML = (data.quickLinks || []).map((x) => `
+            <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-mhw-bg border border-mhw-border">
+              <a href="${escEco(x.url)}" target="_blank" class="text-sky-300 hover:underline truncate">${escEco(x.label)}</a>
+              <button type="button" data-copy-url="${escEco(x.url)}" class="seo-copy-btn px-2 py-1 rounded bg-mhw-elevated border border-mhw-border text-white text-[10px] font-bold hover:border-mhw-lime shrink-0">Copy</button>
+            </div>`).join('');
+          ql.querySelectorAll('.seo-copy-btn').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const u = btn.getAttribute('data-copy-url') || '';
+              try { await navigator.clipboard.writeText(u); btn.textContent = '✓'; setTimeout(() => { btn.textContent = 'Copy'; }, 1200); } catch { prompt('Copy URL:', u); }
+            });
+          });
+
+          const catsBox = document.getElementById('seoCatsGrid');
+          const hubs = [
+            { label: '🇵🇱 Hub PL', url: '/pl/hurtownia-wolka-kosowska' },
+            { label: '🇩🇪 Hub DE', url: '/de/grosshandel-polen-wolka-kosowska' },
+            { label: '🇨🇿 Hub CS', url: '/cs/velkoobchod-polsko-wolka-kosowska' },
+            { label: '🇺🇦 Hub UK', url: '/uk/opt-vulka-kosovska' },
+            { label: '🇻🇳 Hub VI', url: '/vi/cho-si-wolka-kosowska-gom-hang' },
+          ];
+          catsBox.innerHTML = hubs.map((h) => `<a href="${escEco(h.url)}" target="_blank" class="p-2 rounded-lg bg-indigo-950/60 border border-indigo-700/60 text-indigo-200 font-bold hover:border-mhw-lime">${escEco(h.label)}</a>`).join('')
+            + (data.categories || []).map((cat) => `<a href="${escEco(cat.url)}" target="_blank" class="p-2 rounded-lg bg-mhw-bg border border-mhw-border text-white hover:border-mhw-lime flex justify-between gap-1"><span class="truncate">${escEco(cat.d1Category)}</span><span class="text-mhw-lime font-mono">${escEco(cat.count)}</span></a>`).join('');
+
+          const logsBox = document.getElementById('seoLogsBox');
+          const logs = data.indexnow?.logs || [];
+          if (!logs.length) {
+            logsBox.textContent = 'Chưa có lượt ping IndexNow nào.';
+          } else {
+            logsBox.innerHTML = `<table class="w-full text-left border-collapse"><thead><tr class="border-b border-mhw-border text-mhw-muted"><th class="py-1 pr-2">Nguồn</th><th class="pr-2">URL</th><th class="pr-2">HTTP</th><th>Trạng thái</th></tr></thead><tbody>${logs.map((l) => `<tr class="border-b border-mhw-border/40 text-white"><td class="py-1 pr-2">${escEco(l.trigger_source)}</td><td class="pr-2">${escEco(l.url_count)}</td><td class="pr-2">${escEco(l.http_status || '—')}</td><td class="${l.ok ? 'text-emerald-300' : 'text-rose-300'}">${l.ok ? 'OK' : 'ERR'}</td></tr>`).join('')}</tbody></table>`;
+          }
+        },
+        async pingNow() {
+          const raw = (document.getElementById('seoCustomUrls')?.value || '').trim();
+          const urls = raw ? raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+          document.getElementById('seoPingOut').textContent = 'Đang ping Bing / Yandex / Seznam / api.indexnow.org...';
+          const { data } = await ecoFetch('/api/seo/indexnow', {
+            method: 'POST',
+            body: JSON.stringify({ urls, triggerSource: 'manual_cc' }),
+          });
+          document.getElementById('seoPingOut').textContent = JSON.stringify(data, null, 2);
+          this.loadStatus();
         },
       };
     })();
