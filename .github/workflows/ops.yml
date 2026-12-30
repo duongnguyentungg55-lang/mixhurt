@@ -148,6 +148,7 @@ jobs:
 
   d1-backup-r2:
     name: D1 Backup -> private R2 mixhurt-backups
+    if: github.event_name == 'schedule' || inputs.action == 'all-safe'
     runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:

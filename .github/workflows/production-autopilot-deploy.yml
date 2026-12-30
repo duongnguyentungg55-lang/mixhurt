@@ -93,15 +93,39 @@ jobs:
         if: steps.cf.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          BODY=$(curl -fsSL --retry 3 --retry-delay 5 --max-time 20 -w "\n%{http_code}" "https://mixhurtwolka.shop")
-          CODE=$(echo "$BODY" | tail -n1)
-          echo "Storefront HTTP status: ${CODE}"
-          test "$CODE" -eq 200
-          if echo "$BODY" | grep -qiE 'ikonka\.eu|hurtowniawolka\.com|wolka-centrum\.eu|wolka24\.com|wolkahurt\.pl|wolkahurtownia\.pl|wukonghurtownia\.pl|ehurtwolka\.pl|centrumhurt\.pl|gdonline\.pl|e24wolka\.eu|asg3hurt\.com|hurtowniazabawek\.pl|hurtowniaprzemyslowa\.pl|wolkacentrum\.eu|media\.wukonghurtownia\.pl|MIXHURT_BRIDGE_TOKEN|api\.telegram\.org'; then
+          check_ct() {
+            local url="$1"
+            local expected_ct="$2"
+            local out="$3"
+            local meta
+            meta=$(curl -fsSL --retry 3 --retry-delay 5 --max-time 20 -D "${out}.hdr" -o "$out" -w "%{http_code}" "$url")
+            local ct
+            ct=$(grep -i '^content-type:' "${out}.hdr" | tail -n1 | tr -d '\r' | awk '{print tolower($0)}')
+            echo "$url -> HTTP ${meta} | ${ct}"
+            test "$meta" -eq 200
+            if ! echo "$ct" | grep -qi "$expected_ct"; then
+              echo "::error::Unexpected Content-Type for ${url}: got '${ct}', expected '${expected_ct}'"
+              head -n 5 "$out" || true
+              exit 1
+            fi
+          }
+
+          check_ct "https://mixhurtwolka.shop/" "text/html" /tmp/mhw-home.html
+          if grep -qiE 'ikonka\.eu|hurtowniawolka\.com|wolka-centrum\.eu|wolka24\.com|wolkahurt\.pl|wolkahurtownia\.pl|wukonghurtownia\.pl|ehurtwolka\.pl|centrumhurt\.pl|gdonline\.pl|e24wolka\.eu|asg3hurt\.com|hurtowniazabawek\.pl|hurtowniaprzemyslowa\.pl|wolkacentrum\.eu|media\.wukonghurtownia\.pl|MIXHURT_BRIDGE_TOKEN|api\.telegram\.org' /tmp/mhw-home.html; then
             echo "::error::Leaked domain or secret token detected in live homepage response!"
             exit 1
           fi
-          curl -fsS --max-time 15 "https://mixhurtwolka.shop/feeds/merkandi.xml" -o /tmp/merkandi.xml
+
+          check_ct "https://mixhurtwolka.shop/sitemap.xml" "xml" /tmp/mhw-sitemap.xml
+          head -n 1 /tmp/mhw-sitemap.xml | grep -q '<?xml' || { echo "::error::/sitemap.xml does not start with <?xml"; exit 1; }
+
+          check_ct "https://mixhurtwolka.shop/feeds/merkandi.xml" "xml" /tmp/merkandi.xml
+          head -n 1 /tmp/merkandi.xml | grep -q '<?xml' || { echo "::error::/feeds/merkandi.xml does not start with <?xml"; exit 1; }
           head -n 5 /tmp/merkandi.xml
-          rm -f /tmp/merkandi.xml
+
+          check_ct "https://mixhurtwolka.shop/pimg/extra-products.json" "json" /tmp/mhw-extra.json
+          check_ct "https://mixhurtwolka.shop/api/health" "json" /tmp/mhw-health.json
+          check_ct "https://mixhurtwolka.shop/api/products?limit=1" "json" /tmp/mhw-products.json
+
+          rm -f /tmp/mhw-home.html* /tmp/mhw-sitemap.xml* /tmp/merkandi.xml* /tmp/mhw-extra.json* /tmp/mhw-health.json* /tmp/mhw-products.json*
           echo "Smoke test PASSED."
