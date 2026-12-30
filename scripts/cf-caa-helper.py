@@ -135,7 +135,8 @@ def list_caa(zone_id: str, token: str, zone_name: str) -> list[dict]:
         log(f"ERROR: listing CAA for {zone_name} failed: {result.get('errors')}")
         sys.exit(8)
     records = result.get("result") or []
-    log(f"-- CAA for {zone_name}: {len(records)} record(s) --")
+    info = result.get("result_info") or {}
+    log(f"-- CAA for {zone_name}: {len(records)} record(s) (result_info={json.dumps(info, ensure_ascii=False)}) --")
     for r in records:
         log(f"  {r.get('type')} {r.get('name')} ttl={r.get('ttl')} content={r.get('content')!r}")
     return records
