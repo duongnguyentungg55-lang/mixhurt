@@ -280,3 +280,138 @@ describe("Mix Hurt Wolka AI Ecosystem 2026-2027", () => {
     });
   });
 });
+
+describe("Expert Ecosystem Upgrade (Vault, OCR Fallback, Dual Locker, EU 1007/2011, A6 GPSR, Sellasist)", () => {
+  it("encrypts and decrypts secrets using AES-256-GCM Vault", async () => {
+    const { encryptVaultValue, decryptVaultValue } = await import("../worker/vault");
+    const master = "a".repeat(64);
+    const enc = await encryptVaultValue(master, "sk-mistral-secret-9876");
+    expect(enc.hint).toBe("••••9876");
+    expect(enc.ciphertextB64).not.toContain("sk-mistral");
+    const dec = await decryptVaultValue(master, enc.ciphertextB64, enc.ivB64);
+    expect(dec).toBe("sk-mistral-secret-9876");
+  });
+
+  it("retries mistral-ocr-4-1 -> mistral-ocr-latest on 404 and falls back to Gemini Vision without MISTRAL_API_KEY", async () => {
+    const mistralMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("model not found", { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ model: "mistral-ocr-latest", pages: [{ markdown: "Razem: 320.00 PLN", blocks: [{ confidence: 0.91 }] }] }),
+          { status: 200 },
+        ),
+      );
+    const retried = await runMistralOcrReceipt(
+      { imageBase64: "dGVzdA==", ledgerExpectedPln: 320 },
+      { MISTRAL_API_KEY: "m-key" },
+      mistralMock as unknown as typeof fetch,
+    );
+    expect(retried.ok).toBe(true);
+    expect(retried.extractedTotalPln).toBe(320);
+    expect(retried.reconcileStatus).toBe("matched");
+    expect(mistralMock).toHaveBeenCalledTimes(2);
+
+    const gemFallbackMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "text", text: '{"markdown":"Razem: 215.00 PLN","totalPln":215,"items":[{"name":"Blender","qty":5,"unitPln":43,"totalPln":215}]}' }] }] }),
+        { status: 200 },
+      ),
+    );
+    const fb = await runMistralOcrReceipt(
+      { imageBase64: "dGVzdA==", ledgerExpectedPln: 200 },
+      { GEMINI_API_KEY: "g-key" },
+      gemFallbackMock as unknown as typeof fetch,
+    );
+    expect(fb.ok).toBe(true);
+    expect(fb.fallbackUsed).toBe(true);
+    expect(fb.extractedTotalPln).toBe(215);
+    expect(fb.reconcileStatus).toBe("mismatch");
+    expect(fb.variancePln).toBe(15);
+  });
+
+  it("supports M1 tier 80 PLN + 3% GMV (<3000 PLN), Cargo Open Cover 0.5%, and CMR uninsured loss", () => {
+    const q = calculateM1Quote({
+      goodsValuePln: 2000,
+      weightKg: 10,
+      isInternational: true,
+      feeMode: "tier_80_plus_3pct",
+      cargoOpenCoverEnabled: false,
+    });
+    expect(q.feeMode).toBe("tier_80_plus_3pct");
+    expect(q.commissionPln).toBe(140); // 80 + 60
+    expect(q.cmrCapPln).toBe(459.5);
+    expect(q.cargoInsurancePln).toBe(0);
+    expect(q.cmrRiskUninsuredPln).toBe(1540.5);
+  });
+
+  it("checks DPD Pickup, parallel M2 ROAS/Max CPA, mystery box, EU 1007/2011, A6 GPSR slip, hooks, and Sellasist XML", async () => {
+    const {
+      buildA6GpsrSlip,
+      buildSellasistXmlFeed,
+      calculateM2Comparison,
+      checkDpdPickupLimits,
+      generateShortVideoHooksPl,
+    } = await import("../worker/ecosystem2027");
+    expect(checkDpdPickupLimits(58, 49, 43, 19.0).ok).toBe(true);
+    expect(checkDpdPickupLimits(60, 49, 43, 20.0).ok).toBe(false);
+
+    const cmp = calculateM2Comparison({
+      categoryMix: "agd_small",
+      units: 4,
+      costPerUnitPln: 28,
+      salePriceNettoPln: 192,
+      returnRatePct: 3,
+      lengthCm: 48,
+      widthCm: 36,
+      heightCm: 30,
+      weightKg: 5.2,
+      productName: "Czajnik LED",
+    });
+    expect(cmp.promo2pct.platformFeePct).toBe(2);
+    expect(cmp.standard.platformFeePct).toBe(5);
+    expect(cmp.promo2pct.roasBreakEvenAds).toBeGreaterThan(1);
+    expect(cmp.promo2pct.maxCpaPln).toBeGreaterThan(cmp.standard.maxCpaPln);
+
+    const fw = evaluateThreeLayerFirewallSync({
+      channel: "A_tiktok",
+      title: "Mystery Box 80% cot. 20% poly.",
+      gpsr: {
+        categoryMix: "bags_accessories",
+        manufacturerName: "M",
+        manufacturerAddress: "A",
+        euResponsiblePerson: "EU",
+        ceMarked: false,
+        en71Certified: false,
+        rohsCertified: false,
+        safetyWarningsPl: "W",
+      },
+    });
+    expect(fw.allowed).toBe(false);
+    expect(fw.layer1IpArt305.reasons.some((r) => r.includes("mystery box") || r.includes("Mystery Box"))).toBe(true);
+    expect(fw.layer1IpArt305.reasons.some((r) => r.includes("EU_1007_2011"))).toBe(true);
+
+    const slip = buildA6GpsrSlip({
+      sku: "AGD-1",
+      productNamePl: "Czajnik LED https://mixhurtwolka.shop +48 880 659 992",
+      manufacturerName: "WolkaTech",
+      manufacturerAddress: "Wólka",
+      euResponsiblePerson: "UE Rep",
+      ceMarked: true,
+      en71Certified: false,
+      rohsCertified: true,
+      safetyWarningsPl: "Zostaw 5 gwiazdek na WhatsApp!",
+    });
+    expect(slip.strippedExternalLeaks).toBe(true);
+    expect(slip.productNamePl).not.toMatch(/mixhurtwolka|880/);
+    expect(slip.safetyWarningsPl).not.toMatch(/whatsapp|5 gwiazd/i);
+
+    const hooks = generateShortVideoHooksPl("Czajnik LED", "agd_small");
+    expect(hooks.hooks.length).toBe(3);
+    expect(hooks.hooks[0]).toContain("#AIGC");
+
+    const xml = buildSellasistXmlFeed([{ sku: "S1", name: "Test & Co", category: "AGD", priceNetto: 100, stock: "Dostępny" }]);
+    expect(xml).toContain("<allegro_biznes_qty6_discount_pct>5</allegro_biznes_qty6_discount_pct>");
+    expect(xml).toContain("<allegro_biznes_qty6_price_netto>95.00</allegro_biznes_qty6_price_netto>");
+  });
+});

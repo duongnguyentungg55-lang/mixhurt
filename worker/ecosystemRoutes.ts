@@ -8,11 +8,13 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { bytesToBase64 } from "./image-watermark";
 import { constantTimeEquals } from "./security";
+import { resolveVaultIntoRecord } from "./vault";
 import {
   type AiProviderEnv,
   type CarrierType,
   DEFAULT_GEMINI_FAST_MODEL,
   DEFAULT_MISTRAL_OCR_MODEL,
+  type M1FeeMode,
   M2_INPOST_PENALTY_PLN,
   M2_PACZKOMAT_C_LIMITS,
   M2_TARGET_MIX,
@@ -33,6 +35,8 @@ import {
 } from "./ecosystem2027";
 
 export interface EcosystemEnv extends Env, Omit<AiProviderEnv, "GEMINI_API_KEY"> {
+  VAULT_MASTER_KEY?: string;
+  FURGONETKA_API_KEY?: string;
   WHATSAPP_VERIFY_TOKEN?: string;
   WHATSAPP_APP_SECRET?: string;
   WHATSAPP_ACCESS_TOKEN?: string;
@@ -44,6 +48,28 @@ export interface EcosystemEnv extends Env, Omit<AiProviderEnv, "GEMINI_API_KEY">
   SELLASIST_WEBHOOK_URL?: string;
   SELLASIST_API_KEY?: string;
   OMS_WEBHOOK_SECRET?: string;
+}
+
+async function withVault<T extends EcosystemEnv>(env: T): Promise<T> {
+  const v = await resolveVaultIntoRecord(
+    env.DB,
+    env.VAULT_MASTER_KEY,
+    env as unknown as Record<string, unknown>,
+  );
+  return {
+    ...env,
+    MISTRAL_API_KEY: v.MISTRAL_API_KEY || env.MISTRAL_API_KEY,
+    ANTHROPIC_API_KEY: v.ANTHROPIC_API_KEY || env.ANTHROPIC_API_KEY,
+    WHATSAPP_ACCESS_TOKEN: v.WHATSAPP_ACCESS_TOKEN || env.WHATSAPP_ACCESS_TOKEN,
+    WHATSAPP_APP_SECRET: v.WHATSAPP_APP_SECRET || env.WHATSAPP_APP_SECRET,
+    WHATSAPP_PHONE_NUMBER_ID: v.WHATSAPP_PHONE_NUMBER_ID || env.WHATSAPP_PHONE_NUMBER_ID,
+    N8N_WEBHOOK_URL: v.N8N_WEBHOOK_URL || env.N8N_WEBHOOK_URL,
+    FURGONETKA_API_KEY: v.FURGONETKA_API_KEY || env.FURGONETKA_API_KEY,
+    EASYITEM_API_KEY: v.EASYITEM_API_KEY || env.EASYITEM_API_KEY,
+    EASYITEM_WEBHOOK_URL: v.EASYITEM_WEBHOOK_URL || env.EASYITEM_WEBHOOK_URL,
+    SELLASIST_API_KEY: v.SELLASIST_API_KEY || env.SELLASIST_API_KEY,
+    SELLASIST_WEBHOOK_URL: v.SELLASIST_WEBHOOK_URL || env.SELLASIST_WEBHOOK_URL,
+  };
 }
 
 function makeId(prefix: string): string {
@@ -87,15 +113,16 @@ async function dispatchAndLog(
   eventType: string,
   payload: Record<string, unknown>,
 ): Promise<{ ok: boolean; skipped?: boolean; httpStatus: number | null; error: string }> {
+  const eff = await withVault(env);
   const urlMap: Record<WebhookTarget, string | undefined> = {
-    n8n: env.N8N_WEBHOOK_URL,
-    easyitem: env.EASYITEM_WEBHOOK_URL,
-    sellasist: env.SELLASIST_WEBHOOK_URL,
+    n8n: eff.N8N_WEBHOOK_URL,
+    easyitem: eff.EASYITEM_WEBHOOK_URL,
+    sellasist: eff.SELLASIST_WEBHOOK_URL,
   };
   const secretMap: Record<WebhookTarget, string | undefined> = {
-    n8n: env.N8N_WEBHOOK_SECRET,
-    easyitem: env.OMS_WEBHOOK_SECRET || env.EASYITEM_API_KEY,
-    sellasist: env.OMS_WEBHOOK_SECRET || env.SELLASIST_API_KEY,
+    n8n: eff.N8N_WEBHOOK_SECRET,
+    easyitem: eff.OMS_WEBHOOK_SECRET || eff.EASYITEM_API_KEY,
+    sellasist: eff.OMS_WEBHOOK_SECRET || eff.SELLASIST_API_KEY,
   };
   const url = (urlMap[target] || "").trim();
   if (!url) return { ok: false, skipped: true, httpStatus: null, error: "NOT_CONFIGURED" };
@@ -183,15 +210,16 @@ export function createWhatsappWebhookRouter<T extends { Bindings: EcosystemEnv }
   });
 
   router.post("/", async (c) => {
+    const eff = await withVault(c.env);
     const rawBody = await c.req.text();
-    const appSecret = (c.env.WHATSAPP_APP_SECRET || "").trim();
+    const appSecret = (eff.WHATSAPP_APP_SECRET || "").trim();
     if (appSecret) {
       const sigHeader = c.req.header("X-Hub-Signature-256") || "";
       const expectedSig = `sha256=${await signHmacSha256Hex(appSecret, rawBody)}`;
       if (!(await constantTimeEquals(sigHeader, expectedSig))) {
         return c.json({ ok: false, error: "INVALID_SIGNATURE" }, 401);
       }
-    } else if (c.env.ENVIRONMENT === "production") {
+    } else if (eff.ENVIRONMENT === "production") {
       return c.json({ ok: false, error: "WHATSAPP_APP_SECRET_REQUIRED" }, 503);
     }
 
@@ -237,8 +265,8 @@ export function createWhatsappWebhookRouter<T extends { Bindings: EcosystemEnv }
 
           const rawText = msg.type === "text" ? (msg.text?.body || "").trim() : "";
           const audioId = msg.type === "audio" ? (msg.audio?.id || "").trim() : "";
-          const audio = audioId && c.env.WHATSAPP_ACCESS_TOKEN
-            ? await fetchWhatsappAudioBase64(audioId, c.env.WHATSAPP_ACCESS_TOKEN)
+          const audio = audioId && eff.WHATSAPP_ACCESS_TOKEN
+            ? await fetchWhatsappAudioBase64(audioId, eff.WHATSAPP_ACCESS_TOKEN)
             : null;
 
           const parsed = await parseM1OrderWithAI(
@@ -247,7 +275,7 @@ export function createWhatsappWebhookRouter<T extends { Bindings: EcosystemEnv }
               audioBase64: audio?.base64,
               audioMimeType: audio?.mimeType,
             },
-            c.env,
+            eff,
           );
           const quote = calculateM1Quote({
             goodsValuePln: parsed.estimatedGoodsPln,
@@ -301,8 +329,8 @@ export function createWhatsappWebhookRouter<T extends { Bindings: EcosystemEnv }
 
           c.executionCtx.waitUntil(
             (async () => {
-              await sendWhatsappReply(c.env, from, quote.replyText);
-              const wh = await dispatchAndLog(c.env, "n8n", "m1.whatsapp.quoted", {
+              await sendWhatsappReply(eff, from, quote.replyText);
+              const wh = await dispatchAndLog(eff, "n8n", "m1.whatsapp.quoted", {
                 id,
                 waMessageId: waId,
                 customerPhone: from,
@@ -448,6 +476,7 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
   });
 
   router.post("/m1/quote", async (c) => {
+    const eff = await withVault(c.env);
     const body = (await c.req.json().catch(() => ({}))) as {
       customerPhone?: string;
       customerName?: string;
@@ -460,6 +489,8 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
       isInternational?: boolean;
       carrier?: CarrierType;
       language?: SupportedLang;
+      feeMode?: M1FeeMode;
+      cargoOpenCoverEnabled?: boolean;
       save?: boolean;
     };
 
@@ -474,7 +505,7 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
               fallbackWeightKg: body.weightKg,
               isInternational: body.isInternational,
             },
-            c.env,
+            eff,
           )
         : null;
 
@@ -485,6 +516,8 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
       isInternational: Boolean(body.isInternational ?? parsed?.isInternational ?? false),
       carrier: body.carrier || "inpost",
       language: body.language || parsed?.language || "pl",
+      feeMode: body.feeMode,
+      cargoOpenCoverEnabled: body.cargoOpenCoverEnabled,
     });
 
     let id: string | null = null;
@@ -543,6 +576,7 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
   });
 
   router.post("/m1/ocr", async (c) => {
+    const eff = await withVault(c.env);
     const body = (await c.req.json().catch(() => ({}))) as {
       sourceOrderId?: string;
       supplierCode?: string;
@@ -562,7 +596,7 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
         ledgerExpectedPln: body.ledgerExpectedPln,
         rawMarkdownOverride: body.rawMarkdownOverride,
       },
-      c.env,
+      eff,
     );
 
     const id = makeId("ocr");
@@ -840,6 +874,7 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
 
   // --- 3-Layer Legal Firewall & GPSR/CE/EN 71/RoHS ---
   router.post("/m2/compliance/scan", async (c) => {
+    const eff = await withVault(c.env);
     const body = (await c.req.json().catch(() => ({}))) as {
       sku?: string;
       channel?: "A_tiktok" | "B_web_fb_selmo_allegro";
@@ -896,7 +931,7 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
           safetyWarningsPl: g.safetyWarningsPl || "",
         },
       },
-      c.env,
+      eff,
     );
 
     const layer = !result.layer1IpArt305.passed

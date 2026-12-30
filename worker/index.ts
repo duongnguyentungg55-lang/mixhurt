@@ -73,6 +73,10 @@ import {
   createPublicComplianceRouter,
   createWhatsappWebhookRouter,
 } from "./ecosystemRoutes";
+import {
+  createEcosystemExpertAdminRouter,
+  createSellasistFeedRouter,
+} from "./ecosystemExpertRoutes";
 
 type AppEnv = Env & {
   GEMINI_API_KEY?: string;
@@ -80,6 +84,8 @@ type AppEnv = Env & {
   MISTRAL_API_KEY?: string;
   MISTRAL_OCR_MODEL?: string;
   M1_AI_MODEL?: string;
+  VAULT_MASTER_KEY?: string;
+  FURGONETKA_API_KEY?: string;
   WHATSAPP_VERIFY_TOKEN?: string;
   WHATSAPP_APP_SECRET?: string;
   WHATSAPP_ACCESS_TOKEN?: string;
@@ -1363,6 +1369,8 @@ app.route(
 app.route("/api/webhooks/whatsapp", createWhatsappWebhookRouter<{ Bindings: AppEnv }>());
 app.route("/api/compliance", createPublicComplianceRouter<{ Bindings: AppEnv }>());
 app.route("/api/admin", createEcosystemAdminRouter<{ Bindings: AppEnv }>(adminAlertGuard));
+app.route("/api/admin", createEcosystemExpertAdminRouter<{ Bindings: AppEnv }>(adminAlertGuard));
+app.route("/feeds", createSellasistFeedRouter<{ Bindings: AppEnv }>());
 
 async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
   if (await hasValidAdminApiKey(c, [c.env.SCRAPER_INGEST_API_KEY, c.env.BRAIN_API_KEY, c.env.BOT_API_TOKEN])) {

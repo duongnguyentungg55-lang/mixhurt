@@ -70,7 +70,7 @@ export function round2(val: number): number {
 export const M1_COMMISSION_RATE = 0.05; // 5% GMV
 export const M1_PACKING_FEE_PLN = 60.0; // Fixed 60 PLN per shipment/consolidation
 export const M1_CMR_CAP_PLN_PER_KG = 45.95; // 8.33 SDR/kg
-export const M1_CARGO_INSURANCE_RATE = 0.006; // 0.6% of goods value (min 15 PLN) when > CMR cap
+export const M1_CARGO_INSURANCE_RATE = 0.005; // 0.5% GMV Cargo Open Cover when > CMR cap
 export const M1_CARGO_INSURANCE_MIN_PLN = 15.0;
 export const M1_INPOST_FREE_PICKUP_MIN_PARCELS = 5;
 
@@ -128,6 +128,8 @@ export function detectOrderLanguage(text: string): SupportedLang {
   return "pl";
 }
 
+export type M1FeeMode = "standard_5pct" | "tier_80_plus_3pct";
+
 export interface M1QuoteInput {
   goodsValuePln: number;
   weightKg: number;
@@ -135,13 +137,17 @@ export interface M1QuoteInput {
   isInternational?: boolean;
   carrier?: CarrierType;
   language?: SupportedLang;
+  feeMode?: M1FeeMode;
+  cargoOpenCoverEnabled?: boolean;
 }
 
 export interface M1QuoteResult {
   language: SupportedLang;
   carrier: CarrierType;
+  feeMode: M1FeeMode;
   goodsValuePln: number;
   commissionRatePct: number;
+  commissionFixedPln: number;
   commissionPln: number;
   packingFeePln: number;
   weightKg: number;
@@ -149,7 +155,9 @@ export interface M1QuoteResult {
   isInternational: boolean;
   cmrCapPlnPerKg: number;
   cmrCapPln: number;
+  cmrRiskUninsuredPln: number;
   cargoInsuranceRequired: boolean;
+  cargoOpenCoverEnabled: boolean;
   cargoExcessPln: number;
   cargoInsurancePln: number;
   inpostFreePickup: boolean;
@@ -167,15 +175,23 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
       ? input.carrier
       : "inpost";
   const language: SupportedLang = input.language || "pl";
+  const useTier = input.feeMode === "tier_80_plus_3pct" && goodsValuePln < 3000;
+  const feeMode: M1FeeMode = useTier ? "tier_80_plus_3pct" : "standard_5pct";
 
-  const commissionPln = round2(goodsValuePln * M1_COMMISSION_RATE);
+  const commissionFixedPln = useTier ? 80.0 : 0;
+  const commissionRatePct = useTier ? 3 : 5;
+  const commissionPln = round2(commissionFixedPln + goodsValuePln * (commissionRatePct / 100));
   const packingFeePln = M1_PACKING_FEE_PLN;
   const cmrCapPln = round2(weightKg * M1_CMR_CAP_PLN_PER_KG);
   const cargoExcessPln = isInternational && goodsValuePln > cmrCapPln ? round2(goodsValuePln - cmrCapPln) : 0;
   const cargoInsuranceRequired = cargoExcessPln > 0;
-  const cargoInsurancePln = cargoInsuranceRequired
-    ? round2(Math.max(M1_CARGO_INSURANCE_MIN_PLN, goodsValuePln * M1_CARGO_INSURANCE_RATE))
-    : 0;
+  const cargoOpenCoverEnabled =
+    input.cargoOpenCoverEnabled !== undefined ? Boolean(input.cargoOpenCoverEnabled) : cargoInsuranceRequired;
+  const cargoInsurancePln =
+    cargoInsuranceRequired && cargoOpenCoverEnabled
+      ? round2(Math.max(M1_CARGO_INSURANCE_MIN_PLN, goodsValuePln * M1_CARGO_INSURANCE_RATE))
+      : 0;
+  const cmrRiskUninsuredPln = cargoInsuranceRequired && !cargoOpenCoverEnabled ? cargoExcessPln : 0;
   const inpostFreePickup = carrier === "inpost" && parcelCount >= M1_INPOST_FREE_PICKUP_MIN_PARCELS;
   const totalQuotePln = round2(goodsValuePln + commissionPln + packingFeePln + cargoInsurancePln);
 
@@ -185,19 +201,22 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
       ? `InPost: ${parcelCount}/5 (need ${M1_INPOST_FREE_PICKUP_MIN_PARCELS - parcelCount} more for free pickup)`
       : `Carrier: ${carrier}`;
 
+  const feeLabel = useTier ? "80 PLN + 3%" : "5%";
   const templates: Record<SupportedLang, string> = {
-    pl: `Wycena M1 Mix Hurt Wolka: Towar ${goodsValuePln.toFixed(2)} PLN + prowizja 5% (${commissionPln.toFixed(2)} PLN) + pakowanie (${packingFeePln.toFixed(2)} PLN)${cargoInsuranceRequired ? ` + ubezp. Cargo (${cargoInsurancePln.toFixed(2)} PLN, limit CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
-    de: `Angebot M1 Mix Hurt Wolka: Ware ${goodsValuePln.toFixed(2)} PLN + 5% Provision (${commissionPln.toFixed(2)} PLN) + Verpackung (${packingFeePln.toFixed(2)} PLN)${cargoInsuranceRequired ? ` + Cargo-Versicherung (${cargoInsurancePln.toFixed(2)} PLN, CMR-Limit ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
-    cz: `Nabídka M1 Mix Hurt Wolka: Zboží ${goodsValuePln.toFixed(2)} PLN + provize 5% (${commissionPln.toFixed(2)} PLN) + balení (${packingFeePln.toFixed(2)} PLN)${cargoInsuranceRequired ? ` + pojištění Cargo (${cargoInsurancePln.toFixed(2)} PLN, limit CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
-    ua: `Розрахунок M1 Mix Hurt Wolka: Товар ${goodsValuePln.toFixed(2)} PLN + комісія 5% (${commissionPln.toFixed(2)} PLN) + пакування (${packingFeePln.toFixed(2)} PLN)${cargoInsuranceRequired ? ` + страхування Cargo (${cargoInsurancePln.toFixed(2)} PLN, ліміт CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
-    vi: `Báo giá M1 Mix Hurt Wolka: Tiền hàng ${goodsValuePln.toFixed(2)} PLN + phí gom 5% (${commissionPln.toFixed(2)} PLN) + đóng kiện (${packingFeePln.toFixed(2)} PLN)${cargoInsuranceRequired ? ` + bảo hiểm Cargo (${cargoInsurancePln.toFixed(2)} PLN, vượt trần CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
+    pl: `Wycena M1 Mix Hurt Wolka: Towar ${goodsValuePln.toFixed(2)} PLN + prowizja ${feeLabel} (${commissionPln.toFixed(2)} PLN) + pakowanie (${packingFeePln.toFixed(2)} PLN)${cargoInsurancePln > 0 ? ` + Cargo Open Cover 0,5% (${cargoInsurancePln.toFixed(2)} PLN, limit CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
+    de: `Angebot M1 Mix Hurt Wolka: Ware ${goodsValuePln.toFixed(2)} PLN + ${feeLabel} Provision (${commissionPln.toFixed(2)} PLN) + Verpackung (${packingFeePln.toFixed(2)} PLN)${cargoInsurancePln > 0 ? ` + Cargo Open Cover 0,5% (${cargoInsurancePln.toFixed(2)} PLN, CMR-Limit ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
+    cz: `Nabídka M1 Mix Hurt Wolka: Zboží ${goodsValuePln.toFixed(2)} PLN + provize ${feeLabel} (${commissionPln.toFixed(2)} PLN) + balení (${packingFeePln.toFixed(2)} PLN)${cargoInsurancePln > 0 ? ` + Cargo Open Cover 0,5% (${cargoInsurancePln.toFixed(2)} PLN, limit CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
+    ua: `Розрахунок M1 Mix Hurt Wolka: Товар ${goodsValuePln.toFixed(2)} PLN + комісія ${feeLabel} (${commissionPln.toFixed(2)} PLN) + пакування (${packingFeePln.toFixed(2)} PLN)${cargoInsurancePln > 0 ? ` + Cargo Open Cover 0,5% (${cargoInsurancePln.toFixed(2)} PLN, ліміт CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
+    vi: `Báo giá M1 Mix Hurt Wolka: Tiền hàng ${goodsValuePln.toFixed(2)} PLN + phí gom ${feeLabel} (${commissionPln.toFixed(2)} PLN) + đóng kiện (${packingFeePln.toFixed(2)} PLN)${cargoInsurancePln > 0 ? ` + bảo hiểm Cargo Open Cover 0,5% (${cargoInsurancePln.toFixed(2)} PLN, vượt trần CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
   };
 
   return {
     language,
     carrier,
+    feeMode,
     goodsValuePln,
-    commissionRatePct: 5,
+    commissionRatePct,
+    commissionFixedPln,
     commissionPln,
     packingFeePln,
     weightKg,
@@ -205,7 +224,9 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
     isInternational,
     cmrCapPlnPerKg: M1_CMR_CAP_PLN_PER_KG,
     cmrCapPln,
+    cmrRiskUninsuredPln,
     cargoInsuranceRequired,
+    cargoOpenCoverEnabled,
     cargoExcessPln,
     cargoInsurancePln,
     inpostFreePickup,
@@ -424,6 +445,13 @@ export interface MistralOcrResult {
   extractedTotalPln: number | null;
   variancePln: number | null;
   reconcileStatus: "matched" | "mismatch" | "pending_review" | "error";
+  fallbackUsed?: boolean;
+  structuredInvoice?: {
+    supplierName?: string;
+    invoiceDate?: string;
+    items?: Array<{ name: string; qty: number; unitPln: number; totalPln: number }>;
+    totalPln?: number | null;
+  } | null;
   error?: string;
 }
 
@@ -447,6 +475,95 @@ export function extractTotalPlnFromMarkdown(markdown: string): number | null {
   return best;
 }
 
+async function structureInvoiceWithGemini(
+  markdown: string,
+  env: AiProviderEnv,
+  fetchImpl: typeof fetch,
+): Promise<MistralOcrResult["structuredInvoice"]> {
+  if (!markdown.trim() || (!env.GEMINI_API_KEY?.trim() && !env.ANTHROPIC_API_KEY?.trim())) return null;
+  const ai = await runFastEcosystemAI(
+    [
+      {
+        type: "text",
+        text: `Extract structured wholesale invoice fields from this OCR markdown. Return ONLY JSON: {"supplierName":"","invoiceDate":"","items":[{"name":"","qty":1,"unitPln":0,"totalPln":0}],"totalPln":null}.\n\n${markdown.slice(0, 6000)}`,
+      },
+    ],
+    "Extract receipt line items and total PLN as strict JSON only.",
+    env,
+    { fetchImpl, responseJson: true },
+  );
+  if (!ai.ok) return null;
+  try {
+    const cleaned = ai.text.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
+    return JSON.parse(cleaned) as MistralOcrResult["structuredInvoice"];
+  } catch {
+    return null;
+  }
+}
+
+async function runGeminiVisionOcrFallback(
+  input: { imageBase64?: string; imageMimeType?: string; imageUrl?: string },
+  env: AiProviderEnv,
+  reconcile: (total: number | null) => { variancePln: number | null; status: "matched" | "mismatch" | "pending_review" },
+  fetchImpl: typeof fetch,
+  reason: string,
+): Promise<MistralOcrResult | null> {
+  if (!env.GEMINI_API_KEY?.trim() && !env.ANTHROPIC_API_KEY?.trim()) return null;
+  if (!input.imageBase64) return null;
+
+  const ai = await runFastEcosystemAI(
+    [
+      { type: "image", data: input.imageBase64, mime_type: input.imageMimeType || "image/jpeg" },
+      {
+        type: "text",
+        text:
+          `Read this handwritten/thermal Wólka Kosowska wholesale receipt using Vision OCR. ` +
+          `Return ONLY valid JSON: {"markdown":"full transcribed lines","supplierName":"","invoiceDate":"","items":[{"name":"","qty":1,"unitPln":0,"totalPln":0}],"totalPln":0}.`,
+      },
+    ],
+    "Multimodal receipt OCR specialist for Polish/Vietnamese wholesale slips. Strict JSON only.",
+    env,
+    { fetchImpl, responseJson: true },
+  );
+  if (!ai.ok) return null;
+  try {
+    const cleaned = ai.text.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
+    const parsed = JSON.parse(cleaned) as {
+      markdown?: string;
+      supplierName?: string;
+      invoiceDate?: string;
+      items?: Array<{ name: string; qty: number; unitPln: number; totalPln: number }>;
+      totalPln?: number;
+    };
+    const rawMarkdown = String(parsed.markdown || "").trim() || cleaned;
+    const total =
+      typeof parsed.totalPln === "number" && Number.isFinite(parsed.totalPln) && parsed.totalPln > 0
+        ? round2(parsed.totalPln)
+        : extractTotalPlnFromMarkdown(rawMarkdown);
+    const { variancePln, status } = reconcile(total);
+    return {
+      ok: true,
+      model: `${ai.model} (vision-fallback)`,
+      rawMarkdown,
+      blocks: [],
+      confidenceAvg: null,
+      extractedTotalPln: total,
+      variancePln,
+      reconcileStatus: status,
+      fallbackUsed: true,
+      structuredInvoice: {
+        supplierName: parsed.supplierName || "",
+        invoiceDate: parsed.invoiceDate || "",
+        items: Array.isArray(parsed.items) ? parsed.items.slice(0, 50) : [],
+        totalPln: total,
+      },
+      error: reason ? `fallback_from: ${reason}` : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function runMistralOcrReceipt(
   input: {
     imageUrl?: string;
@@ -458,7 +575,7 @@ export async function runMistralOcrReceipt(
   env: AiProviderEnv,
   fetchImpl: typeof fetch = fetch,
 ): Promise<MistralOcrResult> {
-  const model = assertAllowedModel(env.MISTRAL_OCR_MODEL || DEFAULT_MISTRAL_OCR_MODEL);
+  const configuredModel = assertAllowedModel(env.MISTRAL_OCR_MODEL || DEFAULT_MISTRAL_OCR_MODEL);
   const expected =
     input.ledgerExpectedPln !== undefined && input.ledgerExpectedPln !== null && Number.isFinite(Number(input.ledgerExpectedPln))
       ? round2(Number(input.ledgerExpectedPln))
@@ -473,30 +590,35 @@ export async function runMistralOcrReceipt(
   if (input.rawMarkdownOverride) {
     const total = extractTotalPlnFromMarkdown(input.rawMarkdownOverride);
     const { variancePln, status } = reconcile(total);
+    const structuredInvoice = await structureInvoiceWithGemini(input.rawMarkdownOverride, env, fetchImpl);
     return {
       ok: true,
-      model: `${model} (manual-text)`,
+      model: `${configuredModel} (manual-text)`,
       rawMarkdown: input.rawMarkdownOverride,
       blocks: [],
       confidenceAvg: null,
       extractedTotalPln: total,
       variancePln,
       reconcileStatus: status,
+      fallbackUsed: false,
+      structuredInvoice,
     };
   }
 
   const apiKey = (env.MISTRAL_API_KEY || "").trim();
   if (!apiKey) {
+    const fallback = await runGeminiVisionOcrFallback(input, env, reconcile, fetchImpl, "Missing MISTRAL_API_KEY");
+    if (fallback) return fallback;
     return {
       ok: false,
-      model,
+      model: configuredModel,
       rawMarkdown: "",
       blocks: [],
       confidenceAvg: null,
       extractedTotalPln: null,
       variancePln: null,
       reconcileStatus: "error",
-      error: "Missing MISTRAL_API_KEY",
+      error: "Missing MISTRAL_API_KEY (and no imageBase64 for Gemini Vision fallback)",
     };
   }
 
@@ -508,7 +630,7 @@ export async function runMistralOcrReceipt(
   if (!documentUrl) {
     return {
       ok: false,
-      model,
+      model: configuredModel,
       rawMarkdown: "",
       blocks: [],
       confidenceAvg: null,
@@ -519,88 +641,100 @@ export async function runMistralOcrReceipt(
     };
   }
 
-  try {
-    const res = await fetchImpl("https://api.mistral.ai/v1/ocr", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        document: {
-          type: documentUrl.startsWith("data:application/pdf") || /\.pdf(\?|$)/i.test(documentUrl) ? "document_url" : "image_url",
-          ...(documentUrl.startsWith("data:application/pdf") || /\.pdf(\?|$)/i.test(documentUrl)
-            ? { document_url: documentUrl }
-            : { image_url: documentUrl }),
+  const modelsToTry =
+    configuredModel === "mistral-ocr-latest" ? [configuredModel] : [configuredModel, "mistral-ocr-latest"];
+  let lastErr = "";
+
+  for (const model of modelsToTry) {
+    try {
+      const res = await fetchImpl("https://api.mistral.ai/v1/ocr", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
         },
-        include_blocks: true,
-        confidence_scores_granularity: "block",
-        table_format: "markdown",
-      }),
-    });
+        body: JSON.stringify({
+          model,
+          document: {
+            type: documentUrl.startsWith("data:application/pdf") || /\.pdf(\?|$)/i.test(documentUrl) ? "document_url" : "image_url",
+            ...(documentUrl.startsWith("data:application/pdf") || /\.pdf(\?|$)/i.test(documentUrl)
+              ? { document_url: documentUrl }
+              : { image_url: documentUrl }),
+          },
+          include_blocks: true,
+          confidence_scores_granularity: "block",
+          table_format: "markdown",
+        }),
+      });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      return {
-        ok: false,
-        model,
-        rawMarkdown: "",
-        blocks: [],
-        confidenceAvg: null,
-        extractedTotalPln: null,
-        variancePln: null,
-        reconcileStatus: "error",
-        error: `Mistral OCR HTTP ${res.status}: ${errText.slice(0, 300)}`,
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        lastErr = `Mistral OCR HTTP ${res.status} (${model}): ${errText.slice(0, 200)}`;
+        if ((res.status === 400 || res.status === 404) && model !== "mistral-ocr-latest") {
+          continue; // Auto-retry mistral-ocr-latest on slug error
+        }
+        break;
+      }
+
+      const data = (await res.json()) as {
+        model?: string;
+        pages?: Array<{
+          markdown?: string;
+          blocks?: Array<{ confidence?: number; [k: string]: unknown }>;
+          confidence_scores?: { average_page_confidence_score?: number };
+        }>;
       };
+      const pages = data.pages || [];
+      const rawMarkdown = pages.map((p) => p.markdown || "").join("\n\n---\n\n").trim();
+      const blocks = pages.flatMap((p) => p.blocks || []);
+      const confScores = blocks
+        .map((b) => (typeof b.confidence === "number" ? b.confidence : null))
+        .filter((n): n is number => n !== null);
+      const confidenceAvg = confScores.length
+        ? round2(confScores.reduce((a, b) => a + b, 0) / confScores.length)
+        : pages[0]?.confidence_scores?.average_page_confidence_score !== undefined
+          ? round2(pages[0].confidence_scores.average_page_confidence_score)
+          : null;
+
+      const structuredInvoice = await structureInvoiceWithGemini(rawMarkdown, env, fetchImpl);
+      const extractedTotalPln =
+        typeof structuredInvoice?.totalPln === "number" && structuredInvoice.totalPln > 0
+          ? round2(structuredInvoice.totalPln)
+          : extractTotalPlnFromMarkdown(rawMarkdown);
+      const { variancePln, status } = reconcile(extractedTotalPln);
+
+      return {
+        ok: true,
+        model: data.model || model,
+        rawMarkdown,
+        blocks: blocks.slice(0, 100),
+        confidenceAvg,
+        extractedTotalPln,
+        variancePln,
+        reconcileStatus: status,
+        fallbackUsed: false,
+        structuredInvoice,
+      };
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : "network_error";
+      break;
     }
-
-    const data = (await res.json()) as {
-      model?: string;
-      pages?: Array<{
-        markdown?: string;
-        blocks?: Array<{ confidence?: number; [k: string]: unknown }>;
-        confidence_scores?: { average_page_confidence_score?: number };
-      }>;
-    };
-    const pages = data.pages || [];
-    const rawMarkdown = pages.map((p) => p.markdown || "").join("\n\n---\n\n").trim();
-    const blocks = pages.flatMap((p) => p.blocks || []);
-    const confScores = blocks
-      .map((b) => (typeof b.confidence === "number" ? b.confidence : null))
-      .filter((n): n is number => n !== null);
-    const confidenceAvg = confScores.length
-      ? round2(confScores.reduce((a, b) => a + b, 0) / confScores.length)
-      : pages[0]?.confidence_scores?.average_page_confidence_score !== undefined
-        ? round2(pages[0].confidence_scores.average_page_confidence_score)
-        : null;
-
-    const extractedTotalPln = extractTotalPlnFromMarkdown(rawMarkdown);
-    const { variancePln, status } = reconcile(extractedTotalPln);
-
-    return {
-      ok: true,
-      model: data.model || model,
-      rawMarkdown,
-      blocks: blocks.slice(0, 100),
-      confidenceAvg,
-      extractedTotalPln,
-      variancePln,
-      reconcileStatus: status,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      model,
-      rawMarkdown: "",
-      blocks: [],
-      confidenceAvg: null,
-      extractedTotalPln: null,
-      variancePln: null,
-      reconcileStatus: "error",
-      error: err instanceof Error ? err.message : "network_error",
-    };
   }
+
+  const fallback = await runGeminiVisionOcrFallback(input, env, reconcile, fetchImpl, lastErr);
+  if (fallback) return fallback;
+
+  return {
+    ok: false,
+    model: configuredModel,
+    rawMarkdown: "",
+    blocks: [],
+    confidenceAvg: null,
+    extractedTotalPln: null,
+    variancePln: null,
+    reconcileStatus: "error",
+    error: lastErr || "Mistral OCR failed",
+  };
 }
 
 // ============================================================================
@@ -828,7 +962,10 @@ export function generateMultipackTiers(input: {
 // ============================================================================
 
 const ART305_PWP_BANNED_RE =
-  /\b(?:dupe|1\s*:\s*1|replika|replica|podróbka|podrobka|fake|mirror\s*quality|aaa\+|aa\+|a\+\+|premium\s*fake|klon|inspired\s*by|louis\s*vuitton|gucci|chanel|dior|prada|hermes|hermès|balenciaga|burberry|fendi|versace|nike|adidas|puma|jordan|yeezy|monogram|disney|mickey|minnie|pokemon|pokémon|pikachu|sanrio|hello\s*kitty|kuromi|lego|marvel|spider-?man|barbie|harry\s*potter|naruto|paw\s*patrol|psi\s*patrol)\b/i;
+  /\b(?:dupe|1\s*:\s*1|replika|replica|podróbka|podrobka|fake|mirror\s*quality|aaa\+|aa\+|a\+\+|premium\s*fake|klon|inspired\s*by|mystery\s*box|louis\s*vuitton|gucci|chanel|dior|prada|hermes|hermès|balenciaga|burberry|fendi|versace|nike|adidas|puma|jordan|yeezy|monogram|disney|mickey|minnie|pokemon|pokémon|pikachu|sanrio|hello\s*kitty|kuromi|lego|marvel|spider-?man|barbie|harry\s*potter|naruto|paw\s*patrol|psi\s*patrol)\b/i;
+
+const EU_1007_ABBREV_RE = /\b(?:cot\.?|poly\.?|visc\.?|elast\.?|baw\.?|pol\.?|spandex)\b/i;
+const EU_1007_VALID_PL_RE = /\b(?:bawełna|bawelna|poliester|wiskoza|elastan)\b/i;
 
 const CHANNEL_A_FORBIDDEN_RE =
   /(?:https?:\/\/|www\.|mixhurtwolka\.shop|whatsapp|wa\.me|messenger|m\.me|telegram|t\.me|viber|instagram\.com|facebook\.com|fb\.com|ulotka|flyer|qr\s*kod|qr\s*code|wizytówka|wizytowka|(?:\+?\d[\d\s\-()]{7,}\d))/gi;
@@ -876,11 +1013,15 @@ export interface ThreeLayerFirewallResult {
 export function evaluateThreeLayerFirewallSync(input: ThreeLayerFirewallInput): ThreeLayerFirewallResult {
   const combinedText = [input.title, input.description, input.scriptOrCaption].filter(Boolean).join("\n");
 
-  // Layer 1 — Art. 305 PWP (counterfeit logos, monograms, copyrighted characters, dupe/1:1)
+  // Layer 1 — Art. 305 PWP (counterfeit logos, monograms, copyrighted characters, dupe/1:1/mystery box)
   const ipReasons: string[] = [];
   const ipMatch = combinedText.match(ART305_PWP_BANNED_RE);
   if (ipMatch) {
     ipReasons.push(`ART_305_PWP_TERM: "${ipMatch[0]}"`);
+  }
+  const eu1007Match = combinedText.match(EU_1007_ABBREV_RE);
+  if (eu1007Match && !EU_1007_VALID_PL_RE.test(combinedText)) {
+    ipReasons.push(`EU_1007_2011_TEXTILE_LABEL: "${eu1007Match[0]}" (wymagane pełne nazwy: bawełna, poliester, wiskoza, elastan)`);
   }
 
   // Layer 2 — Mandatory Polish GPSR / CE / EN 71 / RoHS
@@ -1080,4 +1221,212 @@ export async function dispatchEcosystemWebhook(params: {
       error: err instanceof Error ? err.message : "network_error",
     };
   }
+}
+
+// ============================================================================
+// 8. Expert Extensions — DPD Pickup, Parallel Unit Economics + ROAS/CPA,
+//    A6 Polish GPSR Thermal Slip, Video Hooks (#AIGC), Sellasist XML Feed
+// ============================================================================
+
+export const M2_DPD_PICKUP_LIMITS = {
+  maxLengthCm: 59,
+  maxWidthCm: 50,
+  maxHeightCm: 44,
+  maxWeightKg: 19.5,
+} as const;
+
+export function checkDpdPickupLimits(
+  lengthCm: number,
+  widthCm: number,
+  heightCm: number,
+  weightKg: number,
+): { ok: boolean; sortedDimsCm: [number, number, number]; weightKg: number; violations: string[] } {
+  const dims = [Number(lengthCm) || 0, Number(widthCm) || 0, Number(heightCm) || 0].sort((a, b) => b - a) as [
+    number,
+    number,
+    number,
+  ];
+  const w = Number(weightKg) || 0;
+  const violations: string[] = [];
+  if (dims[0] <= 0 || dims[1] <= 0 || dims[2] <= 0 || w <= 0) violations.push("DIMENSIONS_AND_WEIGHT_REQUIRED");
+  if (dims[0] > M2_DPD_PICKUP_LIMITS.maxLengthCm) violations.push(`DPD_LENGTH_GT_59CM (${dims[0]} cm)`);
+  if (dims[1] > M2_DPD_PICKUP_LIMITS.maxWidthCm) violations.push(`DPD_WIDTH_GT_50CM (${dims[1]} cm)`);
+  if (dims[2] > M2_DPD_PICKUP_LIMITS.maxHeightCm) violations.push(`DPD_HEIGHT_GT_44CM (${dims[2]} cm)`);
+  if (w > M2_DPD_PICKUP_LIMITS.maxWeightKg) violations.push(`DPD_WEIGHT_GT_19_5KG (${w} kg)`);
+  return { ok: violations.length === 0, sortedDimsCm: dims, weightKg: round2(w), violations };
+}
+
+export interface M2ComparisonColumn {
+  label: string;
+  platformFeePct: number;
+  platformFeePln: number;
+  paymentReservePct: number;
+  paymentReservePln: number;
+  expectedReturnCostPln: number;
+  netContributionPln: number;
+  marginPct: number;
+  maxCpaPln: number;
+  roasBreakEvenAds: number | null;
+}
+
+export function calculateM2Comparison(input: {
+  categoryMix: M2CategoryMix;
+  units: number;
+  costPerUnitPln: number;
+  salePriceNettoPln: number;
+  packagingCostPln?: number;
+  shippingCostPln?: number;
+  includePaymentReserve?: boolean;
+  returnRatePct?: number;
+  returnCogsDepreciationPct?: number;
+  returnHandlingFeePln?: number;
+  lengthCm: number;
+  widthCm: number;
+  heightCm: number;
+  weightKg: number;
+  productName?: string;
+}) {
+  const mix = input.categoryMix in M2_TARGET_MIX ? input.categoryMix : "agd_small";
+  const units = Math.max(1, Math.floor(Number(input.units) || 1));
+  const goodsCostPln = round2(units * Math.max(0, Number(input.costPerUnitPln) || 0));
+  const sale = Math.max(0, round2(Number(input.salePriceNettoPln) || 0));
+  const pack = Math.max(0, round2(Number(input.packagingCostPln ?? (units <= 1 ? 2.5 : units <= 6 ? 4.5 : 7))));
+  const ship = Math.max(0, round2(Number(input.shippingCostPln ?? (units <= 1 ? 11.99 : units <= 6 ? 14.99 : 18.99))));
+  const reservePct = input.includePaymentReserve === false ? 0 : M2_PAYMENT_RESERVE_PCT;
+  const returnRate = Math.min(100, Math.max(0, Number(input.returnRatePct ?? (mix === "agd_small" ? 3 : mix === "toys" ? 2.5 : 5)))) / 100;
+  const cogsDepr = Math.min(100, Math.max(0, Number(input.returnCogsDepreciationPct ?? 15))) / 100;
+  const returnHandling = Math.max(0, Number(input.returnHandlingFeePln ?? 25));
+  const expectedReturnCostPln = round2(returnRate * (goodsCostPln * cogsDepr + returnHandling));
+
+  const buildCol = (label: string, feePct: number): M2ComparisonColumn => {
+    const platformFeePln = round2(sale * (feePct / 100));
+    const paymentReservePln = round2(sale * (reservePct / 100));
+    const netContributionPln = round2(sale - goodsCostPln - pack - ship - platformFeePln - paymentReservePln - expectedReturnCostPln);
+    const marginPct = sale > 0 ? round2((netContributionPln / sale) * 100) : 0;
+    const maxCpaPln = round2(Math.max(0, netContributionPln));
+    const roasBreakEvenAds = maxCpaPln > 0 ? round2(sale / maxCpaPln) : null;
+    return {
+      label,
+      platformFeePct: feePct,
+      platformFeePln,
+      paymentReservePct: reservePct,
+      paymentReservePln,
+      expectedReturnCostPln,
+      netContributionPln,
+      marginPct,
+      maxCpaPln,
+      roasBreakEvenAds,
+    };
+  };
+
+  const standardFeePct = mix === "agd_small" ? 5 : 9;
+  const promo2pct = buildCol("Ưu đãi 2% (90 ngày)", 2);
+  const standard = buildCol(mix === "agd_small" ? "Phí chuẩn 5% AGD" : "Phí chuẩn 9% Khác", standardFeePct);
+
+  return {
+    categoryMix: mix,
+    units,
+    goodsCostPln,
+    salePriceNettoPln: sale,
+    packagingCostPln: pack,
+    shippingCostPln: ship,
+    expectedReturnRatePct: round2(returnRate * 100),
+    returnCogsDepreciationPct: round2(cogsDepr * 100),
+    returnHandlingFeePln: returnHandling,
+    fashionBlocked: isBlockedMultiSizeFashion(input.productName || ""),
+    highReturnWarning: returnRate >= 0.12,
+    paczkomatC: checkPaczkomatCLimits(input.lengthCm, input.widthCm, input.heightCm, input.weightKg),
+    dpdPickup: checkDpdPickupLimits(input.lengthCm, input.widthCm, input.heightCm, input.weightKg),
+    promo2pct,
+    standard,
+  };
+}
+
+const REVIEW_BEG_RE = /\b(?:zostaw\s+opini[ęe]\s*)?(?:5\s*(?:gwiazd\w*|sao|star\w*)|oce[ńn]\s*nas|zostaw\s*opini[ęe]|[đd][áa]nh\s*gi[áa]\s*5|review\s*5)\b/gi;
+
+export function sanitizeChannelAText(raw: string): string {
+  return String(raw || "")
+    .replace(CHANNEL_A_FORBIDDEN_RE, "")
+    .replace(REVIEW_BEG_RE, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+export function buildA6GpsrSlip(input: {
+  sku: string;
+  productNamePl: string;
+  batchCode?: string;
+  manufacturerName: string;
+  manufacturerAddress: string;
+  euResponsiblePerson: string;
+  ceMarked: boolean;
+  en71Certified: boolean;
+  rohsCertified: boolean;
+  safetyWarningsPl: string;
+}) {
+  const cleanName = sanitizeChannelAText(input.productNamePl);
+  const cleanWarnings = sanitizeChannelAText(input.safetyWarningsPl);
+  const cleanMfr = sanitizeChannelAText(input.manufacturerName);
+  const cleanAddr = sanitizeChannelAText(input.manufacturerAddress);
+  const cleanEuRep = sanitizeChannelAText(input.euResponsiblePerson);
+  const marks = [
+    input.ceMarked ? "CE" : "",
+    input.en71Certified ? "EN 71" : "",
+    input.rohsCertified ? "RoHS" : "",
+  ].filter(Boolean);
+  return {
+    format: "A6 (105x148 mm) — Kênh A TikTok Shop Polska (0 link/SĐT/QR/tờ rơi)",
+    sku: input.sku.toUpperCase(),
+    batchCode: (input.batchCode || `LOT-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`).slice(0, 40),
+    productNamePl: cleanName,
+    marks,
+    manufacturerName: cleanMfr,
+    manufacturerAddress: cleanAddr,
+    euResponsiblePerson: cleanEuRep,
+    safetyWarningsPl: cleanWarnings,
+    strippedExternalLeaks:
+      cleanWarnings !== (input.safetyWarningsPl || "").trim() ||
+      cleanName !== (input.productNamePl || "").trim(),
+  };
+}
+
+export function generateShortVideoHooksPl(title: string, categoryMix: M2CategoryMix) {
+  const clean = sanitizeChannelAText(title) || "ten produkt";
+  const angle =
+    categoryMix === "agd_small"
+      ? "oszczędza czas w kuchni każdego dnia"
+      : categoryMix === "toys"
+        ? "hit prezentowy bez logo i z certyfikatem EN 71"
+        : "elegancki zestaw na co dzień w cenie pakietowej";
+  return {
+    aigcReminder: "BẮT BUỘC bật công tắc #AIGC nếu video có hình ảnh/giọng tạo bởi AI (chỉ áp dụng video ngắn).",
+    liveReminder: "LIVE: 100% người thật, KHÔNG giọng AI, KHÔNG âm thanh ghi sẵn, KHÔNG ảnh tĩnh >50% khung, CẤT dao rọc giấy khỏi bàn quay.",
+    hooks: [
+      `Nie przepłacaj w detalu — zobacz, jak ${clean} (${angle}) sprawdza się w teście 10 sekund! #AIGC`,
+      `3 powody, dlaczego ${clean} znika z półek w tym tygodniu — numer 2 zaskakuje najbardziej. #AIGC`,
+      `Pakiet hurtowy czy 1 sztuka na próbę? Pokazuję realną jakość ${clean} bez filtrów. #AIGC`,
+    ],
+  };
+}
+
+function xmlEsc(s: string): string {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+export function buildSellasistXmlFeed(
+  items: Array<{ sku: string; name: string; category: string; priceNetto: number; stock: string; imageUrl?: string }>,
+): string {
+  const updated = new Date().toISOString();
+  const rows = items.map((it) => {
+    const unit = round2(Math.max(0, Number(it.priceNetto) || 0));
+    const bulk6Price = round2(unit * 0.95); // >=5% Allegro Biznes discount from 6th unit
+    const qty = /wyprzed|brak|niedost/i.test(it.stock || "") ? 0 : 50;
+    return `  <product>\n    <sku>${xmlEsc(it.sku)}</sku>\n    <name>${xmlEsc(it.name)}</name>\n    <category>${xmlEsc(it.category)}</category>\n    <stock>${qty}</stock>\n    <price_netto>${unit.toFixed(2)}</price_netto>\n    <allegro_biznes_qty6_discount_pct>5</allegro_biznes_qty6_discount_pct>\n    <allegro_biznes_qty6_price_netto>${bulk6Price.toFixed(2)}</allegro_biznes_qty6_price_netto>\n    <selmo_live_fee_pct>3</selmo_live_fee_pct>${it.imageUrl ? `\n    <image>${xmlEsc(it.imageUrl)}</image>` : ""}\n  </product>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<offer platform="sellasist" updated="${updated}" allegro_biznes_min_discount_qty6="5%">\n${rows.join("\n")}\n</offer>\n`;
 }

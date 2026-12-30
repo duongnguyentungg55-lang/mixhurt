@@ -3240,7 +3240,7 @@ let settingsSub = "general";
 
 function switchSettingsSub(sub: string) {
   settingsSub = sub;
-  const subs = ["general", "facebook", "sources", "cron"];
+  const subs = ["general", "facebook", "sources", "cron", "ecosystem"];
   for (const s of subs) {
     const el = document.getElementById(`settings-sub-${s}`);
     const btn = document.querySelector<HTMLElement>(`[data-settings-sub="${s}"]`);
@@ -3256,6 +3256,84 @@ function switchSettingsSub(sub: string) {
   if (sub === "sources") {
     void loadSkillHealth();
     void loadAdminSources();
+  }
+  if (sub === "ecosystem") void loadEcosystemVault();
+}
+
+let ecoVaultWired = false;
+async function loadEcosystemVault() {
+  const verifyEl = document.getElementById("ecoVerifyToken") as HTMLInputElement | null;
+  const cbEl = document.getElementById("ecoCallbackUrl") as HTMLInputElement | null;
+  const grid = document.getElementById("ecoVaultStatusGrid");
+  const out = document.getElementById("ecoVaultTestOut");
+
+  if (!ecoVaultWired) {
+    ecoVaultWired = true;
+    document.getElementById("btnCopyEcoCallback")?.addEventListener("click", () => {
+      if (cbEl?.value) navigator.clipboard?.writeText(cbEl.value).catch(() => {});
+    });
+    document.getElementById("btnCopyEcoVerify")?.addEventListener("click", () => {
+      if (verifyEl?.value) navigator.clipboard?.writeText(verifyEl.value).catch(() => {});
+    });
+    document.getElementById("btnEcoTestAll")?.addEventListener("click", async () => {
+      if (out) {
+        out.classList.remove("hidden");
+        out.textContent = "Đang kiểm tra kết nối Gemini 3.1 Flash-Lite / OCR / Webhook...";
+      }
+      const res = await fetch("/api/admin/ecosystem/test-connections", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const json = await res.json().catch(() => ({ ok: false }));
+      if (out) out.textContent = JSON.stringify(json, null, 2);
+    });
+    document.getElementById("ecoVaultForm")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const secrets: Record<string, string> = {};
+      document.querySelectorAll<HTMLInputElement>("#ecoVaultForm [data-vault-key]").forEach((inp) => {
+        const k = inp.dataset.vaultKey || "";
+        const v = inp.value.trim();
+        if (k && v) secrets[k] = v;
+      });
+      if (!Object.keys(secrets).length) return;
+      const res = await fetch("/api/admin/ecosystem/vault", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secrets }),
+      });
+      const json = await res.json().catch(() => ({ ok: false }));
+      if (out) {
+        out.classList.remove("hidden");
+        out.textContent = JSON.stringify(json, null, 2);
+      }
+      document.querySelectorAll<HTMLInputElement>("#ecoVaultForm [data-vault-key]").forEach((inp) => {
+        inp.value = "";
+      });
+      void loadEcosystemVault();
+    });
+  }
+
+  const res = await fetch("/api/admin/ecosystem/vault", { credentials: "same-origin" });
+  if (!res.ok) return;
+  const data = (await res.json()) as {
+    callbackUrl?: string;
+    whatsappVerifyToken?: string;
+    keys?: Array<{ keyName: string; source: string; configured: boolean; hint: string }>;
+  };
+  if (cbEl && data.callbackUrl) cbEl.value = data.callbackUrl;
+  if (verifyEl) verifyEl.value = data.whatsappVerifyToken || "(chưa cấu hình)";
+  if (grid && Array.isArray(data.keys)) {
+    grid.innerHTML = data.keys
+      .map(
+        (k) =>
+          `<div class="flex items-center justify-between px-3 py-2 rounded-lg border ${k.configured ? "bg-emerald-50 border-emerald-200 text-emerald-900" : "bg-slate-50 border-slate-200 text-slate-600"}">` +
+          `<span class="font-mono font-bold text-[11px]">${escapeHtml(k.keyName)}</span>` +
+          `<span class="font-mono text-[10px]">${escapeHtml(k.configured ? `${k.source.toUpperCase()} ${k.hint}` : "chưa có")}</span></div>`,
+      )
+      .join("");
   }
 }
 

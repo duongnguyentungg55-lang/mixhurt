@@ -1,0 +1,126 @@
+{
+  "name": "Mix Hurt Wolka — Ecosystem AI 2026-2027 (Hetzner CX23)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mhw-whatsapp-inbound",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "node-webhook-in",
+      "name": "WhatsApp / MHW Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst payload = JSON.stringify($input.first().json || {});\nconst sig = secret ? 'sha256=' + crypto.createHmac('sha256', secret).update(payload).digest('hex') : '';\nreturn [{ json: { payload, signature: sig, data: $input.first().json } }];"
+      },
+      "id": "node-hmac-sign",
+      "name": "Sign X-MHW-Signature (HMAC-SHA256)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mixhurtwolka.shop/api/admin/m1/quote",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-API-Key", "value": "={{ $env.BOT_API_TOKEN }}" },
+            { "name": "X-MHW-Signature", "value": "={{ $json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ customerPhone: $json.data.customerPhone || '', text: $json.data.text || '', goodsValuePln: Number($json.data.goodsValuePln || 0), weightKg: Number($json.data.weightKg || 1), parcelCount: Number($json.data.parcelCount || 1), isInternational: Boolean($json.data.isInternational), feeMode: Number($json.data.goodsValuePln || 0) < 3000 ? 'tier_80_plus_3pct' : 'standard_5pct', save: true }) }}"
+      },
+      "id": "node-m1-quote",
+      "name": "Call M1 Quote API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ Number($json.quote?.parcelCount || 0) }}",
+              "operation": "largerEqual",
+              "value2": 5
+            }
+          ]
+        }
+      },
+      "id": "node-inpost-check",
+      "name": "InPost Free Pickup (>=5 parcels)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [980, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mixhurtwolka.shop/api/admin/m1/batches",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-API-Key", "value": "={{ $env.BOT_API_TOKEN }}" },
+            { "name": "X-MHW-Signature", "value": "={{ $('Sign X-MHW-Signature (HMAC-SHA256)').first().json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ carrier: 'inpost', parcelCount: Number($json.quote?.parcelCount || 5), totalWeightKg: Number($json.quote?.weightKg || 10), totalGoodsPln: Number($json.quote?.goodsValuePln || 0), isInternational: Boolean($json.quote?.isInternational), dispatchToN8n: false }) }}"
+      },
+      "id": "node-inpost-batch",
+      "name": "Create InPost Free Pickup Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1220, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mixhurtwolka.shop/api/admin/m2/oms/sync",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-API-Key", "value": "={{ $env.BOT_API_TOKEN }}" },
+            { "name": "X-MHW-Signature", "value": "={{ $('Sign X-MHW-Signature (HMAC-SHA256)').first().json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ target: $env.DEFAULT_OMS_TARGET || 'easyitem', eventType: 'm1_m2.order.synced', payload: $json }) }}"
+      },
+      "id": "node-oms-sync",
+      "name": "Sync Easyitem / Sellasist OMS (No Base.com)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1220, 320]
+    }
+  ],
+  "connections": {
+    "WhatsApp / MHW Webhook": { "main": [[{ "node": "Sign X-MHW-Signature (HMAC-SHA256)", "type": "main", "index": 0 }]] },
+    "Sign X-MHW-Signature (HMAC-SHA256)": { "main": [[{ "node": "Call M1 Quote API", "type": "main", "index": 0 }]] },
+    "Call M1 Quote API": { "main": [[{ "node": "InPost Free Pickup (>=5 parcels)?", "type": "main", "index": 0 }]] },
+    "InPost Free Pickup (>=5 parcels)?": {
+      "main": [
+        [{ "node": "Create InPost Free Pickup Batch", "type": "main", "index": 0 }],
+        [{ "node": "Sync Easyitem / Sellasist OMS (No Base.com)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create InPost Free Pickup Batch": { "main": [[{ "node": "Sync Easyitem / Sellasist OMS (No Base.com)", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": { "description": "Mix Hurt Wolka 2026-2027 n8n Community (Hetzner CX23) workflow — HMAC X-MHW-Signature -> /api/admin/m1/* & /api/admin/m2/* -> Easyitem/Sellasist/InPost." }
+}

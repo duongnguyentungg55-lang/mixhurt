@@ -1793,6 +1793,31 @@
           </div>
           <div id="m1OrdersList" class="overflow-x-auto text-[11px] font-mono text-mhw-muted">Chưa có dữ liệu — bấm "Làm mới dữ liệu M1".</div>
         </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-extrabold text-white">4. Danh mục 50 sạp Whitelist (5 khu • 02:30–08:30+)</h3>
+              <select id="m1ZoneFilter" onchange="M1Hub.loadStalls()" class="px-2 py-1 rounded bg-mhw-bg border border-mhw-border text-white">
+                <option value="">Tất cả 50 sạp</option>
+                <option value="PCH">PCH (02:30–03:00)</option>
+                <option value="EACC">EACC (05:00)</option>
+                <option value="GD">GD1–GD6 (07:00)</option>
+                <option value="ASG">ASG (08:00)</option>
+                <option value="EUROPEAN">European (08:30+)</option>
+              </select>
+            </div>
+            <div id="m1StallsList" class="max-h-72 overflow-y-auto text-[11px] font-mono text-mhw-muted">Bấm "Làm mới dữ liệu M1" để tải 50 sạp.</div>
+          </div>
+
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-extrabold text-white">5. Bánh đà M1 → M2 (lặp ≥3 chủ shop / 14 ngày)</h3>
+              <button type="button" onclick="M1Hub.loadFlywheel()" class="px-2.5 py-1 rounded bg-mhw-lime text-black font-extrabold">Quét Bánh Đà</button>
+            </div>
+            <div id="m1FlywheelList" class="max-h-72 overflow-y-auto text-[11px] font-mono text-mhw-muted">Chưa quét dữ liệu 14 ngày gần nhất.</div>
+          </div>
+        </div>
       </section>
 
       <!-- ==================== TAB: M2 TIKTOK SHOP POLSKA & TƯỜNG LỬA TUÂN THỦ ==================== -->
@@ -1884,7 +1909,24 @@
         </div>
 
         <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2 text-xs">
-          <h3 class="text-sm font-extrabold text-white">3. Trạng thái tích hợp (Gemini 3.1 Flash-Lite / Claude Haiku 5.5 / Mistral OCR 4.1 / n8n / OMS)</h3>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-white">3. Công cụ Chuyên gia: Presets, Khổ A6 GPSR, 3 Hook Video (#AIGC), Teleprompter LIVE &amp; Export</h3>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="M2Hub.loadPresets()" class="px-2.5 py-1.5 rounded-lg bg-mhw-elevated border border-mhw-border text-white font-bold">6 Presets Wólka</button>
+              <button type="button" onclick="M2Hub.compareParallel()" class="px-2.5 py-1.5 rounded-lg bg-mhw-lime text-black font-extrabold">So sánh 2% vs 5%/9% + ROAS</button>
+              <button type="button" onclick="M2Hub.printGpsrA6()" class="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white font-bold">🖨️ In phiếu GPSR / CE tiếng Ba Lan (Khổ A6)</button>
+              <a href="/api/admin/m2/export/allegro-selmo?format=csv" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white font-bold">CSV Allegro/Selmo</a>
+              <a href="/feeds/sellasist.xml" target="_blank" class="px-2.5 py-1.5 rounded-lg bg-indigo-700 text-white font-bold">XML Sellasist</a>
+              <a href="/api/admin/ecosystem/n8n-workflow" download="n8n-wolka-ecosystem-2027.json" class="px-2.5 py-1.5 rounded-lg bg-amber-600 text-black font-bold">⬇️ n8n CX23</a>
+            </div>
+          </div>
+          <div id="m2PresetsBar" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+          <pre id="m2ParallelOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-emerald-300 font-mono whitespace-pre-wrap">—</pre>
+          <div class="p-3 rounded-xl bg-rose-950/70 border border-rose-700/80 text-rose-100 text-[11px] space-y-1">
+            <div class="font-extrabold">⛔ TELEPROMPTER LIVE NGƯỜI THẬT — CẢNH BÁO CỐ ĐỊNH:</div>
+            <div>Không dùng giọng AI / Không âm thanh ghi sẵn / Không ảnh tĩnh &gt;50% khung hình / Cất dao rọc giấy khỏi bàn quay.</div>
+            <div id="m2HooksBox" class="pt-1 text-amber-200 font-mono whitespace-pre-wrap">Bấm "🖨️ In phiếu GPSR / CE tiếng Ba Lan (Khổ A6)" hoặc chạy quét để sinh 3 Hook #AIGC tiếng Ba Lan.</div>
+          </div>
           <pre id="ecoHealthOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-mhw-muted font-mono whitespace-pre-wrap">—</pre>
         </div>
       </section>
@@ -6223,6 +6265,24 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           const { data } = await ecoFetch('/api/admin/m1/batches', { method: 'POST', body: JSON.stringify(payload) });
           document.getElementById('m1QuoteOut').textContent = JSON.stringify(data, null, 2);
         },
+        async loadStalls() {
+          const zone = document.getElementById('m1ZoneFilter')?.value || '';
+          const url = zone ? `/api/admin/m1/stalls?zone=${encodeURIComponent(zone)}` : '/api/admin/m1/stalls';
+          const { data } = await ecoFetch(url);
+          const box = document.getElementById('m1StallsList');
+          const stalls = data?.stalls || [];
+          if (!box) return;
+          if (!stalls.length) { box.textContent = 'Không có sạp.'; return; }
+          box.innerHTML = `<table class="w-full text-left border-collapse"><thead><tr class="border-b border-mhw-border text-mhw-muted"><th class="py-1 pr-2">Sạp</th><th class="pr-2">Giờ</th><th class="pr-2">Ngành</th><th class="pr-2">VIP</th><th>Chứng từ</th></tr></thead><tbody>${stalls.map((s) => `<tr class="border-b border-mhw-border/40 text-white"><td class="py-1 pr-2 text-mhw-lime">${escEco(s.stall_code)}</td><td class="pr-2">${escEco(s.open_hours)}</td><td class="pr-2">${escEco(s.category_focus)}</td><td class="pr-2">${escEco(s.vip_discount_pct)}%</td><td>${[s.has_ce ? 'CE' : '', s.has_gpsr ? 'GPSR' : '', s.has_en71 ? 'EN71' : ''].filter(Boolean).join('/')}</td></tr>`).join('')}</tbody></table>`;
+        },
+        async loadFlywheel() {
+          const { data } = await ecoFetch('/api/admin/m1/flywheel');
+          const box = document.getElementById('m1FlywheelList');
+          const items = data?.candidates || [];
+          if (!box) return;
+          if (!items.length) { box.textContent = 'Chưa có đơn M1 trong 14 ngày qua.'; return; }
+          box.innerHTML = items.map((x) => `<div class="py-1.5 border-b border-mhw-border/40 text-white flex justify-between gap-2"><span>${escEco(x.name)} (${escEco(x.repeatBuyers)} khách / ${escEco(x.totalQty)} c)</span><span class="${x.recommendedForM2 ? 'text-amber-300 font-bold' : 'text-mhw-muted'}">${escEco(x.badge || 'theo dõi')}</span></div>`).join('');
+        },
       };
 
       window.M2Hub = {
@@ -6235,6 +6295,30 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           const mix = ov.data?.mix || [];
           mixBox.innerHTML = mix.map((m) => `<div class="bg-mhw-surface border border-mhw-border rounded-xl p-3"><div class="text-mhw-muted">${escEco(m.label)}</div><div class="text-xl font-extrabold text-white font-mono mt-1">${escEco(m.actualPct)}% <span class="text-xs text-mhw-lime">/ ${escEco(m.targetPct)}%</span></div><div class="text-[10px] text-mhw-muted mt-0.5">${escEco(m.count)} SKU • Quá khổ C: ${escEco(m.oversizeCount)}</div></div>`).join('') + `<div class="bg-mhw-surface border border-mhw-border rounded-xl p-3"><div class="text-mhw-muted">Lượt chặn Tường lửa 3 lớp</div><div class="text-xl font-extrabold text-rose-400 font-mono mt-1">${escEco(ov.data?.blockedEvents || 0)}</div><div class="text-[10px] text-mhw-muted mt-0.5">Tổng Multipack: ${escEco(ov.data?.totalSkus || 0)}</div></div>`;
           document.getElementById('ecoHealthOut').textContent = JSON.stringify(hl.data, null, 2);
+          this.loadPresets();
+          if (window.M1Hub?.loadStalls) window.M1Hub.loadStalls();
+        },
+        async loadPresets() {
+          const { data } = await ecoFetch('/api/admin/m2/presets');
+          const bar = document.getElementById('m2PresetsBar');
+          const presets = data?.presets || [];
+          if (!bar || !presets.length) return;
+          bar.innerHTML = presets.map((p) => `<button type="button" data-preset="${escEco(JSON.stringify(p))}" class="m2-preset-btn px-2.5 py-1 rounded-lg border ${p.warning_tag ? 'bg-rose-950/60 border-rose-700 text-rose-200' : 'bg-mhw-bg border-mhw-border text-white'} hover:border-mhw-lime">${escEco(p.name_vi)}</button>`).join('');
+          bar.querySelectorAll('.m2-preset-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const p = JSON.parse(btn.getAttribute('data-preset') || '{}');
+              document.getElementById('m2Name').value = p.name_pl || '';
+              document.getElementById('m2Mix').value = p.category_mix || 'agd_small';
+              document.getElementById('m2Cost').value = p.unit_cost_pln || 0;
+              document.getElementById('m2Price').value = p.unit_sale_netto_pln || 0;
+              document.getElementById('m2Pack').value = p.units || 6;
+              document.getElementById('m2L').value = p.length_cm || 35;
+              document.getElementById('m2W').value = p.width_cm || 28;
+              document.getElementById('m2H').value = p.height_cm || 22;
+              document.getElementById('m2Kg').value = p.units ? (Number(p.weight_kg || 1) / Number(p.units)).toFixed(2) : 0.5;
+              this.compareParallel(Number(p.expected_return_pct || 4));
+            });
+          });
         },
         _basePayload() {
           return {
@@ -6256,6 +6340,14 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
             omsTarget: document.getElementById('m2Oms').value,
             productName: document.getElementById('m2Name').value.trim(),
           };
+        },
+        async compareParallel(returnRatePct) {
+          const p = this._basePayload();
+          p.salePriceNettoPln = Number((p.anchorUnitPriceNettoPln * p.units).toFixed(2));
+          p.includePaymentReserve = true;
+          if (typeof returnRatePct === 'number') p.returnRatePct = returnRatePct;
+          const { data } = await ecoFetch('/api/admin/m2/unit-comparison', { method: 'POST', body: JSON.stringify(p) });
+          document.getElementById('m2ParallelOut').textContent = JSON.stringify(data?.comparison || data, null, 2);
         },
         async calcUnit() {
           const p = this._basePayload();
@@ -6312,6 +6404,25 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           const payload = { ...this._gpsrPayload(), visionScanStatus: 'passed', aigcLabelRequired: document.getElementById('m2Aigc').checked, liveRulesAck: document.getElementById('m2Human').checked && document.getElementById('m2NoKnife').checked };
           const { data } = await ecoFetch(`/api/admin/m2/compliance/gpsr/${encodeURIComponent(sku)}`, { method: 'PUT', body: JSON.stringify(payload) });
           document.getElementById('m2FwOut').textContent = JSON.stringify(data, null, 2);
+        },
+        async printGpsrA6() {
+          const payload = {
+            sku: document.getElementById('m2FwSku').value.trim(),
+            productNamePl: document.getElementById('m2FwTitle').value.trim(),
+            ...this._gpsrPayload(),
+          };
+          const { data } = await ecoFetch('/api/admin/m2/gpsr-slip', { method: 'POST', body: JSON.stringify(payload) });
+          if (data?.videoHooks?.hooks) {
+            document.getElementById('m2HooksBox').textContent = data.videoHooks.hooks.map((h, i) => `${i + 1}. ${h}`).join('\n');
+          }
+          const s = data?.slip;
+          if (!s) return;
+          const w = window.open('', '_blank', 'width=420,height=600');
+          if (!w) return;
+          w.document.write(`<!DOCTYPE html><html lang="pl"><head><meta charset="utf-8"><title>GPSR A6 ${escEco(s.sku)}</title><style>@page{size:A6;margin:6mm}body{font-family:Arial,sans-serif;font-size:10pt;line-height:1.35;color:#111;border:1px solid #111;padding:10px}h2{margin:0 0 6px;font-size:12pt}.marks{font-weight:bold;font-size:13pt;margin:6px 0;padding:4px 6px;border:1px solid #111;display:inline-block}</style></head><body><h2>INFORMACJA BEZPIECZEŃSTWA GPSR</h2><div><b>Produkt:</b> ${escEco(s.productNamePl)}</div><div><b>Model / SKU:</b> ${escEco(s.sku)} | <b>Partia:</b> ${escEco(s.batchCode)}</div><div class="marks">${escEco((s.marks || []).join(' • ') || 'GPSR')}</div><div><b>Producent:</b> ${escEco(s.manufacturerName || '—')}</div><div><b>Adres:</b> ${escEco(s.manufacturerAddress || '—')}</div><div><b>Osoba odpowiedzialna UE:</b> ${escEco(s.euResponsiblePerson || '—')}</div><hr><div><b>Ostrzeżenia:</b> ${escEco(s.safetyWarningsPl || '—')}</div></body></html>`);
+          w.document.close();
+          w.focus();
+          w.print();
         },
       };
     })();

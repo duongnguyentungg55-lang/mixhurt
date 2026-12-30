@@ -964,6 +964,7 @@
                             <button type="button" data-settings-sub="facebook" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">Cấu hình Facebook</button>
                             <button type="button" data-settings-sub="sources" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">Nguồn hàng & Skill</button>
                             <button type="button" data-settings-sub="cron" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">Cron & Lịch đăng</button>
+                            <button type="button" data-settings-sub="ecosystem" class="settings-sub-tab px-4 py-3 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-navy-900 whitespace-nowrap cursor-pointer">🔐 Kết nối AI, WhatsApp &amp; OMS</button>
                         </div>
                     </div>
 
@@ -1099,6 +1100,61 @@
                                     <li>Link sản phẩm ở dòng cuối mô tả từng ảnh + First Comment (+45s)</li>
                                 </ul>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Sub-page 6: Kết nối AI, WhatsApp & OMS (Zero-CLI AES-256-GCM Vault) -->
+                    <div id="settings-sub-ecosystem" class="settings-sub-page hidden">
+                        <div class="p-4 sm:p-5 rounded-2xl bg-surface border border-line space-y-4">
+                            <div class="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <h4 class="font-display font-bold text-base text-navy-900">🔐 Kho Khóa Mã Hóa AES-256-GCM (Zero-CLI Vault)</h4>
+                                    <p class="text-xs text-slate-500 mt-0.5">Ưu tiên đọc từ Cloudflare Worker secret; nếu trống sẽ tự giải mã từ D1 Vault ngay trên RAM (dùng <code>VAULT_MASTER_KEY</code>). Chặn cứng URL Base.com/Baselinker.</p>
+                                </div>
+                                <div class="flex flex-wrap gap-2">
+                                    <button type="button" id="btnEcoTestAll" class="px-3.5 py-2 rounded-xl bg-amberbrand-500 hover:bg-amberbrand-600 text-navy-900 text-xs font-extrabold cursor-pointer">⚡ Test kết nối AI / OCR / Webhook</button>
+                                    <a href="/api/admin/ecosystem/n8n-workflow" download="n8n-wolka-ecosystem-2027.json" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-navy-900 border border-line text-xs font-bold">⬇️ Tải n8n CX23 (.json)</a>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-white border border-line text-xs">
+                                <div class="space-y-1">
+                                    <label class="font-bold text-slate-600">WhatsApp Callback URL (Meta Developer Portal)</label>
+                                    <div class="flex gap-1.5">
+                                        <input id="ecoCallbackUrl" type="text" readonly value="https://mixhurtwolka.shop/api/webhooks/whatsapp" class="flex-1 px-2.5 py-2 rounded-lg border border-line bg-slate-50 font-mono text-[11px]">
+                                        <button type="button" id="btnCopyEcoCallback" class="px-3 py-2 rounded-lg bg-navy-900 text-white font-bold cursor-pointer">Copy</button>
+                                    </div>
+                                </div>
+                                <div class="space-y-1">
+                                    <label class="font-bold text-slate-600">WHATSAPP_VERIFY_TOKEN (hiện hành)</label>
+                                    <div class="flex gap-1.5">
+                                        <input id="ecoVerifyToken" type="text" readonly placeholder="Đang tải..." class="flex-1 px-2.5 py-2 rounded-lg border border-line bg-slate-50 font-mono text-[11px]">
+                                        <button type="button" id="btnCopyEcoVerify" class="px-3 py-2 rounded-lg bg-navy-900 text-white font-bold cursor-pointer">Copy</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="ecoVaultStatusGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+
+                            <form id="ecoVaultForm" class="space-y-3 p-3.5 rounded-xl bg-white border border-line text-xs">
+                                <div class="font-bold text-navy-900">Lưu / Cập nhật khóa vào D1 Vault (bỏ trống nếu không đổi)</div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <input data-vault-key="MISTRAL_API_KEY" type="password" placeholder="MISTRAL_API_KEY (OCR 4.1)" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="ANTHROPIC_API_KEY" type="password" placeholder="ANTHROPIC_API_KEY (Claude Haiku 5.5)" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="WHATSAPP_ACCESS_TOKEN" type="password" placeholder="WHATSAPP_ACCESS_TOKEN" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="WHATSAPP_APP_SECRET" type="password" placeholder="WHATSAPP_APP_SECRET" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="WHATSAPP_PHONE_NUMBER_ID" type="text" placeholder="WHATSAPP_PHONE_NUMBER_ID" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="N8N_WEBHOOK_URL" type="url" placeholder="N8N_WEBHOOK_URL (Hetzner CX23)" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="FURGONETKA_API_KEY" type="password" placeholder="FURGONETKA_API_KEY" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="EASYITEM_API_KEY" type="password" placeholder="EASYITEM_API_KEY" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="EASYITEM_WEBHOOK_URL" type="url" placeholder="EASYITEM_WEBHOOK_URL" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="SELLASIST_API_KEY" type="password" placeholder="SELLASIST_API_KEY" class="px-3 py-2 rounded-lg border border-line font-mono">
+                                    <input data-vault-key="SELLASIST_WEBHOOK_URL" type="url" placeholder="SELLASIST_WEBHOOK_URL" class="px-3 py-2 rounded-lg border border-line font-mono sm:col-span-2">
+                                </div>
+                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold cursor-pointer">Mã hóa &amp; Lưu vào Vault D1</button>
+                            </form>
+
+                            <pre id="ecoVaultTestOut" class="hidden p-3 rounded-xl bg-slate-900 text-emerald-300 text-[11px] font-mono whitespace-pre-wrap overflow-x-auto"></pre>
                         </div>
                     </div>
                 </div>
