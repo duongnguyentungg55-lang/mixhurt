@@ -175,6 +175,15 @@ def main() -> None:
     confirm = os.environ.get("CONFIRM", "").strip()
     token = api_token()
 
+    if action == "zones":
+        result = api("GET", "/zones?per_page=50", token)
+        if not result.get("success"):
+            log(f"ERROR: listing zones failed: {result.get('errors')}")
+            sys.exit(13)
+        for z in result.get("result") or []:
+            log(f"  zone id={z.get('id')} name={z.get('name')} status={z.get('status')}")
+        return
+
     if action == "list":
         apex_id = zone_id_for(APEX, token)
         www_id = zone_id_for(WWW, token) if www_resolves(WWW, token) else None
