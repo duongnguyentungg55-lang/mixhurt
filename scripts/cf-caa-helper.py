@@ -181,7 +181,7 @@ def main() -> None:
         for z in zones:
             if z.get("name") != APEX:
                 continue
-            log(f"== zone id={z.get('id')} status={z.get('status')} name={z.get('name')} ==")
+            log(f"== zone id={z.get('id')} status={z.get('status')} name={z.get('name')} name_servers={z.get('name_servers')} ==")
             list_caa(z.get("id"), token, f"{APEX} [zone {z.get('id')}]")
         return
 
