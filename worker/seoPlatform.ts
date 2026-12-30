@@ -422,7 +422,7 @@ export function extractSkuCandidateFromParam(param: string): string {
 
 export function toAbsoluteImageUrl(imageUrl?: string | null): string {
   const raw = String(imageUrl || "").trim();
-  if (!raw) return `${SITE_URL}/og-cover.jpg`;
+  if (!raw) return `${SITE_URL}/og-image.png`;
   if (/^https?:\/\//i.test(raw)) return raw;
   return `${SITE_URL}${raw.startsWith("/") ? "" : "/"}${raw}`;
 }
@@ -516,7 +516,7 @@ function renderSsrPage(opts: {
   <meta property="og:title" content="${escHtml(opts.title)}" />
   <meta property="og:description" content="${escHtml(opts.description)}" />
   <meta property="og:url" content="${escHtml(opts.canonicalUrl)}" />
-  <meta property="og:image" content="${escHtml(opts.ogImage || `${SITE_URL}/og-cover.jpg`)}" />
+  <meta property="og:image" content="${escHtml(opts.ogImage || `${SITE_URL}/og-image.png`)}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escHtml(opts.title)}" />
   <meta name="twitter:description" content="${escHtml(opts.description)}" />
@@ -1311,7 +1311,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
           name: NAP.name,
           url: `${SITE_URL}${hub.path}`,
           telephone: NAP.phone,
-          image: `${SITE_URL}/og-cover.jpg`,
+          image: `${SITE_URL}/og-image.png`,
           address: {
             "@type": "PostalAddress",
             streetAddress: NAP.street,
@@ -1319,6 +1319,16 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
             addressLocality: NAP.city,
             addressCountry: NAP.countryCode,
           },
+          openingHoursSpecification: [
+            {
+              "@type": "OpeningHoursSpecification",
+              dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+              opens: "07:00",
+              closes: "16:00",
+            },
+          ],
+          areaServed: ["PL", "DE", "CZ", "UA"],
+          sameAs: [NAP.whatsappUrl, SITE_URL],
           description: hub.metaDescription,
         },
         {
