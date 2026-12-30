@@ -8,7 +8,8 @@
 
 export type GeminiInputPart =
   | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mime_type: string };
+  | { type: 'image'; data: string; mime_type: string }
+  | { type: 'audio'; data: string; mime_type: string };
 
 export interface GeminiGenerationConfig {
   temperature?: number;

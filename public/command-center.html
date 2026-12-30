@@ -249,6 +249,14 @@
                     <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
                     <span>Cài đặt Tool</span>
                   </button>
+                  <button onclick="UI.switchTab('m1-ai')" id="tab-m1-ai" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+                    <i data-lucide="mic" class="w-4 h-4"></i>
+                    <span>M1 Gom Hàng AI &amp; OCR</span>
+                  </button>
+                  <button onclick="UI.switchTab('m2-tiktok')" id="tab-m2-tiktok" class="tab-inactive px-3 py-2 rounded-lg text-xs lg:text-sm flex items-center gap-1.5 transition whitespace-nowrap shrink-0">
+                    <i data-lucide="shield-check" class="w-4 h-4"></i>
+                    <span>M2 TikTok &amp; Tuân Thủ</span>
+                  </button>
                 </nav>
     </div>
   </header>
@@ -1679,6 +1687,205 @@
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB: M1 GOM HÀNG AI & MISTRAL OCR 4.1 ==================== -->
+      <section id="view-m1-ai" class="hidden space-y-4">
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-white flex items-center gap-2">
+              <i data-lucide="mic" class="w-5 h-5 text-mhw-lime"></i>
+              Mô Hình 1 — Gom Hàng Hộ AI (2,5x–3,0x) &amp; Mistral OCR 4.1
+            </h2>
+            <p class="text-xs text-mhw-muted mt-1">WhatsApp Meta Cloud API (PL/DE/CZ/UA/VI + ghi âm 10s tại sạp) • Phí 5% GMV + 60 PLN đóng kiện • Trần CMR 45,95 PLN/kg (8,33 SDR/kg) + Cargo • InPost miễn phí từ 5 kiện • Webhook n8n Hetzner CX23</p>
+          </div>
+          <button type="button" onclick="M1Hub.loadAll()" class="px-3 py-2 rounded-xl bg-mhw-elevated border border-mhw-border text-white text-xs font-bold hover:border-mhw-lime">Làm mới dữ liệu M1</button>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">Tổng đơn WhatsApp M1</div>
+            <div id="m1KpiOrders" class="text-2xl font-extrabold text-white font-mono mt-1">0</div>
+          </div>
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">GMV gom hộ (PLN)</div>
+            <div id="m1KpiGmv" class="text-2xl font-extrabold text-mhw-lime font-mono mt-1">0.00</div>
+          </div>
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">Phí 5% + Đóng kiện</div>
+            <div id="m1KpiFees" class="text-2xl font-extrabold text-sky-300 font-mono mt-1">0.00</div>
+          </div>
+          <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
+            <div class="text-mhw-muted">Cảnh báo Cargo / Miễn phí InPost</div>
+            <div id="m1KpiCargo" class="text-lg font-extrabold text-amber-300 font-mono mt-1">0 / 0</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3 text-xs">
+            <h3 class="text-sm font-extrabold text-white border-b border-mhw-border pb-2">1. Báo giá AI đa ngữ (PL/DE/CZ/UA/VI) &amp; CMR/Cargo</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <label class="space-y-1 col-span-2">
+                <span class="text-mhw-muted">SĐT khách (WhatsApp)</span>
+                <input id="m1Phone" type="text" placeholder="+48..." class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Ngôn ngữ</span>
+                <select id="m1Lang" class="w-full px-2 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white">
+                  <option value="pl">PL</option><option value="de">DE</option><option value="cz">CZ</option><option value="ua">UA</option><option value="vi">VI</option>
+                </select>
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Hãng vận chuyển</span>
+                <select id="m1Carrier" class="w-full px-2 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white">
+                  <option value="inpost">InPost</option><option value="furgonetka">Furgonetka</option><option value="apaczka">Apaczka</option>
+                </select>
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Tiền hàng (PLN)</span>
+                <input id="m1Goods" type="number" min="0" step="0.01" value="2000" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Trọng lượng (kg)</span>
+                <input id="m1Weight" type="number" min="0.1" step="0.1" value="20" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Số kiện</span>
+                <input id="m1Parcels" type="number" min="1" value="5" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="flex items-end pb-2 gap-1.5 text-white">
+                <input id="m1Intl" type="checkbox" checked class="accent-lime-400" />
+                <span>Quốc tế (CMR)</span>
+              </label>
+            </div>
+            <textarea id="m1Text" rows="2" placeholder="Nhập tin nhắn khách hoặc ghi âm chuyển ngữ (PL/DE/CZ/UA/VI)..." class="w-full px-3 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white"></textarea>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="M1Hub.quote(false)" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-white font-bold">Tính báo giá</button>
+              <button type="button" onclick="M1Hub.quote(true)" class="px-3 py-2 rounded-lg bg-mhw-lime text-black font-extrabold">Lưu đơn M1 vào D1</button>
+            </div>
+            <pre id="m1QuoteOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-emerald-300 whitespace-pre-wrap font-mono">—</pre>
+          </div>
+
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3 text-xs">
+            <h3 class="text-sm font-extrabold text-white border-b border-mhw-border pb-2">2. Mistral OCR 4.1 — Đọc phiếu tay/nhiệt &amp; khớp công nợ D1</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Mã quầy / NCC</span>
+                <input id="m1OcrSupplier" type="text" placeholder="GD2-B12" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-mhw-muted">Công nợ dự kiến D1 (PLN)</span>
+                <input id="m1OcrExpected" type="number" step="0.01" placeholder="450.00" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono" />
+              </label>
+            </div>
+            <input id="m1OcrUrl" type="text" placeholder="URL ảnh/PDF phiếu (hoặc dán nội dung phiếu bên dưới để test)" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white" />
+            <textarea id="m1OcrMarkdown" rows="2" placeholder="Tùy chọn: dán text phiếu (vd: Razem: 450,00 PLN) khi chưa gắn MISTRAL_API_KEY" class="w-full px-2.5 py-2 rounded-lg bg-mhw-bg border border-mhw-border text-white font-mono"></textarea>
+            <button type="button" onclick="M1Hub.runOcr()" class="px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-extrabold">Chạy Mistral OCR 4.1 &amp; Đối soát</button>
+            <pre id="m1OcrOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-sky-300 whitespace-pre-wrap font-mono">—</pre>
+          </div>
+        </div>
+
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-white">3. Danh sách đơn M1 &amp; Gom chuyến Furgonetka / Apaczka / InPost (miễn phí ≥5 kiện)</h3>
+            <button type="button" onclick="M1Hub.createBatch()" class="px-3 py-1.5 rounded-lg bg-amber-500 text-black font-extrabold">Tạo lô gom kiện &amp; bắn n8n</button>
+          </div>
+          <div id="m1OrdersList" class="overflow-x-auto text-[11px] font-mono text-mhw-muted">Chưa có dữ liệu — bấm "Làm mới dữ liệu M1".</div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB: M2 TIKTOK SHOP POLSKA & TƯỜNG LỬA TUÂN THỦ ==================== -->
+      <section id="view-m2-tiktok" class="hidden space-y-4">
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold text-white flex items-center gap-2">
+              <i data-lucide="shield-check" class="w-5 h-5 text-mhw-lime"></i>
+              Mô Hình 2 — TikTok Shop Polska, Multipack &amp; Tường Lửa Pháp Lý 3 Lớp
+            </h2>
+            <p class="text-xs text-mhw-muted mt-1">Tỷ trọng mục tiêu: 40% AGD nhỏ (5%) • 35% Túi ví/Phụ kiện • 25% Đồ chơi (chặn thời trang nhiều size) • Paczkomat C (&lt;40×37×63 cm, &lt;24 kg, tránh phạt 312,10 PLN) • Kênh B: Selmo 3% &amp; Allegro Biznes (-80% từ chiếc 6)</p>
+          </div>
+          <button type="button" onclick="M2Hub.loadAll()" class="px-3 py-2 rounded-xl bg-mhw-elevated border border-mhw-border text-white text-xs font-bold hover:border-mhw-lime">Làm mới M2</button>
+        </div>
+
+        <div id="m2MixSummary" class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <h3 class="text-sm font-extrabold text-white border-b border-mhw-border pb-2">1. Bộ tạo SKU Multipack (1c neo giá • 4–6c • 12–24c) &amp; Unit Economics</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <label class="space-y-1"><span class="text-mhw-muted">SKU gốc</span><input id="m2Sku" value="AGD-BLENDER-01" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1 col-span-2"><span class="text-mhw-muted">Tên SP (PL)</span><input id="m2Name" value="Mini blender USB 380ml" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">Nhóm ngành</span>
+                <select id="m2Mix" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white">
+                  <option value="agd_small">AGD małe (5%)</option>
+                  <option value="bags_accessories">Torby / Akcesoria (7%)</option>
+                  <option value="toys">Zabawki (9%)</option>
+                </select>
+              </label>
+              <label class="space-y-1"><span class="text-mhw-muted">Giá vốn/c (PLN)</span><input id="m2Cost" type="number" step="0.1" value="18" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">Giá bán neo 1c</span><input id="m2Price" type="number" step="0.1" value="49" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">Dài (cm &lt;63)</span><input id="m2L" type="number" value="35" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">Rộng (cm &lt;40)</span><input id="m2W" type="number" value="28" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">Cao (cm &lt;37)</span><input id="m2H" type="number" value="22" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">KL/c (kg)</span><input id="m2Kg" type="number" step="0.1" value="0.45" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">Lố (4–6c)</span><input id="m2Pack" type="number" min="4" max="6" value="6" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+              <label class="space-y-1"><span class="text-mhw-muted">Thùng (12–24c)</span><input id="m2Carton" type="number" min="12" max="24" value="12" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+            </div>
+            <div class="flex flex-wrap items-center gap-4">
+              <label class="inline-flex items-center gap-1.5 text-white"><input id="m2Promo" type="checkbox" class="accent-lime-400" /><span>Promo TikTok 2% (+1,02% dự phòng TT)</span></label>
+              <select id="m2Oms" class="px-2 py-1 rounded bg-mhw-bg border border-mhw-border text-white">
+                <option value="easyitem">OMS: Easyitem</option>
+                <option value="sellasist">OMS: Sellasist</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="M2Hub.calcUnit()" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-white font-bold">Tính Unit Economics</button>
+              <button type="button" onclick="M2Hub.saveMultipack()" class="px-3 py-2 rounded-lg bg-mhw-lime text-black font-extrabold">Sinh &amp; Lưu 3 SKU Multipack</button>
+              <button type="button" onclick="M2Hub.syncOms()" class="px-3 py-2 rounded-lg bg-sky-600 text-white font-bold">Đồng bộ OMS</button>
+            </div>
+            <pre id="m2CalcOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-emerald-300 whitespace-pre-wrap font-mono">—</pre>
+          </div>
+
+          <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-3">
+            <h3 class="text-sm font-extrabold text-white border-b border-mhw-border pb-2">2. Bộ lọc Pháp lý 3 lớp (Điều 305 PWP / GPSR PL / Tường lửa Kênh A/B)</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="space-y-1"><span class="text-mhw-muted">Kênh kiểm tra</span>
+                <select id="m2FwChannel" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white">
+                  <option value="A_tiktok">Kênh A — TikTok Shop Polska (Khóa chặt)</option>
+                  <option value="B_web_fb_selmo_allegro">Kênh B — Web / FB / Selmo / Allegro</option>
+                </select>
+              </label>
+              <label class="space-y-1"><span class="text-mhw-muted">SKU</span><input id="m2FwSku" value="AGD-BLENDER-01" class="w-full px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white font-mono" /></label>
+            </div>
+            <input id="m2FwTitle" placeholder="Tiêu đề SP" value="Mini blender USB 380ml" class="w-full px-2.5 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white" />
+            <textarea id="m2FwScript" rows="2" placeholder="Kịch bản video/LIVE hoặc mô tả (hệ thống chặn link ngoài, SĐT, WhatsApp, QR, dao rọc giấy, logo nhái...)" class="w-full px-2.5 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white"></textarea>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="m2GpsrMfr" placeholder="Nhà sản xuất (PL/EU)" class="px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white" />
+              <input id="m2GpsrAddr" placeholder="Địa chỉ NSX" class="px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white" />
+              <input id="m2GpsrEuRep" placeholder="Người chịu trách nhiệm UE" class="px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white" />
+              <input id="m2GpsrWarn" placeholder="Cảnh báo an toàn (PL)" class="px-2 py-1.5 rounded bg-mhw-bg border border-mhw-border text-white" />
+            </div>
+            <div class="flex flex-wrap gap-3 text-[11px] text-white">
+              <label class="inline-flex items-center gap-1"><input id="m2Ce" type="checkbox" checked class="accent-lime-400" />CE</label>
+              <label class="inline-flex items-center gap-1"><input id="m2Rohs" type="checkbox" checked class="accent-lime-400" />RoHS</label>
+              <label class="inline-flex items-center gap-1"><input id="m2En71" type="checkbox" class="accent-lime-400" />EN 71</label>
+              <label class="inline-flex items-center gap-1"><input id="m2Aigc" type="checkbox" checked class="accent-lime-400" />#AIGC (Video)</label>
+              <label class="inline-flex items-center gap-1"><input id="m2Human" type="checkbox" checked class="accent-lime-400" />LIVE 100% người thật</label>
+              <label class="inline-flex items-center gap-1"><input id="m2NoKnife" type="checkbox" checked class="accent-lime-400" />Không dao rọc giấy</label>
+              <label class="inline-flex items-center gap-1"><input id="m2NoQr" type="checkbox" checked class="accent-lime-400" />0 QR/Tờ rơi trong thùng</label>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="M2Hub.scanFirewall()" class="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-extrabold">Quét Tường Lửa 3 Lớp</button>
+              <button type="button" onclick="M2Hub.saveGpsr()" class="px-3 py-2 rounded-lg bg-mhw-elevated border border-mhw-border text-white font-bold">Lưu GPSR PL vào D1</button>
+            </div>
+            <pre id="m2FwOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-amber-200 whitespace-pre-wrap font-mono">—</pre>
+          </div>
+        </div>
+
+        <div class="bg-mhw-surface border border-mhw-border rounded-2xl p-4 space-y-2 text-xs">
+          <h3 class="text-sm font-extrabold text-white">3. Trạng thái tích hợp (Gemini 3.1 Flash-Lite / Claude Haiku 5.5 / Mistral OCR 4.1 / n8n / OMS)</h3>
+          <pre id="ecoHealthOut" class="p-3 rounded-lg bg-mhw-bg border border-mhw-border text-[11px] text-mhw-muted font-mono whitespace-pre-wrap">—</pre>
         </div>
       </section>
 
@@ -3944,7 +4151,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
      */
     const UI = (() => {
       const switchTab = (tabName) => {
-        ['workspace', 'trends', 'vision', 'autopilot', 'autopilot-control', 'hothit', 'alerts', 'tools', 'settings'].forEach(t => {
+        ['workspace', 'trends', 'vision', 'autopilot', 'autopilot-control', 'hothit', 'alerts', 'tools', 'settings', 'm1-ai', 'm2-tiktok'].forEach(t => {
           const view = document.getElementById(`view-${t}`);
           if (view) view.classList.toggle('hidden', t !== tabName);
           const btn = document.getElementById(`tab-${t}`);
@@ -3959,6 +4166,8 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         if (tabName === 'autopilot-control') AutopilotControl.start();
         if (tabName === 'tools') ToolsHub.refreshAll();
         if (tabName === 'settings') ToolSettings.load();
+        if (tabName === 'm1-ai' && window.M1Hub) window.M1Hub.loadAll();
+        if (tabName === 'm2-tiktok' && window.M2Hub) window.M2Hub.loadAll();
       };
 
       const openModal = (id) => document.getElementById(id).classList.remove('hidden');
@@ -5944,6 +6153,168 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         Logger.push('ERROR', 'System', 'Bootstrap init error: ' + (err?.message || err));
       }
     });
+  </script>
+  <script>
+    (() => {
+      const escEco = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const ecoFetch = async (url, opts = {}) => {
+        const res = await fetch(url, {
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+          ...opts,
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP_${res.status}` }));
+        return { status: res.status, ok: res.ok, data };
+      };
+
+      window.M1Hub = {
+        async loadAll() {
+          const { data } = await ecoFetch('/api/admin/m1/orders');
+          if (data?.stats) {
+            document.getElementById('m1KpiOrders').textContent = String(data.stats.totalOrders || 0);
+            document.getElementById('m1KpiGmv').textContent = Number(data.stats.totalGmvPln || 0).toFixed(2);
+            document.getElementById('m1KpiFees').textContent = Number(data.stats.totalServiceFeePln || 0).toFixed(2);
+            document.getElementById('m1KpiCargo').textContent = `${data.stats.cargoRequiredCount || 0} / ${data.stats.freePickupCount || 0}`;
+          }
+          const list = document.getElementById('m1OrdersList');
+          const orders = data?.orders || [];
+          if (!orders.length) {
+            list.textContent = 'Chưa có đơn M1 nào trong D1.';
+            return;
+          }
+          list.innerHTML = `<table class="w-full text-left border-collapse"><thead><tr class="border-b border-mhw-border text-mhw-muted"><th class="py-1.5 pr-2">ID</th><th class="pr-2">SĐT</th><th class="pr-2">Ngôn ngữ</th><th class="pr-2">GMV</th><th class="pr-2">Tổng báo giá</th><th class="pr-2">Cargo</th><th class="pr-2">InPost Free</th></tr></thead><tbody>${orders.map((o) => `<tr class="border-b border-mhw-border/40 text-white"><td class="py-1.5 pr-2">${escEco(o.id)}</td><td class="pr-2">${escEco(o.customer_phone)}</td><td class="pr-2 uppercase">${escEco(o.language)}</td><td class="pr-2">${Number(o.goods_value_pln || 0).toFixed(2)}</td><td class="pr-2 text-mhw-lime">${Number(o.total_quote_pln || 0).toFixed(2)}</td><td class="pr-2">${o.cargo_insurance_required ? `${Number(o.cargo_insurance_pln || 0).toFixed(2)} PLN` : '—'}</td><td>${o.inpost_free_pickup ? 'YES' : 'NO'}</td></tr>`).join('')}</tbody></table>`;
+        },
+        async quote(save) {
+          const payload = {
+            customerPhone: document.getElementById('m1Phone').value.trim(),
+            language: document.getElementById('m1Lang').value,
+            carrier: document.getElementById('m1Carrier').value,
+            goodsValuePln: Number(document.getElementById('m1Goods').value || 0),
+            weightKg: Number(document.getElementById('m1Weight').value || 1),
+            parcelCount: Number(document.getElementById('m1Parcels').value || 1),
+            isInternational: document.getElementById('m1Intl').checked,
+            text: document.getElementById('m1Text').value.trim(),
+            save: Boolean(save),
+          };
+          const { data } = await ecoFetch('/api/admin/m1/quote', { method: 'POST', body: JSON.stringify(payload) });
+          document.getElementById('m1QuoteOut').textContent = JSON.stringify(data?.quote || data, null, 2);
+          if (save && data?.ok) this.loadAll();
+        },
+        async runOcr() {
+          const expectedRaw = document.getElementById('m1OcrExpected').value.trim();
+          const payload = {
+            supplierCode: document.getElementById('m1OcrSupplier').value.trim(),
+            imageUrl: document.getElementById('m1OcrUrl').value.trim() || undefined,
+            rawMarkdownOverride: document.getElementById('m1OcrMarkdown').value.trim() || undefined,
+            ledgerExpectedPln: expectedRaw ? Number(expectedRaw) : undefined,
+          };
+          const { data } = await ecoFetch('/api/admin/m1/ocr', { method: 'POST', body: JSON.stringify(payload) });
+          document.getElementById('m1OcrOut').textContent = JSON.stringify(data, null, 2);
+        },
+        async createBatch() {
+          const payload = {
+            carrier: document.getElementById('m1Carrier').value,
+            parcelCount: Number(document.getElementById('m1Parcels').value || 1),
+            totalWeightKg: Number(document.getElementById('m1Weight').value || 1),
+            totalGoodsPln: Number(document.getElementById('m1Goods').value || 0),
+            isInternational: document.getElementById('m1Intl').checked,
+            dispatchToN8n: true,
+          };
+          const { data } = await ecoFetch('/api/admin/m1/batches', { method: 'POST', body: JSON.stringify(payload) });
+          document.getElementById('m1QuoteOut').textContent = JSON.stringify(data, null, 2);
+        },
+      };
+
+      window.M2Hub = {
+        async loadAll() {
+          const [ov, hl] = await Promise.all([
+            ecoFetch('/api/admin/m2/overview'),
+            ecoFetch('/api/admin/ecosystem/health'),
+          ]);
+          const mixBox = document.getElementById('m2MixSummary');
+          const mix = ov.data?.mix || [];
+          mixBox.innerHTML = mix.map((m) => `<div class="bg-mhw-surface border border-mhw-border rounded-xl p-3"><div class="text-mhw-muted">${escEco(m.label)}</div><div class="text-xl font-extrabold text-white font-mono mt-1">${escEco(m.actualPct)}% <span class="text-xs text-mhw-lime">/ ${escEco(m.targetPct)}%</span></div><div class="text-[10px] text-mhw-muted mt-0.5">${escEco(m.count)} SKU • Quá khổ C: ${escEco(m.oversizeCount)}</div></div>`).join('') + `<div class="bg-mhw-surface border border-mhw-border rounded-xl p-3"><div class="text-mhw-muted">Lượt chặn Tường lửa 3 lớp</div><div class="text-xl font-extrabold text-rose-400 font-mono mt-1">${escEco(ov.data?.blockedEvents || 0)}</div><div class="text-[10px] text-mhw-muted mt-0.5">Tổng Multipack: ${escEco(ov.data?.totalSkus || 0)}</div></div>`;
+          document.getElementById('ecoHealthOut').textContent = JSON.stringify(hl.data, null, 2);
+        },
+        _basePayload() {
+          return {
+            parentSku: document.getElementById('m2Sku').value.trim(),
+            baseNamePl: document.getElementById('m2Name').value.trim(),
+            categoryMix: document.getElementById('m2Mix').value,
+            costPerUnitPln: Number(document.getElementById('m2Cost').value || 0),
+            anchorUnitPriceNettoPln: Number(document.getElementById('m2Price').value || 0),
+            salePriceNettoPln: Number(document.getElementById('m2Price').value || 0),
+            units: Number(document.getElementById('m2Pack').value || 6),
+            packUnits: Number(document.getElementById('m2Pack').value || 6),
+            cartonUnits: Number(document.getElementById('m2Carton').value || 12),
+            lengthCm: Number(document.getElementById('m2L').value || 0),
+            widthCm: Number(document.getElementById('m2W').value || 0),
+            heightCm: Number(document.getElementById('m2H').value || 0),
+            weightKg: Number(document.getElementById('m2Kg').value || 0) * Number(document.getElementById('m2Pack').value || 6),
+            unitWeightKg: Number(document.getElementById('m2Kg').value || 0),
+            isPromo2Pct: document.getElementById('m2Promo').checked,
+            omsTarget: document.getElementById('m2Oms').value,
+            productName: document.getElementById('m2Name').value.trim(),
+          };
+        },
+        async calcUnit() {
+          const p = this._basePayload();
+          p.salePriceNettoPln = Number((p.anchorUnitPriceNettoPln * p.units * 0.9).toFixed(2));
+          const { data } = await ecoFetch('/api/admin/m2/multipack/calculate', { method: 'POST', body: JSON.stringify(p) });
+          document.getElementById('m2CalcOut').textContent = JSON.stringify(data?.result || data, null, 2);
+        },
+        async saveMultipack() {
+          const { data } = await ecoFetch('/api/admin/m2/multipack', { method: 'POST', body: JSON.stringify(this._basePayload()) });
+          document.getElementById('m2CalcOut').textContent = JSON.stringify(data, null, 2);
+          if (data?.ok) this.loadAll();
+        },
+        async syncOms() {
+          const target = document.getElementById('m2Oms').value;
+          const { data } = await ecoFetch('/api/admin/m2/oms/sync', {
+            method: 'POST',
+            body: JSON.stringify({ target, eventType: 'm2.multipack.sync', payload: this._basePayload() }),
+          });
+          document.getElementById('m2CalcOut').textContent = JSON.stringify(data, null, 2);
+        },
+        _gpsrPayload() {
+          return {
+            categoryMix: document.getElementById('m2Mix').value,
+            manufacturerName: document.getElementById('m2GpsrMfr').value.trim(),
+            manufacturerAddress: document.getElementById('m2GpsrAddr').value.trim(),
+            euResponsiblePerson: document.getElementById('m2GpsrEuRep').value.trim(),
+            safetyWarningsPl: document.getElementById('m2GpsrWarn').value.trim(),
+            ceMarked: document.getElementById('m2Ce').checked,
+            rohsCertified: document.getElementById('m2Rohs').checked,
+            en71Certified: document.getElementById('m2En71').checked,
+          };
+        },
+        async scanFirewall() {
+          const payload = {
+            sku: document.getElementById('m2FwSku').value.trim(),
+            channel: document.getElementById('m2FwChannel').value,
+            title: document.getElementById('m2FwTitle').value.trim(),
+            scriptOrCaption: document.getElementById('m2FwScript').value.trim(),
+            isShortVideo: true,
+            hasAigcLabel: document.getElementById('m2Aigc').checked,
+            isLiveStream: true,
+            liveUsesHumanOnly: document.getElementById('m2Human').checked,
+            liveUsesAiVoice: !document.getElementById('m2Human').checked,
+            liveUsesUtilityKnife: !document.getElementById('m2NoKnife').checked,
+            boxContainsQrOrFlyer: !document.getElementById('m2NoQr').checked,
+            gpsr: this._gpsrPayload(),
+          };
+          const { data } = await ecoFetch('/api/admin/m2/compliance/scan', { method: 'POST', body: JSON.stringify(payload) });
+          document.getElementById('m2FwOut').textContent = JSON.stringify(data?.result || data, null, 2);
+          this.loadAll();
+        },
+        async saveGpsr() {
+          const sku = document.getElementById('m2FwSku').value.trim();
+          const payload = { ...this._gpsrPayload(), visionScanStatus: 'passed', aigcLabelRequired: document.getElementById('m2Aigc').checked, liveRulesAck: document.getElementById('m2Human').checked && document.getElementById('m2NoKnife').checked };
+          const { data } = await ecoFetch(`/api/admin/m2/compliance/gpsr/${encodeURIComponent(sku)}`, { method: 'PUT', body: JSON.stringify(payload) });
+          document.getElementById('m2FwOut').textContent = JSON.stringify(data, null, 2);
+        },
+      };
+    })();
   </script>
 </body>
 </html>

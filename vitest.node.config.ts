@@ -18,6 +18,7 @@ export default defineConfig({
       "test/reconcile-d1.test.mjs",
       "test/worker-static-json-guard.test.mjs",
       "test/ios-apns.test.ts",
+      "test/ecosystem-2027.test.ts",
     ],
   },
 });
