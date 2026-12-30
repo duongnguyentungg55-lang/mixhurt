@@ -68,9 +68,29 @@ import {
   buildOrderPickAndPushStatements,
   createIosWarehouseRouter,
 } from "./iosWarehouseRoutes";
+import {
+  createEcosystemAdminRouter,
+  createPublicComplianceRouter,
+  createWhatsappWebhookRouter,
+} from "./ecosystemRoutes";
 
 type AppEnv = Env & {
   GEMINI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
+  MISTRAL_API_KEY?: string;
+  MISTRAL_OCR_MODEL?: string;
+  M1_AI_MODEL?: string;
+  WHATSAPP_VERIFY_TOKEN?: string;
+  WHATSAPP_APP_SECRET?: string;
+  WHATSAPP_ACCESS_TOKEN?: string;
+  WHATSAPP_PHONE_NUMBER_ID?: string;
+  N8N_WEBHOOK_URL?: string;
+  N8N_WEBHOOK_SECRET?: string;
+  EASYITEM_WEBHOOK_URL?: string;
+  EASYITEM_API_KEY?: string;
+  SELLASIST_WEBHOOK_URL?: string;
+  SELLASIST_API_KEY?: string;
+  OMS_WEBHOOK_SECRET?: string;
   BOT_API_TOKEN?: string;
   BOT_API_SECRET?: string;
   SHEETS_SYNC_SECRET?: string;
@@ -1340,6 +1360,9 @@ app.route(
     onCatalogMutated: purgeEdgeCatalogCaches,
   }),
 );
+app.route("/api/webhooks/whatsapp", createWhatsappWebhookRouter<{ Bindings: AppEnv }>());
+app.route("/api/compliance", createPublicComplianceRouter<{ Bindings: AppEnv }>());
+app.route("/api/admin", createEcosystemAdminRouter<{ Bindings: AppEnv }>(adminAlertGuard));
 
 async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
   if (await hasValidAdminApiKey(c, [c.env.SCRAPER_INGEST_API_KEY, c.env.BRAIN_API_KEY, c.env.BOT_API_TOKEN])) {

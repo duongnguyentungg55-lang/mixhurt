@@ -2343,9 +2343,43 @@ function openQuickView(idOrSku: string, sourceTag = "quick_view"): boolean {
             🔗
           </button>
         </div>
+        <div id="qvGpsrBox" class="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+          <div class="font-bold text-slate-800">GPSR / CE / EN 71 / RoHS (PL)</div>
+          <div id="qvGpsrStatus" class="text-slate-500">Sprawdzanie danych bezpieczeństwa produktu...</div>
+        </div>
       </div>
     </div>
   `;
+
+  const qvGpsrKey = (p.sku || p.id || "").trim();
+  const qvGpsrStatus = content.querySelector<HTMLElement>("#qvGpsrStatus");
+  if (qvGpsrKey && qvGpsrStatus) {
+    fetch(`/api/compliance/gpsr/${encodeURIComponent(qvGpsrKey)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { configured?: boolean; gpsr?: { manufacturerName?: string; manufacturerAddress?: string; euResponsiblePerson?: string; ceMarked?: boolean; en71Certified?: boolean; rohsCertified?: boolean; safetyWarningsPl?: string } } | null) => {
+        if (!qvGpsrStatus.isConnected) return;
+        if (!data?.configured || !data.gpsr) {
+          qvGpsrStatus.textContent = "Dokumentacja GPSR w trakcie uzupełniania (zapytaj przed sprzedażą detaliczną).";
+          return;
+        }
+        const g = data.gpsr;
+        const marks = [
+          g.ceMarked ? "CE" : "",
+          g.en71Certified ? "EN 71" : "",
+          g.rohsCertified ? "RoHS" : "",
+        ].filter(Boolean);
+        qvGpsrStatus.innerHTML =
+          `<div><strong>Oznaczenia:</strong> ${escapeHtml(marks.length ? marks.join(" • ") : "Brak")}</div>` +
+          `<div><strong>Producent:</strong> ${escapeHtml(g.manufacturerName || "—")} (${escapeHtml(g.manufacturerAddress || "—")})</div>` +
+          `<div><strong>Osoba odpowiedzialna UE:</strong> ${escapeHtml(g.euResponsiblePerson || "—")}</div>` +
+          (g.safetyWarningsPl ? `<div><strong>Ostrzeżenia:</strong> ${escapeHtml(g.safetyWarningsPl)}</div>` : "");
+      })
+      .catch(() => {
+        if (qvGpsrStatus.isConnected) {
+          qvGpsrStatus.textContent = "Nie udało się pobrać danych GPSR.";
+        }
+      });
+  }
 
   const qvImg = content.querySelector<HTMLImageElement>("img.js-qv-img");
   const qvResBadge = content.querySelector<HTMLElement>("#qvImageResBadge");
