@@ -58,12 +58,20 @@ describe("Mix Hurt Wolka AI Ecosystem 2026-2027", () => {
         carrier: "inpost",
         language: "vi",
       });
+      expect(intl.pricePolicy).toBe("keep_original_stall_price");
       expect(intl.commissionPln).toBe(100);
       expect(intl.packingFeePln).toBe(M1_PACKING_FEE_PLN);
       expect(intl.cmrCapPln).toBe(20 * M1_CMR_CAP_PLN_PER_KG);
       expect(intl.cargoInsuranceRequired).toBe(true);
       expect(intl.cargoExcessPln).toBe(1081);
       expect(intl.cargoInsurancePln).toBe(15);
+      expect(intl.serviceFeeTotalPln).toBe(175);
+      expect(intl.invoiceLines.map((l) => [l.code, l.amountPln])).toEqual([
+        ["goods_original", 2000],
+        ["service_commission", 100],
+        ["service_packing", 60],
+        ["service_cargo_insurance", 15],
+      ]);
       expect(intl.inpostFreePickup).toBe(true);
       expect(intl.totalQuotePln).toBe(2175);
       expect(intl.replyText).toContain("Báo giá M1");
@@ -78,6 +86,7 @@ describe("Mix Hurt Wolka AI Ecosystem 2026-2027", () => {
       });
       expect(dom.cargoInsuranceRequired).toBe(false);
       expect(dom.inpostFreePickup).toBe(false);
+      expect(dom.serviceFeeTotalPln).toBe(110);
       expect(dom.totalQuotePln).toBe(1110);
     });
 
@@ -107,6 +116,8 @@ describe("Mix Hurt Wolka AI Ecosystem 2026-2027", () => {
         fetchMock as unknown as typeof fetch,
       );
       expect(res.ok).toBe(true);
+      expect(res.pricePolicy).toBe("keep_original_receipt_unit_price");
+      expect(res.separateServiceFees).toBe(true);
       expect(res.extractedTotalPln).toBe(450);
       expect(res.variancePln).toBe(0);
       expect(res.reconcileStatus).toBe("matched");
@@ -150,6 +161,7 @@ describe("Mix Hurt Wolka AI Ecosystem 2026-2027", () => {
       });
       expect(promo.platformFeePct).toBe(2);
       expect(promo.paymentReservePct).toBe(M2_PAYMENT_RESERVE_PCT);
+      expect(promo.salePriceNettoPln).toBe(180);
       expect(promo.fashionBlocked).toBe(false);
       expect(promo.paczkomatC.ok).toBe(true);
       expect(promo.channelBCompare.selmoLiveFeePct).toBe(3);
@@ -169,6 +181,31 @@ describe("Mix Hurt Wolka AI Ecosystem 2026-2027", () => {
       expect(tiers.map((t) => t.tier)).toEqual(["anchor_1", "pack_4_6", "carton_12_24"]);
       expect(tiers[1].units).toBe(6);
       expect(tiers[2].units).toBe(12);
+      // GIỮ NGUYÊN GIÁ GỐC: no automatic discount by default
+      expect(tiers[0].discountPct).toBe(0);
+      expect(tiers[1].discountPct).toBe(0);
+      expect(tiers[2].discountPct).toBe(0);
+      expect(tiers[0].economics.salePriceNettoPln).toBe(49);
+      expect(tiers[1].economics.salePriceNettoPln).toBe(294);
+      expect(tiers[2].economics.salePriceNettoPln).toBe(588);
+
+      const overridden = generateMultipackTiers({
+        parentSku: "AGD-100",
+        baseNamePl: "Mini blender USB",
+        categoryMix: "agd_small",
+        costPerUnitPln: 18,
+        anchorUnitPriceNettoPln: 49,
+        packDiscountPct: 5,
+        cartonDiscountPct: 10,
+        unitWeightKg: 0.4,
+        lengthCm: 35,
+        widthCm: 25,
+        heightCm: 20,
+      });
+      expect(overridden[1].discountPct).toBe(5);
+      expect(overridden[1].economics.salePriceNettoPln).toBe(279.3);
+      expect(overridden[2].discountPct).toBe(10);
+      expect(overridden[2].economics.salePriceNettoPln).toBe(529.2);
     });
 
     it("blocks multi-size fashion from TikTok Shop Polska", () => {
@@ -411,7 +448,16 @@ describe("Expert Ecosystem Upgrade (Vault, OCR Fallback, Dual Locker, EU 1007/20
     expect(hooks.hooks[0]).toContain("#AIGC");
 
     const xml = buildSellasistXmlFeed([{ sku: "S1", name: "Test & Co", category: "AGD", priceNetto: 100, stock: "Dostępny" }]);
-    expect(xml).toContain("<allegro_biznes_qty6_discount_pct>5</allegro_biznes_qty6_discount_pct>");
-    expect(xml).toContain("<allegro_biznes_qty6_price_netto>95.00</allegro_biznes_qty6_price_netto>");
+    expect(xml).toContain('allegro_biznes_min_discount_qty6="0%"');
+    expect(xml).toContain("<allegro_biznes_qty6_discount_pct>0</allegro_biznes_qty6_discount_pct>");
+    expect(xml).toContain("<allegro_biznes_qty6_price_netto>100.00</allegro_biznes_qty6_price_netto>");
+
+    const xmlOverride = buildSellasistXmlFeed(
+      [{ sku: "S1", name: "Test & Co", category: "AGD", priceNetto: 100, stock: "Dostępny" }],
+      { allegroBiznesQty6DiscountPct: 5 },
+    );
+    expect(xmlOverride).toContain('allegro_biznes_min_discount_qty6="5%"');
+    expect(xmlOverride).toContain("<allegro_biznes_qty6_discount_pct>5</allegro_biznes_qty6_discount_pct>");
+    expect(xmlOverride).toContain("<allegro_biznes_qty6_price_netto>95.00</allegro_biznes_qty6_price_netto>");
   });
 });

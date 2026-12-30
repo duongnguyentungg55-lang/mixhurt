@@ -141,7 +141,14 @@ export interface M1QuoteInput {
   cargoOpenCoverEnabled?: boolean;
 }
 
+export interface M1InvoiceLine {
+  code: "goods_original" | "service_commission" | "service_packing" | "service_cargo_insurance";
+  label: string;
+  amountPln: number;
+}
+
 export interface M1QuoteResult {
+  pricePolicy: "keep_original_stall_price";
   language: SupportedLang;
   carrier: CarrierType;
   feeMode: M1FeeMode;
@@ -150,6 +157,7 @@ export interface M1QuoteResult {
   commissionFixedPln: number;
   commissionPln: number;
   packingFeePln: number;
+  serviceFeeTotalPln: number;
   weightKg: number;
   parcelCount: number;
   isInternational: boolean;
@@ -162,6 +170,7 @@ export interface M1QuoteResult {
   cargoInsurancePln: number;
   inpostFreePickup: boolean;
   totalQuotePln: number;
+  invoiceLines: M1InvoiceLine[];
   replyText: string;
 }
 
@@ -193,7 +202,18 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
       : 0;
   const cmrRiskUninsuredPln = cargoInsuranceRequired && !cargoOpenCoverEnabled ? cargoExcessPln : 0;
   const inpostFreePickup = carrier === "inpost" && parcelCount >= M1_INPOST_FREE_PICKUP_MIN_PARCELS;
-  const totalQuotePln = round2(goodsValuePln + commissionPln + packingFeePln + cargoInsurancePln);
+  const serviceFeeTotalPln = round2(commissionPln + packingFeePln + cargoInsurancePln);
+  const totalQuotePln = round2(goodsValuePln + serviceFeeTotalPln);
+
+  const feeLabel = useTier ? "80 PLN + 3%" : "5%";
+  const invoiceLines: M1InvoiceLine[] = [
+    { code: "goods_original", label: "Original stall goods value (no markup)", amountPln: goodsValuePln },
+    { code: "service_commission", label: `Sourcing service fee (${feeLabel})`, amountPln: commissionPln },
+    { code: "service_packing", label: "Packing & consolidation fee", amountPln: packingFeePln },
+  ];
+  if (cargoInsurancePln > 0) {
+    invoiceLines.push({ code: "service_cargo_insurance", label: "Cargo Open Cover 0.5%", amountPln: cargoInsurancePln });
+  }
 
   const pickupNote = inpostFreePickup
     ? "InPost free pickup (>=5)"
@@ -201,7 +221,6 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
       ? `InPost: ${parcelCount}/5 (need ${M1_INPOST_FREE_PICKUP_MIN_PARCELS - parcelCount} more for free pickup)`
       : `Carrier: ${carrier}`;
 
-  const feeLabel = useTier ? "80 PLN + 3%" : "5%";
   const templates: Record<SupportedLang, string> = {
     pl: `Wycena M1 Mix Hurt Wolka: Towar ${goodsValuePln.toFixed(2)} PLN + prowizja ${feeLabel} (${commissionPln.toFixed(2)} PLN) + pakowanie (${packingFeePln.toFixed(2)} PLN)${cargoInsurancePln > 0 ? ` + Cargo Open Cover 0,5% (${cargoInsurancePln.toFixed(2)} PLN, limit CMR ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
     de: `Angebot M1 Mix Hurt Wolka: Ware ${goodsValuePln.toFixed(2)} PLN + ${feeLabel} Provision (${commissionPln.toFixed(2)} PLN) + Verpackung (${packingFeePln.toFixed(2)} PLN)${cargoInsurancePln > 0 ? ` + Cargo Open Cover 0,5% (${cargoInsurancePln.toFixed(2)} PLN, CMR-Limit ${cmrCapPln.toFixed(2)} PLN)` : ""} = ${totalQuotePln.toFixed(2)} PLN. [${pickupNote}]`,
@@ -211,6 +230,7 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
   };
 
   return {
+    pricePolicy: "keep_original_stall_price",
     language,
     carrier,
     feeMode,
@@ -219,6 +239,7 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
     commissionFixedPln,
     commissionPln,
     packingFeePln,
+    serviceFeeTotalPln,
     weightKg,
     parcelCount,
     isInternational,
@@ -231,6 +252,7 @@ export function calculateM1Quote(input: M1QuoteInput): M1QuoteResult {
     cargoInsurancePln,
     inpostFreePickup,
     totalQuotePln,
+    invoiceLines,
     replyText: templates[language],
   };
 }
@@ -380,6 +402,7 @@ export async function parseM1OrderWithAI(
     type: "text",
     text:
       `Extract wholesale sourcing order details from this Wólka Kosowska WhatsApp message or <=10s voice note. ` +
+      `Preserve exact original stall unit prices (estUnitPln) with zero markup, zero discount, and do NOT merge sourcing or packing service fees into item prices. ` +
       `Return ONLY valid JSON: {"language":"pl|de|cz|ua|vi","transcript":"...","items":[{"name":"...","qty":1,"estUnitPln":0}],"estimatedGoodsPln":0,"estimatedWeightKg":0,"isInternational":false}. ` +
       `Message: ${rawText || "(voice note only)"}`,
   });
@@ -439,6 +462,8 @@ export async function parseM1OrderWithAI(
 export interface MistralOcrResult {
   ok: boolean;
   model: string;
+  pricePolicy?: "keep_original_receipt_unit_price";
+  separateServiceFees?: boolean;
   rawMarkdown: string;
   blocks: unknown[];
   confidenceAvg: number | null;
@@ -485,10 +510,10 @@ async function structureInvoiceWithGemini(
     [
       {
         type: "text",
-        text: `Extract structured wholesale invoice fields from this OCR markdown. Return ONLY JSON: {"supplierName":"","invoiceDate":"","items":[{"name":"","qty":1,"unitPln":0,"totalPln":0}],"totalPln":null}.\n\n${markdown.slice(0, 6000)}`,
+        text: `Extract structured wholesale invoice fields from this OCR markdown. Preserve exact original stall unitPln and totalPln as written on the receipt — NEVER markup, discount, round, or fold sourcing/packing fees into item unit prices. Return ONLY JSON: {"supplierName":"","invoiceDate":"","items":[{"name":"","qty":1,"unitPln":0,"totalPln":0}],"totalPln":null}.\n\n${markdown.slice(0, 6000)}`,
       },
     ],
-    "Extract receipt line items and total PLN as strict JSON only.",
+    "Extract receipt line items verbatim with exact original unit prices and total PLN as strict JSON only.",
     env,
     { fetchImpl, responseJson: true },
   );
@@ -518,6 +543,7 @@ async function runGeminiVisionOcrFallback(
         type: "text",
         text:
           `Read this handwritten/thermal Wólka Kosowska wholesale receipt using Vision OCR. ` +
+          `Preserve exact original stall unitPln and totalPln as shown — do NOT markup, discount, round, or merge sourcing/packing fees into item prices. ` +
           `Return ONLY valid JSON: {"markdown":"full transcribed lines","supplierName":"","invoiceDate":"","items":[{"name":"","qty":1,"unitPln":0,"totalPln":0}],"totalPln":0}.`,
       },
     ],
@@ -544,6 +570,8 @@ async function runGeminiVisionOcrFallback(
     return {
       ok: true,
       model: `${ai.model} (vision-fallback)`,
+      pricePolicy: "keep_original_receipt_unit_price",
+      separateServiceFees: true,
       rawMarkdown,
       blocks: [],
       confidenceAvg: null,
@@ -594,6 +622,8 @@ export async function runMistralOcrReceipt(
     return {
       ok: true,
       model: `${configuredModel} (manual-text)`,
+      pricePolicy: "keep_original_receipt_unit_price",
+      separateServiceFees: true,
       rawMarkdown: input.rawMarkdownOverride,
       blocks: [],
       confidenceAvg: null,
@@ -706,6 +736,8 @@ export async function runMistralOcrReceipt(
       return {
         ok: true,
         model: data.model || model,
+        pricePolicy: "keep_original_receipt_unit_price",
+        separateServiceFees: true,
         rawMarkdown,
         blocks: blocks.slice(0, 100),
         confidenceAvg,
@@ -908,6 +940,8 @@ export function generateMultipackTiers(input: {
   anchorUnitPriceNettoPln: number;
   packUnits?: number;
   cartonUnits?: number;
+  packDiscountPct?: number;
+  cartonDiscountPct?: number;
   unitWeightKg: number;
   lengthCm: number;
   widthCm: number;
@@ -918,16 +952,23 @@ export function generateMultipackTiers(input: {
 }) {
   const packUnits = Math.min(6, Math.max(4, Math.floor(Number(input.packUnits) || 6)));
   const cartonUnits = Math.min(24, Math.max(12, Math.floor(Number(input.cartonUnits) || 12)));
+  const clampDiscountPct = (v: number | undefined): number => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(90, Math.max(0, round2(n))) : 0;
+  };
+  const packDiscountPct = clampDiscountPct(input.packDiscountPct);
+  const cartonDiscountPct = clampDiscountPct(input.cartonDiscountPct);
   const baseSku = (input.parentSku || "SKU").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
 
   const defs = [
-    { tier: "anchor_1" as const, units: 1, suffix: "1C", discount: 1.0, weightFactor: 1.0 },
-    { tier: "pack_4_6" as const, units: packUnits, suffix: `${packUnits}C`, discount: 0.9, weightFactor: packUnits },
-    { tier: "carton_12_24" as const, units: cartonUnits, suffix: `${cartonUnits}C`, discount: 0.82, weightFactor: cartonUnits },
+    { tier: "anchor_1" as const, units: 1, suffix: "1C", discountPct: 0, weightFactor: 1.0 },
+    { tier: "pack_4_6" as const, units: packUnits, suffix: `${packUnits}C`, discountPct: packDiscountPct, weightFactor: packUnits },
+    { tier: "carton_12_24" as const, units: cartonUnits, suffix: `${cartonUnits}C`, discountPct: cartonDiscountPct, weightFactor: cartonUnits },
   ];
 
   return defs.map((d) => {
-    const salePrice = round2(input.anchorUnitPriceNettoPln * d.units * d.discount);
+    const grossOriginal = round2(input.anchorUnitPriceNettoPln * d.units);
+    const salePrice = d.discountPct > 0 ? round2(grossOriginal * (1 - d.discountPct / 100)) : grossOriginal;
     const totalWeight = round2(input.unitWeightKg * d.weightFactor + 0.3);
     const econ = calculateM2UnitEconomics({
       categoryMix: input.categoryMix,
@@ -948,6 +989,8 @@ export function generateMultipackTiers(input: {
       sku: `${baseSku}-${d.suffix}`,
       namePl: `${input.baseNamePl} (${d.units} szt.)`,
       units: d.units,
+      discountPct: d.discountPct,
+      pricePolicy: "keep_original_netto" as const,
       lengthCm: input.lengthCm,
       widthCm: input.widthCm,
       heightCm: input.heightCm,
@@ -1420,13 +1463,16 @@ function xmlEsc(s: string): string {
 
 export function buildSellasistXmlFeed(
   items: Array<{ sku: string; name: string; category: string; priceNetto: number; stock: string; imageUrl?: string }>,
+  options?: { allegroBiznesQty6DiscountPct?: number },
 ): string {
   const updated = new Date().toISOString();
+  const rawPct = Number(options?.allegroBiznesQty6DiscountPct ?? 0);
+  const discountPct = Number.isFinite(rawPct) ? Math.min(90, Math.max(0, round2(rawPct))) : 0;
   const rows = items.map((it) => {
     const unit = round2(Math.max(0, Number(it.priceNetto) || 0));
-    const bulk6Price = round2(unit * 0.95); // >=5% Allegro Biznes discount from 6th unit
+    const bulk6Price = discountPct > 0 ? round2(unit * (1 - discountPct / 100)) : unit;
     const qty = /wyprzed|brak|niedost/i.test(it.stock || "") ? 0 : 50;
-    return `  <product>\n    <sku>${xmlEsc(it.sku)}</sku>\n    <name>${xmlEsc(it.name)}</name>\n    <category>${xmlEsc(it.category)}</category>\n    <stock>${qty}</stock>\n    <price_netto>${unit.toFixed(2)}</price_netto>\n    <allegro_biznes_qty6_discount_pct>5</allegro_biznes_qty6_discount_pct>\n    <allegro_biznes_qty6_price_netto>${bulk6Price.toFixed(2)}</allegro_biznes_qty6_price_netto>\n    <selmo_live_fee_pct>3</selmo_live_fee_pct>${it.imageUrl ? `\n    <image>${xmlEsc(it.imageUrl)}</image>` : ""}\n  </product>`;
+    return `  <product>\n    <sku>${xmlEsc(it.sku)}</sku>\n    <name>${xmlEsc(it.name)}</name>\n    <category>${xmlEsc(it.category)}</category>\n    <stock>${qty}</stock>\n    <price_netto>${unit.toFixed(2)}</price_netto>\n    <allegro_biznes_qty6_discount_pct>${discountPct}</allegro_biznes_qty6_discount_pct>\n    <allegro_biznes_qty6_price_netto>${bulk6Price.toFixed(2)}</allegro_biznes_qty6_price_netto>\n    <selmo_live_fee_pct>3</selmo_live_fee_pct>${it.imageUrl ? `\n    <image>${xmlEsc(it.imageUrl)}</image>` : ""}\n  </product>`;
   });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<offer platform="sellasist" updated="${updated}" allegro_biznes_min_discount_qty6="5%">\n${rows.join("\n")}\n</offer>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<offer platform="sellasist" updated="${updated}" price_policy="keep_original_netto" allegro_biznes_min_discount_qty6="${discountPct}%">\n${rows.join("\n")}\n</offer>\n`;
 }

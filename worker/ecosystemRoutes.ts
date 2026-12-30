@@ -776,6 +776,8 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
       anchorUnitPriceNettoPln?: number;
       packUnits?: number;
       cartonUnits?: number;
+      packDiscountPct?: number;
+      cartonDiscountPct?: number;
       unitWeightKg?: number;
       lengthCm?: number;
       widthCm?: number;
@@ -796,6 +798,8 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
       anchorUnitPriceNettoPln: Number(body.anchorUnitPriceNettoPln || 0),
       packUnits: body.packUnits,
       cartonUnits: body.cartonUnits,
+      packDiscountPct: body.packDiscountPct,
+      cartonDiscountPct: body.cartonDiscountPct,
       unitWeightKg: Number(body.unitWeightKg || 0.5),
       lengthCm: Number(body.lengthCm || 30),
       widthCm: Number(body.widthCm || 25),

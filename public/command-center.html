@@ -1698,7 +1698,7 @@
               <i data-lucide="mic" class="w-5 h-5 text-mhw-lime"></i>
               Mô Hình 1 — Gom Hàng Hộ AI (2,5x–3,0x) &amp; Mistral OCR 4.1
             </h2>
-            <p class="text-xs text-mhw-muted mt-1">WhatsApp Meta Cloud API (PL/DE/CZ/UA/VI + ghi âm 10s tại sạp) • Phí 5% GMV + 60 PLN đóng kiện • Trần CMR 45,95 PLN/kg (8,33 SDR/kg) + Cargo • InPost miễn phí từ 5 kiện • Webhook n8n Hetzner CX23</p>
+            <p class="text-xs text-mhw-muted mt-1">WhatsApp Meta Cloud API (PL/DE/CZ/UA/VI + ghi âm 10s tại sạp) • Giữ nguyên đơn giá gốc hóa đơn sạp • Tách riêng phí gom 5% GMV + 60 PLN đóng kiện • Trần CMR 45,95 PLN/kg (8,33 SDR/kg) + Cargo • InPost miễn phí từ 5 kiện</p>
           </div>
           <button type="button" onclick="M1Hub.loadAll()" class="px-3 py-2 rounded-xl bg-mhw-elevated border border-mhw-border text-white text-xs font-bold hover:border-mhw-lime">Làm mới dữ liệu M1</button>
         </div>
@@ -1713,7 +1713,7 @@
             <div id="m1KpiGmv" class="text-2xl font-extrabold text-mhw-lime font-mono mt-1">0.00</div>
           </div>
           <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
-            <div class="text-mhw-muted">Phí 5% + Đóng kiện</div>
+            <div class="text-mhw-muted">Phí DV tách riêng (5% + Đóng kiện)</div>
             <div id="m1KpiFees" class="text-2xl font-extrabold text-sky-300 font-mono mt-1">0.00</div>
           </div>
           <div class="bg-mhw-surface border border-mhw-border rounded-xl p-3">
@@ -1828,7 +1828,7 @@
               <i data-lucide="shield-check" class="w-5 h-5 text-mhw-lime"></i>
               Mô Hình 2 — TikTok Shop Polska, Multipack &amp; Tường Lửa Pháp Lý 3 Lớp
             </h2>
-            <p class="text-xs text-mhw-muted mt-1">Tỷ trọng mục tiêu: 40% AGD nhỏ (5%) • 35% Túi ví/Phụ kiện • 25% Đồ chơi (chặn thời trang nhiều size) • Paczkomat C (&lt;40×37×63 cm, &lt;24 kg, tránh phạt 312,10 PLN) • Kênh B: Selmo 3% &amp; Allegro Biznes (-80% từ chiếc 6)</p>
+            <p class="text-xs text-mhw-muted mt-1">Tỷ trọng mục tiêu: 40% AGD nhỏ (5%) • 35% Túi ví/Phụ kiện • 25% Đồ chơi (chặn thời trang nhiều size) • Giữ nguyên giá gốc (phí sàn 2%–9% / Selmo 3% chỉ tính biên nội bộ) • Paczkomat C (&lt;40×37×63 cm, &lt;24 kg, tránh phạt 312,10 PLN)</p>
           </div>
           <button type="button" onclick="M2Hub.loadAll()" class="px-3 py-2 rounded-xl bg-mhw-elevated border border-mhw-border text-white text-xs font-bold hover:border-mhw-lime">Làm mới M2</button>
         </div>
@@ -6351,7 +6351,7 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
         },
         async calcUnit() {
           const p = this._basePayload();
-          p.salePriceNettoPln = Number((p.anchorUnitPriceNettoPln * p.units * 0.9).toFixed(2));
+          p.salePriceNettoPln = Number((p.anchorUnitPriceNettoPln * p.units).toFixed(2));
           const { data } = await ecoFetch('/api/admin/m2/multipack/calculate', { method: 'POST', body: JSON.stringify(p) });
           document.getElementById('m2CalcOut').textContent = JSON.stringify(data?.result || data, null, 2);
         },

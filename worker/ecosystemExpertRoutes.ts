@@ -387,9 +387,15 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
     return c.json({ ok: true, slip, videoHooks });
   });
 
-  // --- M2: Multi-channel Export (Allegro Biznes >=5% qty6 + Selmo Live 3%) ---
+  // --- M2: Multi-channel Export (Keep original netto price by default; optional admin discount override) ---
   router.get("/m2/export/allegro-selmo", async (c) => {
     const format = (c.req.query("format") || "json").toLowerCase();
+    const rawOverride =
+      c.req.query("allegroQty6DiscountPct") ?? c.req.query("allegro_biznes_qty6_discount_pct");
+    const parsedOverride = rawOverride !== undefined && rawOverride !== "" ? Number(rawOverride) : 0;
+    const discountPct = Number.isFinite(parsedOverride)
+      ? Math.min(90, Math.max(0, round2(parsedOverride)))
+      : 0;
     const rows = await c.env.DB.prepare(
       `SELECT sku, name_pl, category_mix, units, sale_price_netto_pln, paczkomat_c_ok
        FROM m2_multipack_skus ORDER BY created_at DESC LIMIT 500`,
@@ -402,22 +408,28 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
       paczkomat_c_ok: number;
     }>();
 
-    const data = (rows.results || []).map((r) => ({
-      sku: r.sku,
-      namePl: r.name_pl,
-      category: r.category_mix,
-      units: r.units,
-      priceNettoPln: round2(Number(r.sale_price_netto_pln)),
-      allegroBiznesQty6DiscountPct: 5,
-      allegroBiznesQty6PricePln: round2(Number(r.sale_price_netto_pln) * 0.95),
-      selmoLiveFeePct: 3,
-      paczkomatCOk: Boolean(r.paczkomat_c_ok),
-    }));
+    const data = (rows.results || []).map((r) => {
+      const priceNettoPln = round2(Number(r.sale_price_netto_pln));
+      const qty6PriceNetto =
+        discountPct > 0 ? round2(priceNettoPln * (1 - discountPct / 100)) : priceNettoPln;
+      return {
+        sku: r.sku,
+        namePl: r.name_pl,
+        category: r.category_mix,
+        units: r.units,
+        priceNettoPln,
+        allegroBiznesQty6DiscountPct: discountPct,
+        allegroBiznesQty6PricePln: qty6PriceNetto,
+        allegroBiznesQty6PriceNetto: qty6PriceNetto,
+        selmoLiveFeePct: 3,
+        paczkomatCOk: Boolean(r.paczkomat_c_ok),
+      };
+    });
 
     if (format === "csv") {
-      const header = "sku,name_pl,category,units,price_netto_pln,allegro_qty6_discount_pct,allegro_qty6_price_pln,selmo_live_fee_pct,paczkomat_c_ok";
+      const header = "sku,name_pl,category,units,price_netto_pln,allegro_biznes_qty6_discount_pct,allegro_biznes_qty6_price_netto,selmo_live_fee_pct,paczkomat_c_ok";
       const lines = data.map((d) =>
-        [d.sku, `"${String(d.namePl).replace(/"/g, '""')}"`, d.category, d.units, d.priceNettoPln, d.allegroBiznesQty6DiscountPct, d.allegroBiznesQty6PricePln, d.selmoLiveFeePct, d.paczkomatCOk].join(","),
+        [d.sku, `"${String(d.namePl).replace(/"/g, '""')}"`, d.category, d.units, d.priceNettoPln.toFixed(2), d.allegroBiznesQty6DiscountPct, d.allegroBiznesQty6PriceNetto.toFixed(2), d.selmoLiveFeePct, d.paczkomatCOk].join(","),
       );
       return new Response(`\uFEFF${[header, ...lines].join("\n")}\n`, {
         status: 200,
@@ -428,7 +440,15 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
       });
     }
 
-    return c.json({ ok: true, count: data.length, allegroBiznesMinDiscountQty6Pct: 5, selmoLiveFeePct: 3, items: data });
+    return c.json({
+      ok: true,
+      pricePolicy: "keep_original_netto",
+      count: data.length,
+      allegroBiznesQty6DiscountPct: discountPct,
+      allegroBiznesMinDiscountQty6Pct: discountPct,
+      selmoLiveFeePct: 3,
+      items: data,
+    });
   });
 
   return router;
