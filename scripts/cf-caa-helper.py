@@ -175,6 +175,16 @@ def main() -> None:
     confirm = os.environ.get("CONFIRM", "").strip()
     token = api_token()
 
+    if action == "list-all":
+        result = api("GET", "/zones?per_page=50", token)
+        zones = result.get("result") or []
+        for z in zones:
+            if z.get("name") != APEX:
+                continue
+            log(f"== zone id={z.get('id')} status={z.get('status')} name={z.get('name')} ==")
+            list_caa(z.get("id"), token, f"{APEX} [zone {z.get('id')}]")
+        return
+
     if action == "zones":
         result = api("GET", "/zones?per_page=50", token)
         if not result.get("success"):
