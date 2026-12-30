@@ -1,0 +1,59 @@
+# Temporary Cloudflare DNS helper (CAA) — review before merging
+# Purpose: read CAA records and add the same 12 CAA records to www.mixhurtwolka.shop
+# Uses the existing repo secret CLOUDFLARE_API_TOKEN. No secrets are printed.
+name: CF DNS Helper (CAA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'list (read-only) or add-www (adds CAA to www)'
+        required: true
+        default: 'list'
+        type: choice
+        options:
+          - list
+          - add-www
+      confirm:
+        description: "Type ADD_WWW_CAA when action=add-www"
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-dns-helper
+  cancel-in-progress: false
+
+jobs:
+  cf-dns:
+    name: Cloudflare DNS CAA helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run CAA helper
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACTION: ${{ inputs.action }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is not available to this workflow."
+            exit 1
+          fi
+          python3 scripts/cf-caa-helper.py
+
+      - name: Upload helper log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-caa-log
+          path: cf_caa_log.txt
+          if-no-files-found: ignore
