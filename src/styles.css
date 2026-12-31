@@ -431,12 +431,17 @@
   }
 }
 
+/* Active button sitting on top of the white sliding thumb ([data-tax-thumb], [data-lang-thumb]) */
+.tax-btn.is-active {
+  color: #121519 !important;
+}
 [data-theme="neon"] [data-tax-thumb],
 [data-theme="neon"] [data-lang-thumb] {
-  background: var(--cta-grad) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  box-shadow: 0 2px 10px rgba(0, 229, 255, 0.25);
 }
 [data-theme="neon"] .tax-btn.is-active {
-  color: #FFFFFF;
+  color: #121519 !important;
 }
 [data-theme="neon"] .btn-sec {
   color: #0B0720;
@@ -445,10 +450,32 @@
   background: var(--surface-solid);
   color: var(--sub);
 }
-@media (max-width: 1023px) {
-  .tax-btn.is-active {
+#searchDesktop,
+#searchMobile {
+  background-color: var(--surface-solid);
+  border-color: color-mix(in srgb, var(--ink) 18%, transparent);
+  color: var(--ink);
+}
+#searchDesktop::placeholder,
+#searchMobile::placeholder {
+  color: var(--sub);
+  opacity: 0.85;
+}
+[data-theme="neon"] #searchDesktop,
+[data-theme="neon"] #searchMobile {
+  background-color: rgba(18, 14, 40, 0.96);
+  border-color: rgba(0, 229, 255, 0.38);
+  color: #F8FAFC;
+}
+[data-theme="neon"] #searchDesktop::placeholder,
+[data-theme="neon"] #searchMobile::placeholder {
+  color: #B5B0D6;
+  opacity: 0.95;
+}
+@media (max-width: 767px) {
+  .mobile-toggle-strip .tax-btn.is-active {
     background: var(--cta-grad);
-    color: #FFFFFF;
+    color: #FFFFFF !important;
   }
 }
 

@@ -1,6 +1,6 @@
 import "./styles.css";
 import { getTaxMode } from "./theme";
-import { t, translateBadge, translateCategory, translateGroup, translateStock } from "./i18n";
+import { getLang, t, translateBadge, translateCategory, translateGroup, translateStock } from "./i18n";
 import { findProductByIdOrSku } from "./productLookup";
 
 type LogoPosition =
@@ -219,6 +219,7 @@ const ADMIN_MANAGE_PAGE_SIZE = 50;
 let adminManageSelected = new Set<string>();
 let adminManageFilter: "all" | "published" | "unpublished" = "all";
 let adminManagePage = 1;
+let refreshActiveSearchDropdown: (() => void) | null = null;
 
 function escapeHtml(raw: unknown): string {
   return String(raw ?? "")
@@ -501,18 +502,30 @@ function syncStaticI18nAndTaxLabels(): void {
   }
   const pageSizeSelect = document.getElementById("pageSizeSelect") as HTMLSelectElement | null;
   if (pageSizeSelect) {
+    const pageKeyMap: Record<string, "page_24" | "page_48" | "page_96" | "page_200" | "page_all"> = {
+      "24": "page_24",
+      "48": "page_48",
+      "96": "page_96",
+      "200": "page_200",
+      all: "page_all",
+    };
     Array.from(pageSizeSelect.options).forEach((opt) => {
-      if (opt.value === "all") {
-        opt.textContent = t("all_products_btn");
-      } else {
-        opt.textContent = `${opt.value} ${t("per_page_suffix")}`;
-      }
+      const k = pageKeyMap[opt.value];
+      opt.textContent = k ? t(k) : `${opt.value} ${t("per_page_suffix")}`;
     });
   }
   const catAllOpt = document.querySelector<HTMLOptionElement>('#categorySelect option[value="Wszystkie"]');
   if (catAllOpt) catAllOpt.textContent = t("all_categories_opt");
   const grpAllOpt = document.querySelector<HTMLOptionElement>('#productGroupSelect option[value="Wszystkie"]');
-  if (grpAllOpt) grpAllOpt.textContent = t("all_groups_opt");
+  if (grpAllOpt) grpAllOpt.textContent = t("group_all");
+  if (state.cart.length === 0) {
+    const meta = document.getElementById("drawerCartMeta");
+    if (meta) meta.textContent = t("drawer_cart_meta_default");
+    const mTotal = document.getElementById("mobileFloatTotal");
+    if (mTotal) mTotal.textContent = `0,00 zł ${getTaxLabel()}`;
+    const mPieces = document.getElementById("mobileFloatPieces");
+    if (mPieces) mPieces.textContent = t("mobile_float_pieces_zero");
+  }
 }
 
 function getUnitPrice(p: Product): number {
@@ -699,11 +712,11 @@ function updateContactLinks() {
   if (fMsg) fMsg.href = `https://m.me/${encodeURIComponent(msg)}`;
 
   const ann = document.getElementById("announcementText");
-  const defaultAnnPl = "Wysyłka 24h PL & UE • DPD / InPost / COD • Wólka Kosowska • Kartony i Palety";
-  if (ann) {
-    const rawAnn = (state.settings.announcementText || "").trim();
-    ann.textContent = !rawAnn || rawAnn === defaultAnnPl ? t("top_announcement") : rawAnn;
-  }
+  const annDup = document.getElementById("announcementMarqueeDup");
+  const rawAnn = (state.settings.announcementText || "").trim();
+  const localizedAnn = getLang() === "pl" && rawAnn ? rawAnn : t("top_announcement");
+  if (ann) ann.textContent = localizedAnn;
+  if (annDup) annDup.textContent = localizedAnn;
 }
 
 function updateAdminUI() {
@@ -1186,9 +1199,9 @@ function renderCategoryPills() {
         ? validProducts.length
         : validProducts.filter((p) => p.category === state.category).length;
     groupSelect.innerHTML = [
-      `<option value="Wszystkie" ${
+      `<option value="Wszystkie" data-i18n="group_all" ${
         state.productGroup === "Wszystkie" ? "selected" : ""
-      }>${escapeHtml(t("all_groups_opt"))} (${formatPlNumber(totalInCat)})</option>`,
+      }>${escapeHtml(t("group_all"))} (${formatPlNumber(totalInCat)})</option>`,
       ...groups.map(
         (g) =>
           `<option value="${escapeHtml(g.group)}" ${
@@ -3360,67 +3373,6 @@ async function loadEcosystemVault() {
       )
       .join("");
   }
-  void loadCompanyLegalProfile();
-}
-
-let ecoCompanyWired = false;
-async function loadCompanyLegalProfile() {
-  const form = document.getElementById("ecoCompanyProfileForm") as HTMLFormElement | null;
-  if (!form) return;
-  const msgEl = document.getElementById("ecoCompanySaveMsg");
-  const badgeEl = document.getElementById("ecoCompanyVatBadge");
-  const warnEl = document.getElementById("ecoCompanyWarnings");
-
-  if (!ecoCompanyWired) {
-    ecoCompanyWired = true;
-    form.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const payload: Record<string, string> = {};
-      form.querySelectorAll<HTMLInputElement>("[data-co-field]").forEach((inp) => {
-        const key = inp.dataset.coField || "";
-        if (key) payload[key] = inp.value.trim();
-      });
-      if (msgEl) msgEl.textContent = "Đang lưu...";
-      const res = await fetch("/api/admin/ecosystem/company-profile", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (msgEl) msgEl.textContent = res.ok ? "Đã lưu vào D1 nội bộ." : "Lưu thất bại.";
-      if (res.ok) void loadCompanyLegalProfile();
-    });
-  }
-
-  const res = await fetch("/api/admin/ecosystem/company-profile", { credentials: "same-origin" });
-  if (!res.ok) return;
-  const data = (await res.json()) as {
-    warnings?: string[];
-    profile?: Record<string, unknown> | null;
-  };
-  const p = data.profile || {};
-  form.querySelectorAll<HTMLInputElement>("[data-co-field]").forEach((inp) => {
-    const key = inp.dataset.coField || "";
-    if (key && p[key] !== undefined && p[key] !== null) inp.value = String(p[key]);
-  });
-  const vat = String(p.vat_status || "").toUpperCase();
-  if (badgeEl) {
-    badgeEl.textContent = vat ? `VAT: ${vat}` : "Chưa khai báo";
-    badgeEl.className =
-      vat === "BRAK"
-        ? "px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300"
-        : "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300";
-  }
-  if (warnEl) {
-    const warnings = data.warnings || [];
-    if (warnings.length) {
-      warnEl.classList.remove("hidden");
-      warnEl.innerHTML = warnings.map((w) => `<div>⚠️ ${escapeHtml(w)}</div>`).join("");
-    } else {
-      warnEl.classList.add("hidden");
-      warnEl.innerHTML = "";
-    }
-  }
 }
 
 async function loadAdminSources() {
@@ -5360,18 +5312,31 @@ function bindEvents() {
     }
   };
 
-  // Input listeners
-  const handleSearch = (val: string) => {
+  let searchDebounceTimer: number | null = null;
+  const applySearch = (val: string) => {
     state.search = val;
     state.currentPage = 1;
     state.visibleCount = state.pageSize;
+    renderCategoryPills();
+    renderCatalog();
+    renderSearchDropdown();
+  };
+  const handleSearch = (val: string) => {
+    state.search = val;
     const sd = document.getElementById("searchDesktop") as HTMLInputElement | null;
     const sm = document.getElementById("searchMobile") as HTMLInputElement | null;
     if (sd && sd.value !== val) sd.value = val;
     if (sm && sm.value !== val) sm.value = val;
-    renderCategoryPills();
-    renderCatalog();
-    renderSearchDropdown();
+    if (searchDebounceTimer !== null) window.clearTimeout(searchDebounceTimer);
+    if (!val.trim()) {
+      searchDebounceTimer = null;
+      applySearch(val);
+      return;
+    }
+    searchDebounceTimer = window.setTimeout(() => {
+      searchDebounceTimer = null;
+      applySearch(val);
+    }, 120);
   };
 
   for (const searchId of ["searchDesktop", "searchMobile"]) {
@@ -5385,6 +5350,11 @@ function bindEvents() {
     el?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
+        if (searchDebounceTimer !== null) {
+          window.clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = null;
+        }
+        applySearch(el.value);
         closeSearchDropdown();
         document.getElementById("katalog")?.scrollIntoView({ behavior: "smooth" });
       } else if (e.key === "Escape") {
@@ -5392,6 +5362,17 @@ function bindEvents() {
       }
     });
   }
+
+  refreshActiveSearchDropdown = () => {
+    const ddDesktop = document.getElementById("searchDropdownDesktop");
+    const ddMobile = document.getElementById("searchDropdownMobile");
+    const isOpen =
+      (ddDesktop && !ddDesktop.classList.contains("hidden")) ||
+      (ddMobile && !ddMobile.classList.contains("hidden"));
+    if (isOpen && state.search.trim().length >= 2) {
+      renderSearchDropdown();
+    }
+  };
 
   document.addEventListener("keydown", (e) => {
     const lbOpen = !document.getElementById("hdLightboxModal")?.classList.contains("hidden");
@@ -5616,6 +5597,9 @@ function bindEvents() {
   document.addEventListener("paste", (e) => {
       const imgSearchModal = document.getElementById("imageSearchModal");
       const isImageSearchOpen = Boolean(imgSearchModal && !imgSearchModal.classList.contains("hidden"));
+      const adminModal = document.getElementById("adminPanelModal");
+      const isAdminOpen = Boolean(adminModal && !adminModal.classList.contains("hidden"));
+      if (isAdminOpen && !isImageSearchOpen) return;
 
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -5623,10 +5607,12 @@ function bindEvents() {
         if (clipItem.type.startsWith("image/")) {
           const blob = clipItem.getAsFile();
           if (blob) {
-            if (isImageSearchOpen) {
-              e.preventDefault();
-              void handleImageSearchFile(blob);
+            e.preventDefault();
+            if (!isImageSearchOpen) {
+              closeSearchDropdown();
+              openImageSearchModal();
             }
+            void handleImageSearchFile(blob);
             break;
           }
         }
@@ -5893,6 +5879,7 @@ function refreshLocalizedAndTaxViews() {
   if (state.imageSearch.active) {
     renderImageSearchBanner();
   }
+  refreshActiveSearchDropdown?.();
   updateCartBadges();
   const cartOverlay = document.getElementById("cartDrawerOverlay");
   if (cartOverlay && !cartOverlay.classList.contains("hidden")) {

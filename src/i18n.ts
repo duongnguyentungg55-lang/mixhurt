@@ -270,6 +270,29 @@ const DICT = {
     footer_pallets_eu: "Palety UE",
     footer_wa_btn: "WhatsApp Hurtownia",
     footer_msg_btn: "Messenger Hurtownia",
+    group_label: "Rodzaj produktu",
+    group_all: "Rodzaj produktu ▾",
+    page_24: "24 / stronę",
+    page_48: "48 / stronę",
+    page_96: "96 / stronę",
+    page_200: "200 / stronę",
+    page_all: "Wszystkie produkty",
+    drawer_cart_meta_default: "0 kartonów • 0 szt.",
+    mobile_float_total_zero: "0,00 zł netto",
+    mobile_float_pieces_zero: "0 szt.",
+    admin_modal_title: "Panel Admina — Mix Hurt Wolka",
+    admin_modal_sub: "Baza Cloudflare D1: zamówienia, produkty, logo i ustawienia",
+    admin_tab_orders: "Zamówienia",
+    admin_tab_add: "+ Dodaj / Edytuj produkt",
+    admin_tab_manage: "Lista produktów",
+    admin_tab_settings: "Ustawienia sklepu & Logo",
+    admin_tab_fbpost: "📢 Bestsellery i posty FB",
+    admin_tab_pickroute: "🚚 Trasa Wólka (03:00–08:00)",
+    settings_sub_general: "Ustawienia ogólne",
+    settings_sub_facebook: "Facebook",
+    settings_sub_sources: "Źródła i skille",
+    settings_sub_cron: "Harmonogram i Cron",
+    settings_sub_ecosystem: "🔐 AI, WhatsApp i OMS",
   },
   vi: {
     brand_sub: "KHO SỈ ĐA NGÀNH B2B",
@@ -310,9 +333,9 @@ const DICT = {
     all_categories_opt: "Tất cả danh mục",
     all_groups_opt: "Loại SP ▾",
     pack_all: "Tất cả",
-    pack_pakiet: "Pakiet",
-    pack_karton: "Karton",
-    pack_paleta: "Paleta",
+    pack_pakiet: "Gói / Lố",
+    pack_karton: "Thùng",
+    pack_paleta: "Pallet",
     bestseller_title: "Bán chạy nhất 🔥",
     bestseller_sub: "Hàng Hot Hit theo mùa tại Wólka Kosowska — được hàng trăm shop tin nhập.",
     bestseller_see_all: "Xem toàn bộ kho →",
@@ -529,6 +552,29 @@ const DICT = {
     footer_pallets_eu: "Pallet EU",
     footer_wa_btn: "WhatsApp Kho sỉ",
     footer_msg_btn: "Messenger Kho sỉ",
+    group_label: "Loại sản phẩm",
+    group_all: "Loại sản phẩm ▾",
+    page_24: "24 / trang",
+    page_48: "48 / trang",
+    page_96: "96 / trang",
+    page_200: "200 / trang",
+    page_all: "Tất cả sản phẩm",
+    drawer_cart_meta_default: "0 thùng • 0 cái",
+    mobile_float_total_zero: "0,00 zł netto",
+    mobile_float_pieces_zero: "0 cái",
+    admin_modal_title: "Quản trị — Mix Hurt Wolka",
+    admin_modal_sub: "Cơ sở dữ liệu Cloudflare D1: đơn hàng, sản phẩm, logo & cài đặt",
+    admin_tab_orders: "Đơn hàng",
+    admin_tab_add: "+ Thêm / Sửa SP",
+    admin_tab_manage: "Danh sách SP",
+    admin_tab_settings: "Cài đặt & Logo",
+    admin_tab_fbpost: "📢 Bestseller & Bài FB",
+    admin_tab_pickroute: "🚚 Tuyến Wólka (03:00–08:00)",
+    settings_sub_general: "Cấu hình chung",
+    settings_sub_facebook: "Cấu hình Facebook",
+    settings_sub_sources: "Nguồn hàng & Skill",
+    settings_sub_cron: "Cron & Lịch đăng",
+    settings_sub_ecosystem: "🔐 AI, WhatsApp & OMS",
   },
   zh: {
     brand_sub: "综合批发中心 B2B",
@@ -569,9 +615,9 @@ const DICT = {
     all_categories_opt: "全部分类",
     all_groups_opt: "品类 ▾",
     pack_all: "全部",
-    pack_pakiet: "Pakiet",
-    pack_karton: "Karton",
-    pack_paleta: "Paleta",
+    pack_pakiet: "整包",
+    pack_karton: "整箱",
+    pack_paleta: "托盘",
     bestseller_title: "热销爆款 🔥",
     bestseller_sub: "Wólka Kosowska 应季热卖批发爆款 — 数百家门店复购验证。",
     bestseller_see_all: "查看全部商品 →",
@@ -785,6 +831,29 @@ const DICT = {
     footer_pallets_eu: "欧盟托盘",
     footer_wa_btn: "WhatsApp 批发客服",
     footer_msg_btn: "Messenger 批发客服",
+    group_label: "产品类型",
+    group_all: "产品类型 ▾",
+    page_24: "24 / 页",
+    page_48: "48 / 页",
+    page_96: "96 / 页",
+    page_200: "200 / 页",
+    page_all: "全部商品",
+    drawer_cart_meta_default: "0 箱 • 0 件",
+    mobile_float_total_zero: "0,00 zł 净价",
+    mobile_float_pieces_zero: "0 件",
+    admin_modal_title: "管理后台 — Mix Hurt Wolka",
+    admin_modal_sub: "Cloudflare D1 数据库：订单、商品、Logo 与设置",
+    admin_tab_orders: "批发订单",
+    admin_tab_add: "+ 新增 / 编辑商品",
+    admin_tab_manage: "商品列表",
+    admin_tab_settings: "店铺设置 & Logo",
+    admin_tab_fbpost: "📢 热销与 FB 发帖",
+    admin_tab_pickroute: "🚚 Wólka 提货路线 (03:00–08:00)",
+    settings_sub_general: "常规设置",
+    settings_sub_facebook: "Facebook 设置",
+    settings_sub_sources: "货源与技能",
+    settings_sub_cron: "定时任务与排期",
+    settings_sub_ecosystem: "🔐 AI、WhatsApp 与 OMS",
   },
 } as const;
 
@@ -938,7 +1007,13 @@ export function translateBadge(badge: string, lang: LangId = currentLang): strin
 }
 
 export function translateStock(stock: string, lang: LangId = currentLang): string {
-  return STOCK_MAP[lang][stock] || stock;
+  const raw = (stock || "").trim();
+  if (STOCK_MAP[lang][raw]) return STOCK_MAP[lang][raw];
+  const lower = raw.toLowerCase();
+  if (/wyprzed|brak|niedost/.test(lower)) return STOCK_MAP[lang]["Wyprzedany"];
+  if (/ostatni|mało|niski/.test(lower)) return STOCK_MAP[lang]["Ostatnie sztuki"];
+  if (/dostępn|w magazynie|na stanie/.test(lower)) return STOCK_MAP[lang]["Dostępny"];
+  return stock;
 }
 
 export function translateCategory(cat: string, lang: LangId = currentLang): string {
@@ -985,6 +1060,12 @@ export function applyDomTranslations(lang: LangId = currentLang): void {
     if (!key || !(key in DICT.pl)) return;
     el.setAttribute("aria-label", t(key, lang));
   });
+
+  const ann = document.getElementById("announcementText");
+  const annDup = document.getElementById("announcementMarqueeDup");
+  if (ann && annDup) {
+    annDup.textContent = ann.textContent;
+  }
 
   const idxMap: Record<LangId, number> = { pl: 0, vi: 1, zh: 2 };
   document.querySelectorAll<HTMLElement>("[data-lang-thumb]").forEach((thumb) => {
