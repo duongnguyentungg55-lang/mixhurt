@@ -59,7 +59,7 @@ export function getTaxMode(): TaxMode {
 
 export function applyTheme(theme: ThemeId): void {
   const safeTheme: ThemeId = isValidTheme(theme) ? theme : "sunset";
-  document.documentElement.setAttribute("data-theme", safeTheme);
+  document.documentElement.dataset.theme = safeTheme;
   try {
     localStorage.setItem(THEME_KEY, safeTheme);
   } catch {
