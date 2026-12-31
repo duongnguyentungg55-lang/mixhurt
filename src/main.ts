@@ -5887,6 +5887,48 @@ window.addEventListener("mhw:langchange", () => {
   refreshLocalizedAndTaxViews();
 });
 
+async function initChannelBTiktokPixel() {
+  try {
+    const res = await fetch("/api/config/tiktok-pixel", { credentials: "same-origin" });
+    if (!res.ok) return;
+    const cfg = (await res.json()) as { enabled?: boolean; pixelId?: string };
+    const id = String(cfg.pixelId || "").trim();
+    if (!cfg.enabled || !/^[A-Z0-9]{10,32}$/i.test(id)) return;
+    const w = window as unknown as Record<string, unknown>;
+    if (w.ttq) return;
+    const ttq = [] as unknown as Array<unknown> & Record<string, unknown> & {
+      methods?: string[];
+      _i?: Record<string, unknown>;
+      _t?: Record<string, number>;
+      _o?: Record<string, unknown>;
+      load?: (p: string) => void;
+      page?: () => void;
+      setAndDefer?: (t: Record<string, unknown>, e: string) => void;
+    };
+    ttq.methods = ["page", "track", "identify", "instances", "debug", "on", "off", "once", "ready", "alias", "group", "enableCookie", "disableCookie"];
+    w.ttq = ttq;
+    ttq.setAndDefer = (t: Record<string, unknown>, e: string) => {
+      t[e] = (...args: unknown[]) => {
+        ttq.push([e, ...args]);
+      };
+    };
+    for (const m of ttq.methods) ttq.setAndDefer(ttq, m);
+    ttq._i = {};
+    ttq._t = {};
+    ttq._o = {};
+    const s = document.createElement("script");
+    s.type = "text/javascript";
+    s.async = true;
+    s.src = `https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=${encodeURIComponent(id)}&lib=ttq`;
+    document.head.appendChild(s);
+    ttq.load?.(id);
+    ttq.page?.();
+  } catch {
+    // Silent no-op when optional Pixel is unset or blocked by adblocker
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   void init();
+  void initChannelBTiktokPixel();
 });

@@ -17,7 +17,9 @@ import {
   isBannedOmsUrl,
   round2,
   runFastEcosystemAI,
+  sanitizeChannelAText,
 } from "./ecosystem2027";
+import { calcBruttoPln, isSeoSafeText } from "./seoPlatform";
 import type { EcosystemEnv } from "./ecosystemRoutes";
 import {
   VAULT_ALLOWED_KEYS,
@@ -32,6 +34,7 @@ import {
 export interface EcosystemExpertEnv extends EcosystemEnv {
   VAULT_MASTER_KEY?: string;
   FURGONETKA_API_KEY?: string;
+  TIKTOK_PIXEL_ID?: string;
 }
 
 export async function hydrateEcosystemEnv<T extends EcosystemExpertEnv>(env: T): Promise<T> {
@@ -53,6 +56,7 @@ export async function hydrateEcosystemEnv<T extends EcosystemExpertEnv>(env: T):
     EASYITEM_WEBHOOK_URL: resolved.EASYITEM_WEBHOOK_URL || env.EASYITEM_WEBHOOK_URL,
     SELLASIST_API_KEY: resolved.SELLASIST_API_KEY || env.SELLASIST_API_KEY,
     SELLASIST_WEBHOOK_URL: resolved.SELLASIST_WEBHOOK_URL || env.SELLASIST_WEBHOOK_URL,
+    TIKTOK_PIXEL_ID: resolved.TIKTOK_PIXEL_ID || env.TIKTOK_PIXEL_ID,
   };
 }
 
@@ -528,6 +532,231 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
       selmoLiveFeePct: 3,
       items: data,
     });
+  });
+
+  // --- M2: TikTok Shop Polska CSV Export (Channel A safe, 100% original netto/brutto, Art. 305 filtered) ---
+  router.get("/m2/export/tiktok-csv", async (c) => {
+    const source = (c.req.query("source") || "auto").toLowerCase();
+    const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows: Array<{
+      sku: string;
+      namePl: string;
+      category: string;
+      units: number;
+      priceNettoPln: number;
+      priceBruttoPln: number;
+      paczkomatCOk: boolean;
+      lengthCm: number;
+      widthCm: number;
+      heightCm: number;
+      weightKg: number;
+    }> = [];
+
+    if (source !== "products") {
+      const m2Res = await c.env.DB.prepare(
+        `SELECT sku, name_pl, category_mix, units, sale_price_netto_pln,
+                length_cm, width_cm, height_cm, weight_kg, paczkomat_c_ok
+         FROM m2_multipack_skus ORDER BY created_at DESC LIMIT 500`,
+      ).all<{
+        sku: string;
+        name_pl: string;
+        category_mix: string;
+        units: number;
+        sale_price_netto_pln: number;
+        length_cm: number;
+        width_cm: number;
+        height_cm: number;
+        weight_kg: number;
+        paczkomat_c_ok: number;
+      }>();
+      for (const r of m2Res.results || []) {
+        const cleanTitle = sanitizeChannelAText(r.name_pl);
+        if (!cleanTitle || !isSeoSafeText(`${cleanTitle} ${r.sku}`)) continue;
+        const netto = round2(Number(r.sale_price_netto_pln) || 0);
+        rows.push({
+          sku: r.sku,
+          namePl: cleanTitle,
+          category: r.category_mix,
+          units: Math.max(1, Number(r.units) || 1),
+          priceNettoPln: netto,
+          priceBruttoPln: calcBruttoPln(netto),
+          paczkomatCOk: Boolean(r.paczkomat_c_ok),
+          lengthCm: Number(r.length_cm) || 0,
+          widthCm: Number(r.width_cm) || 0,
+          heightCm: Number(r.height_cm) || 0,
+          weightKg: Number(r.weight_kg) || 0,
+        });
+      }
+    }
+
+    if ((source === "products" || (source === "auto" && rows.length === 0))) {
+      const prodRes = await c.env.DB.prepare(
+        `SELECT sku, name, category, pack_size, pack_price
+         FROM products
+         WHERE COALESCE(is_published,1)=1 AND pack_price > 0
+           AND category IN ('AGD', 'Zabawki', 'Torebki i Plecaki', 'Akcesoria', 'Prezenty')
+         ORDER BY updated_at DESC LIMIT 500`,
+      ).all<{
+        sku: string;
+        name: string;
+        category: string;
+        pack_size: number;
+        pack_price: number;
+      }>();
+      for (const r of prodRes.results || []) {
+        const cleanTitle = sanitizeChannelAText(r.name);
+        if (!cleanTitle || !isSeoSafeText(`${cleanTitle} ${r.sku}`)) continue;
+        const netto = round2(Number(r.pack_price) || 0);
+        rows.push({
+          sku: r.sku,
+          namePl: cleanTitle,
+          category: r.category,
+          units: Math.max(1, Number(r.pack_size) || 1),
+          priceNettoPln: netto,
+          priceBruttoPln: calcBruttoPln(netto),
+          paczkomatCOk: true,
+          lengthCm: 0,
+          widthCm: 0,
+          heightCm: 0,
+          weightKg: 0,
+        });
+      }
+    }
+
+    const header = [
+      "sku",
+      "title_pl_channel_a_safe",
+      "category",
+      "units_per_pack",
+      "price_netto_pln_original",
+      "price_brutto_pln_vat23",
+      "paczkomat_c_ok",
+      "length_cm",
+      "width_cm",
+      "height_cm",
+      "weight_kg",
+      "channel_target",
+      "aigc_label_required",
+      "external_links_allowed",
+    ].join(",");
+
+    const lines = rows.map((d) =>
+      [
+        csvCell(d.sku),
+        csvCell(d.namePl),
+        csvCell(d.category),
+        d.units,
+        d.priceNettoPln.toFixed(2),
+        d.priceBruttoPln.toFixed(2),
+        d.paczkomatCOk,
+        d.lengthCm,
+        d.widthCm,
+        d.heightCm,
+        d.weightKg,
+        "A_tiktok",
+        "true_if_ai_video",
+        "false",
+      ].join(","),
+    );
+
+    return new Response(`\uFEFF${[header, ...lines].join("\n")}\n`, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="tiktok-shop-polska-channel-a.csv"',
+      },
+    });
+  });
+
+  // --- M2: TikTok Studio Polish Script Generator (#AIGC + Human-only LIVE rules) ---
+  router.post("/m2/tiktok-script", async (c) => {
+    const eff = await hydrateEcosystemEnv(c.env);
+    const b = (await c.req.json().catch(() => ({}))) as {
+      sku?: string;
+      title?: string;
+      categoryMix?: M2CategoryMix;
+      packUnits?: number;
+      priceNettoPln?: number;
+      mode?: "short_video" | "live_teleprompter";
+    };
+    const mix: M2CategoryMix =
+      b.categoryMix === "bags_accessories" || b.categoryMix === "toys" ? b.categoryMix : "agd_small";
+    const cleanTitle = sanitizeChannelAText(b.title || "") || "Produkt hurtowy";
+    const units = Math.max(1, Math.floor(Number(b.packUnits) || 1));
+    const netto = round2(Math.max(0, Number(b.priceNettoPln) || 0));
+    const brutto = calcBruttoPln(netto);
+    const mode = b.mode === "live_teleprompter" ? "live_teleprompter" : "short_video";
+    const hooksBundle = generateShortVideoHooksPl(cleanTitle, mix);
+
+    let scriptPl = "";
+    let modelUsed = "deterministic-template";
+    if (eff.GEMINI_API_KEY?.trim() || eff.ANTHROPIC_API_KEY?.trim()) {
+      const prompt =
+        mode === "live_teleprompter"
+          ? `Write a concise Polish LIVE host teleprompter script (45-60s, natural spoken Polish) for TikTok Shop Polska selling "${cleanTitle}" (${units} szt./pakiet${netto > 0 ? `, exact price ${netto.toFixed(2)} PLN netto / ${brutto.toFixed(2)} PLN brutto` : ""}). STRICT RULES: 0 external URLs, 0 phone numbers, 0 WhatsApp/Messenger/QR/flyers, 0 5-star review begs, 0 counterfeit brand names, NO utility knife/box cutter mention. Return plain Polish text only.`
+          : `Write a crisp 15-20s Polish TikTok Shop short-video script (Hook + Demo + Value + TikTok Cart CTA) for "${cleanTitle}" (${units} szt./pakiet${netto > 0 ? `, exact price ${netto.toFixed(2)} PLN netto / ${brutto.toFixed(2)} PLN brutto` : ""}). STRICT RULES: 0 external URLs, 0 phone numbers, 0 WhatsApp/Messenger/QR/flyers, 0 5-star review begs, 0 counterfeit brand names, end with #AIGC. Return plain Polish text only.`;
+      const ai = await runFastEcosystemAI(
+        [{ type: "text", text: prompt }],
+        "TikTok Shop Polska Channel A compliant scriptwriter. Strictly zero external contact leaks.",
+        { GEMINI_API_KEY: eff.GEMINI_API_KEY, ANTHROPIC_API_KEY: eff.ANTHROPIC_API_KEY, M1_AI_MODEL: DEFAULT_GEMINI_FAST_MODEL },
+      );
+      if (ai.ok && ai.text.trim()) {
+        scriptPl = sanitizeChannelAText(ai.text);
+        modelUsed = ai.model;
+      }
+    }
+
+    if (!scriptPl) {
+      scriptPl =
+        mode === "live_teleprompter"
+          ? `Cześć! Pokazuję Wam na żywo ${cleanTitle} (${units} szt. w pakiecie). ${netto > 0 ? `Oryginalna cena: ${netto.toFixed(2)} PLN netto (${brutto.toFixed(2)} PLN brutto z VAT 23%). ` : ""}Sprawdźcie wykonanie z bliska — klikajcie koszyk poniżej w TikTok Shop!`
+          : `${hooksBundle.hooks[0]}\nPakiet: ${units} szt. ${netto > 0 ? `| ${netto.toFixed(2)} PLN netto (${brutto.toFixed(2)} PLN brutto)` : ""}\nZamów bezpośrednio w koszyku TikTok Shop! #AIGC`;
+    }
+
+    return c.json({
+      ok: true,
+      mode,
+      sku: (b.sku || "").trim().toUpperCase(),
+      title: cleanTitle,
+      pricePolicy: "keep_original_netto_and_brutto",
+      modelUsed,
+      aigcLabelRequired: mode === "short_video",
+      aigcReminder: hooksBundle.aigcReminder,
+      liveRules: hooksBundle.liveReminder,
+      hooks: hooksBundle.hooks,
+      scriptPl,
+    });
+  });
+
+  return router;
+}
+
+const TIKTOK_PIXEL_ID_RE = /^[A-Z0-9]{10,32}$/i;
+
+export function createChannelBTiktokPixelRouter<T extends { Bindings: EcosystemExpertEnv }>() {
+  const router = new Hono<T>();
+
+  router.get("/tiktok-pixel", async (c) => {
+    const resolved = await resolveVaultIntoRecord(
+      c.env.DB,
+      c.env.VAULT_MASTER_KEY,
+      c.env as unknown as Record<string, unknown>,
+    );
+    const raw = String(resolved.TIKTOK_PIXEL_ID || "").trim();
+    const valid = TIKTOK_PIXEL_ID_RE.test(raw);
+    return c.json(
+      {
+        ok: true,
+        channel: "B_web_mixhurtwolka",
+        enabled: valid,
+        pixelId: valid ? raw : "",
+      },
+      200,
+      {
+        "Cache-Control": "public, max-age=300, s-maxage=300",
+        "X-Content-Type-Options": "nosniff",
+      },
+    );
   });
 
   return router;

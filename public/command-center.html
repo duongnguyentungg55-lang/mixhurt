@@ -1920,6 +1920,9 @@
               <button type="button" onclick="M2Hub.compareParallel()" class="px-2.5 py-1.5 rounded-lg bg-mhw-lime text-black font-extrabold">So sánh 2% vs 5%/9% + ROAS</button>
               <button type="button" onclick="M2Hub.printGpsrA6()" class="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white font-bold">🖨️ In phiếu GPSR / CE tiếng Ba Lan (Khổ A6)</button>
               <a href="/api/admin/m2/export/allegro-selmo?format=csv" class="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white font-bold">CSV Allegro/Selmo</a>
+              <a href="/api/admin/m2/export/tiktok-csv" class="px-2.5 py-1.5 rounded-lg bg-pink-700 text-white font-bold">CSV TikTok Shop (Kênh A)</a>
+              <button type="button" onclick="M2Hub.generateTikTokScript('short_video')" class="px-2.5 py-1.5 rounded-lg bg-fuchsia-700 text-white font-bold">🎬 Kịch bản Video #AIGC</button>
+              <button type="button" onclick="M2Hub.generateTikTokScript('live_teleprompter')" class="px-2.5 py-1.5 rounded-lg bg-rose-700 text-white font-bold">🎙️ Kịch bản LIVE Người Thật</button>
               <a href="/feeds/sellasist.xml" target="_blank" class="px-2.5 py-1.5 rounded-lg bg-indigo-700 text-white font-bold">XML Sellasist</a>
               <a href="/api/admin/ecosystem/n8n-workflow" download="n8n-wolka-ecosystem-2027.json" class="px-2.5 py-1.5 rounded-lg bg-amber-600 text-black font-bold">⬇️ n8n CX23</a>
             </div>
@@ -6482,6 +6485,24 @@ Zwróć wynik WYŁĄCZNIE jako poprawny obiekt JSON (bez znaczników markdown) o
           w.document.close();
           w.focus();
           w.print();
+        },
+        async generateTikTokScript(mode) {
+          const box = document.getElementById('m2HooksBox');
+          if (box) box.textContent = 'Đang sinh kịch bản TikTok Shop Polska (Kênh A, 0 link/SĐT/QR)...';
+          const payload = {
+            sku: document.getElementById('m2Sku').value.trim(),
+            title: document.getElementById('m2Name').value.trim(),
+            categoryMix: document.getElementById('m2Mix').value,
+            packUnits: Number(document.getElementById('m2Pack').value || 1),
+            priceNettoPln: Number(document.getElementById('m2Price').value || 0),
+            mode: mode === 'live_teleprompter' ? 'live_teleprompter' : 'short_video',
+          };
+          const { data } = await ecoFetch('/api/admin/m2/tiktok-script', { method: 'POST', body: JSON.stringify(payload) });
+          if (box) {
+            box.textContent = data?.ok
+              ? `[${data.modelUsed} | ${data.mode}]\n${data.scriptPl}\n\n${data.aigcLabelRequired ? data.aigcReminder : data.liveRules}`
+              : JSON.stringify(data || { error: 'failed' }, null, 2);
+          }
         },
       };
 

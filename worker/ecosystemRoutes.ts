@@ -48,6 +48,7 @@ export interface EcosystemEnv extends Env, Omit<AiProviderEnv, "GEMINI_API_KEY">
   SELLASIST_WEBHOOK_URL?: string;
   SELLASIST_API_KEY?: string;
   OMS_WEBHOOK_SECRET?: string;
+  TIKTOK_PIXEL_ID?: string;
 }
 
 async function withVault<T extends EcosystemEnv>(env: T): Promise<T> {
@@ -69,6 +70,7 @@ async function withVault<T extends EcosystemEnv>(env: T): Promise<T> {
     EASYITEM_WEBHOOK_URL: v.EASYITEM_WEBHOOK_URL || env.EASYITEM_WEBHOOK_URL,
     SELLASIST_API_KEY: v.SELLASIST_API_KEY || env.SELLASIST_API_KEY,
     SELLASIST_WEBHOOK_URL: v.SELLASIST_WEBHOOK_URL || env.SELLASIST_WEBHOOK_URL,
+    TIKTOK_PIXEL_ID: v.TIKTOK_PIXEL_ID || env.TIKTOK_PIXEL_ID,
   };
 }
 

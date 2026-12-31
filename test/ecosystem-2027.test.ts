@@ -460,4 +460,13 @@ describe("Expert Ecosystem Upgrade (Vault, OCR Fallback, Dual Locker, EU 1007/20
     expect(xmlOverride).toContain("<allegro_biznes_qty6_discount_pct>5</allegro_biznes_qty6_discount_pct>");
     expect(xmlOverride).toContain("<allegro_biznes_qty6_price_netto>95.00</allegro_biznes_qty6_price_netto>");
   });
+
+  it("includes optional TIKTOK_PIXEL_ID in Vault allowed keys for Channel B only and sanitizes Channel A scripts", async () => {
+    const { VAULT_ALLOWED_KEYS, isAllowedVaultKey } = await import("../worker/vault");
+    const { sanitizeChannelAText } = await import("../worker/ecosystem2027");
+    expect(VAULT_ALLOWED_KEYS).toContain("TIKTOK_PIXEL_ID");
+    expect(isAllowedVaultKey("TIKTOK_PIXEL_ID")).toBe(true);
+    const cleaned = sanitizeChannelAText("Sprawdź https://mixhurtwolka.shop +48 880 659 992 WhatsApp i zostaw 5 gwiazdek!");
+    expect(cleaned).not.toMatch(/https|mixhurtwolka|880|whatsapp|5 gwiazd/i);
+  });
 });

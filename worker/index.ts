@@ -74,6 +74,7 @@ import {
   createWhatsappWebhookRouter,
 } from "./ecosystemRoutes";
 import {
+  createChannelBTiktokPixelRouter,
   createEcosystemExpertAdminRouter,
   createSellasistFeedRouter,
 } from "./ecosystemExpertRoutes";
@@ -87,6 +88,7 @@ import {
 
 type AppEnv = Env & {
   INDEXNOW_KEY?: string;
+  TIKTOK_PIXEL_ID?: string;
   GEMINI_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
   MISTRAL_API_KEY?: string;
@@ -1379,6 +1381,7 @@ app.route("/api/compliance", createPublicComplianceRouter<{ Bindings: AppEnv }>(
 app.route("/api/admin", createEcosystemAdminRouter<{ Bindings: AppEnv }>(adminAlertGuard));
 app.route("/api/admin", createEcosystemExpertAdminRouter<{ Bindings: AppEnv }>(adminAlertGuard));
 app.route("/feeds", createSellasistFeedRouter<{ Bindings: AppEnv }>());
+app.route("/api/config", createChannelBTiktokPixelRouter<{ Bindings: AppEnv }>());
 
 async function isAuthorizedScraperOrAdmin(c: AppContext): Promise<boolean> {
   if (await hasValidAdminApiKey(c, [c.env.SCRAPER_INGEST_API_KEY, c.env.BRAIN_API_KEY, c.env.BOT_API_TOKEN])) {

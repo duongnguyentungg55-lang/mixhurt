@@ -16,6 +16,7 @@ export const VAULT_ALLOWED_KEYS = [
   "EASYITEM_WEBHOOK_URL",
   "SELLASIST_API_KEY",
   "SELLASIST_WEBHOOK_URL",
+  "TIKTOK_PIXEL_ID",
 ] as const;
 
 export type VaultKeyName = (typeof VAULT_ALLOWED_KEYS)[number];
