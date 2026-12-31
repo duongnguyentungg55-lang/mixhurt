@@ -175,6 +175,85 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
     return c.json({ ok: true, deleted: keyName });
   });
 
+  // --- Admin-only Company Legal Profile (NEVER exposed publicly or committed with raw NIP/REGON/KRS) ---
+  router.get("/ecosystem/company-profile", async (c) => {
+    const row = await c.env.DB.prepare(
+      `SELECT id, legal_name, krs, nip, regon, registered_address, legal_form, registration_date,
+              org_size, share_capital, vat_status, vat_refusal_date, vat_refusal_basis,
+              vat_refusal_note, source_doc, updated_by, updated_at
+       FROM company_legal_profile WHERE id = 'primary'`,
+    )
+      .first<Record<string, unknown>>()
+      .catch(() => null);
+
+    const addr = String(row?.registered_address || "");
+    const vatStatus = String(row?.vat_status || "unknown");
+    const warnings: string[] = [];
+    if (vatStatus.toUpperCase() === "BRAK") {
+      warnings.push("VAT_STATUS_BRAK: Không đủ điều kiện xuất hóa đơn VAT 23% hoặc đăng ký kênh yêu cầu VAT active.");
+    }
+    if (addr && !/nadrzeczna\s*16\b/i.test(addr)) {
+      warnings.push("ADDRESS_MISMATCH_PUBLIC_NAP: Khác địa chỉ công khai ul. Nadrzeczna 16, 05-552 Wólka Kosowska.");
+    }
+
+    return c.json({
+      ok: true,
+      configured: Boolean(row),
+      publicNapAddress: "ul. Nadrzeczna 16, 05-552 Wólka Kosowska, Polska",
+      warnings,
+      profile: row || null,
+    });
+  });
+
+  router.put("/ecosystem/company-profile", async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const pick = (k: string, max = 200) => String(b[k] ?? "").trim().slice(0, max);
+    const now = Date.now();
+    await c.env.DB.prepare(
+      `INSERT INTO company_legal_profile (
+         id, legal_name, krs, nip, regon, registered_address, legal_form, registration_date,
+         org_size, share_capital, vat_status, vat_refusal_date, vat_refusal_basis,
+         vat_refusal_note, source_doc, updated_by, updated_at
+       ) VALUES ('primary', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin', ?)
+       ON CONFLICT(id) DO UPDATE SET
+         legal_name = excluded.legal_name,
+         krs = excluded.krs,
+         nip = excluded.nip,
+         regon = excluded.regon,
+         registered_address = excluded.registered_address,
+         legal_form = excluded.legal_form,
+         registration_date = excluded.registration_date,
+         org_size = excluded.org_size,
+         share_capital = excluded.share_capital,
+         vat_status = excluded.vat_status,
+         vat_refusal_date = excluded.vat_refusal_date,
+         vat_refusal_basis = excluded.vat_refusal_basis,
+         vat_refusal_note = excluded.vat_refusal_note,
+         source_doc = excluded.source_doc,
+         updated_by = 'admin',
+         updated_at = excluded.updated_at`,
+    )
+      .bind(
+        pick("legal_name", 200),
+        pick("krs", 32),
+        pick("nip", 32),
+        pick("regon", 32),
+        pick("registered_address", 300),
+        pick("legal_form", 120),
+        pick("registration_date", 80),
+        pick("org_size", 80),
+        pick("share_capital", 80),
+        pick("vat_status", 40) || "unknown",
+        pick("vat_refusal_date", 80),
+        pick("vat_refusal_basis", 160),
+        pick("vat_refusal_note", 400),
+        pick("source_doc", 200),
+        now,
+      )
+      .run();
+    return c.json({ ok: true, updatedAt: now });
+  });
+
   router.post("/ecosystem/test-connections", async (c) => {
     const eff = await hydrateEcosystemEnv(c.env);
     const checks: Record<string, { ok: boolean; model?: string; status?: number | null; detail: string }> = {};

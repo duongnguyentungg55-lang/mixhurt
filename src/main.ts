@@ -3335,6 +3335,67 @@ async function loadEcosystemVault() {
       )
       .join("");
   }
+  void loadCompanyLegalProfile();
+}
+
+let ecoCompanyWired = false;
+async function loadCompanyLegalProfile() {
+  const form = document.getElementById("ecoCompanyProfileForm") as HTMLFormElement | null;
+  if (!form) return;
+  const msgEl = document.getElementById("ecoCompanySaveMsg");
+  const badgeEl = document.getElementById("ecoCompanyVatBadge");
+  const warnEl = document.getElementById("ecoCompanyWarnings");
+
+  if (!ecoCompanyWired) {
+    ecoCompanyWired = true;
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const payload: Record<string, string> = {};
+      form.querySelectorAll<HTMLInputElement>("[data-co-field]").forEach((inp) => {
+        const key = inp.dataset.coField || "";
+        if (key) payload[key] = inp.value.trim();
+      });
+      if (msgEl) msgEl.textContent = "Đang lưu...";
+      const res = await fetch("/api/admin/ecosystem/company-profile", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (msgEl) msgEl.textContent = res.ok ? "Đã lưu vào D1 nội bộ." : "Lưu thất bại.";
+      if (res.ok) void loadCompanyLegalProfile();
+    });
+  }
+
+  const res = await fetch("/api/admin/ecosystem/company-profile", { credentials: "same-origin" });
+  if (!res.ok) return;
+  const data = (await res.json()) as {
+    warnings?: string[];
+    profile?: Record<string, unknown> | null;
+  };
+  const p = data.profile || {};
+  form.querySelectorAll<HTMLInputElement>("[data-co-field]").forEach((inp) => {
+    const key = inp.dataset.coField || "";
+    if (key && p[key] !== undefined && p[key] !== null) inp.value = String(p[key]);
+  });
+  const vat = String(p.vat_status || "").toUpperCase();
+  if (badgeEl) {
+    badgeEl.textContent = vat ? `VAT: ${vat}` : "Chưa khai báo";
+    badgeEl.className =
+      vat === "BRAK"
+        ? "px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300"
+        : "px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300";
+  }
+  if (warnEl) {
+    const warnings = data.warnings || [];
+    if (warnings.length) {
+      warnEl.classList.remove("hidden");
+      warnEl.innerHTML = warnings.map((w) => `<div>⚠️ ${escapeHtml(w)}</div>`).join("");
+    } else {
+      warnEl.classList.add("hidden");
+      warnEl.innerHTML = "";
+    }
+  }
 }
 
 async function loadAdminSources() {
