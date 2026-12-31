@@ -886,7 +886,7 @@ export async function collectLatestSeoUrls(db: D1Database, limit = 100): Promise
       .prepare(
         `SELECT sku, name FROM products
          WHERE COALESCE(is_published, 1) = 1 AND pack_price > 0
-         ORDER BY updated_at DESC LIMIT ?`,
+         ORDER BY created_at DESC, updated_at DESC LIMIT ?`,
       )
       .bind(Math.min(500, Math.max(1, limit)))
       .all<{ sku: string; name: string }>();
@@ -941,7 +941,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       db.prepare(
         `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
          FROM products WHERE COALESCE(is_published,1)=1 AND pack_price > 0
-         ORDER BY updated_at DESC LIMIT ?`,
+         ORDER BY created_at DESC, updated_at DESC LIMIT ?`,
       )
         .bind(full ? 120 : 40)
         .all<SeoProductRow>(),
@@ -999,7 +999,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at, created_at
        FROM products
        WHERE COALESCE(is_published,1)=1
-       ORDER BY updated_at DESC
+       ORDER BY created_at DESC, updated_at DESC
        LIMIT ? OFFSET ?`,
     )
       .bind(SITEMAP_PAGE_SIZE, offset)
@@ -1014,7 +1014,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
        FROM products
        WHERE COALESCE(is_published,1)=1 AND pack_price > 0
-       ORDER BY updated_at DESC
+       ORDER BY created_at DESC, updated_at DESC
        LIMIT 2500`,
     ).all<SeoProductRow>();
     return new Response(buildGoogleMerchantFeedXml(rows.results || []), { status: 200, headers: xmlHeaders });
@@ -1049,7 +1049,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
           `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
            FROM products
            WHERE COALESCE(is_published,1)=1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')
-           ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+           ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
         )
           .bind(perPage, offset)
           .all<SeoProductRow>()
@@ -1057,7 +1057,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
           `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
            FROM products
            WHERE COALESCE(is_published,1)=1 AND category = ?
-           ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+           ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
         )
           .bind(cat.d1Category, perPage, offset)
           .all<SeoProductRow>();
@@ -1183,7 +1183,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
        FROM products
        WHERE COALESCE(is_published,1)=1 AND category = ? AND id != ?
-       ORDER BY updated_at DESC LIMIT 8`,
+       ORDER BY created_at DESC, updated_at DESC LIMIT 8`,
     )
       .bind(row.category, row.id)
       .all<SeoProductRow>();

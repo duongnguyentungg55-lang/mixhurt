@@ -27,6 +27,7 @@ interface Product {
   desc: string;
   sortOrder?: number;
   createdAt?: number;
+  updatedAt?: number;
   isPublished?: number;
 }
 
@@ -193,7 +194,7 @@ const state: {
   pageSize: DEFAULT_PAGE_SIZE,
   visibleCount: DEFAULT_PAGE_SIZE,
   search: "",
-  sort: "featured",
+  sort: "newest",
   viewMode: "grid",
   cardQty: {},
   isAdmin: false,
@@ -973,12 +974,33 @@ function getFilteredProducts(): Product[] {
         getProductGroup(p).toLowerCase().includes(q),
     );
   }
+  const isOutOfStock = (p: Product) => /wyprzed|brak|niedost/i.test(p.stock || "");
+  const hasImage = (p: Product) => Boolean((p.imageUrl || "").trim());
+  const byAvailabilityAndImage = (a: Product, b: Product) => {
+    const stockDiff = (isOutOfStock(a) ? 1 : 0) - (isOutOfStock(b) ? 1 : 0);
+    if (stockDiff !== 0) return stockDiff;
+    return (hasImage(a) ? 0 : 1) - (hasImage(b) ? 0 : 1);
+  };
+  const byNewest = (a: Product, b: Product) =>
+    byAvailabilityAndImage(a, b) ||
+    (b.createdAt || 0) - (a.createdAt || 0) ||
+    (b.updatedAt || 0) - (a.updatedAt || 0) ||
+    (a.sortOrder || 0) - (b.sortOrder || 0);
+
   if (state.sort === "price-asc") {
-    list.sort((a, b) => a.packPrice - b.packPrice);
+    list.sort(
+      (a, b) =>
+        (isOutOfStock(a) ? 1 : 0) - (isOutOfStock(b) ? 1 : 0) ||
+        a.packPrice - b.packPrice,
+    );
   } else if (state.sort === "price-desc") {
-    list.sort((a, b) => b.packPrice - a.packPrice);
+    list.sort(
+      (a, b) =>
+        (isOutOfStock(a) ? 1 : 0) - (isOutOfStock(b) ? 1 : 0) ||
+        b.packPrice - a.packPrice,
+    );
   } else if (state.sort === "newest") {
-    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    list.sort(byNewest);
   } else if (state.imageSearch.active) {
     list.sort((a, b) => {
       const ma = state.imageSearch.scoreById[a.id];
@@ -995,12 +1017,15 @@ function getFilteredProducts(): Product[] {
       return 3;
     };
     list.sort((a, b) => {
+      const availDiff = byAvailabilityAndImage(a, b);
+      if (availDiff !== 0) return availDiff;
       const aRank = badgeRank(a);
       const bRank = badgeRank(b);
       if (aRank !== bRank) return aRank - bRank;
-      const aStatic = (a.imageUrl || "").startsWith("/pimg/") ? 0 : 1;
-      const bStatic = (b.imageUrl || "").startsWith("/pimg/") ? 0 : 1;
-      return aStatic - bStatic;
+      return (
+        (b.createdAt || 0) - (a.createdAt || 0) ||
+        (b.updatedAt || 0) - (a.updatedAt || 0)
+      );
     });
   }
   return list;
@@ -4730,7 +4755,7 @@ function resetFilters() {
   state.currentPage = 1;
   state.visibleCount = state.pageSize;
   state.search = "";
-  state.sort = "featured";
+  state.sort = "newest";
   state.imageSearch.active = false;
   state.imageSearch.activeDataUrl = "";
   state.imageSearch.analysis = null;
@@ -4741,7 +4766,7 @@ function resetFilters() {
   const ss = document.getElementById("sortSelect") as HTMLSelectElement | null;
   if (sd) sd.value = "";
   if (sm) sm.value = "";
-  if (ss) ss.value = "featured";
+  if (ss) ss.value = "newest";
   toggleNavDropdown(false);
   closeSearchDropdown();
   renderCategoryPills();
@@ -4838,7 +4863,7 @@ function bindEvents() {
         state.hotOnly = !state.hotOnly;
         state.category = "Wszystkie";
         state.packFilter = "";
-        state.sort = state.hotOnly ? "newest" : "featured";
+        state.sort = "newest";
         const ss = document.getElementById("sortSelect") as HTMLSelectElement | null;
         if (ss) ss.value = state.sort;
       } else if (mode === "pallet") {

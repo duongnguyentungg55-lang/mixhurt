@@ -810,8 +810,8 @@ async function requireAdmin(c: AppContext): Promise<Response | null> {
   return null;
 }
 
-const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v5";
-const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v3";
+const BOOTSTRAP_CACHE_URL = "https://mixhurtwolka.shop/__cache/bootstrap-v6";
+const PRODUCTS_CACHE_URL = "https://mixhurtwolka.shop/__cache/products-v4";
 const MERKANDI_FEED_CACHE_URL = "https://mixhurtwolka.shop/__cache/merkandi-xml-v2";
 const SITEMAP_INDEX_CACHE_URL = "https://mixhurtwolka.shop/__cache/sitemap-index-v2";
 const SITEMAP_DYNAMIC_CACHE_URL = "https://mixhurtwolka.shop/__cache/sitemap-dynamic-v1";
@@ -1012,8 +1012,23 @@ async function loadCatalogWithCache(
     await ensureIsPublishedColumn(c.env.DB);
 
     const productSql = includeUnpublished
-      ? "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products ORDER BY sort_order ASC, created_at DESC"
-      : "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products WHERE is_published = 1 ORDER BY sort_order ASC, created_at DESC";
+      ? `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
+         FROM products
+         ORDER BY
+           CASE WHEN LOWER(COALESCE(stock, '')) LIKE '%wyprzed%' OR LOWER(COALESCE(stock, '')) LIKE '%brak%' OR LOWER(COALESCE(stock, '')) LIKE '%niedost%' THEN 1 ELSE 0 END ASC,
+           CASE WHEN TRIM(COALESCE(image_url, '')) = '' THEN 1 ELSE 0 END ASC,
+           created_at DESC,
+           updated_at DESC,
+           sort_order ASC`
+      : `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
+         FROM products
+         WHERE is_published = 1
+         ORDER BY
+           CASE WHEN LOWER(COALESCE(stock, '')) LIKE '%wyprzed%' OR LOWER(COALESCE(stock, '')) LIKE '%brak%' OR LOWER(COALESCE(stock, '')) LIKE '%niedost%' THEN 1 ELSE 0 END ASC,
+           CASE WHEN TRIM(COALESCE(image_url, '')) = '' THEN 1 ELSE 0 END ASC,
+           created_at DESC,
+           updated_at DESC,
+           sort_order ASC`;
 
     const [productsRes, settingsRow, hiddenRes] = await Promise.all([
       c.env.DB.prepare(productSql).all<ProductRow>(),
@@ -3835,7 +3850,7 @@ app.get("/api/products", async (c) => {
   const cacheKey =
     !bypassCache && !q && edgeCache
       ? new Request(
-          `https://mixhurtwolka.shop/__cache/api/products-v3?category=${encodeURIComponent(category || "Wszystkie")}&source=${encodeURIComponent(source || "all")}&offset=${offset}&limit=${limit ?? "all"}`,
+          `https://mixhurtwolka.shop/__cache/api/products-v4?category=${encodeURIComponent(category || "Wszystkie")}&source=${encodeURIComponent(source || "all")}&offset=${offset}&limit=${limit ?? "all"}`,
         )
       : null;
 
