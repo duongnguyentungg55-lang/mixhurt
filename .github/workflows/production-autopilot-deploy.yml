@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   verify-and-deploy:
-    name: Verify, Reconcile D1, Deploy & Smoke Test
+    name: Verify, Migrate D1, Deploy & Smoke Test
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,19 +50,15 @@ jobs:
           echo "OK: dist/client/ is clean."
 
       - name: Check Cloudflare token availability
-        id: cf
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::CLOUDFLARE_API_TOKEN not set — skipping live D1 reconcile and deploy."
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is required for production deployment."
+            exit 1
           fi
 
       - name: Pre-deploy safety D1 backup
-        if: steps.cf.outputs.ready == 'true'
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -75,22 +71,19 @@ jobs:
           ls -lh "/tmp/mhw-predeploy-${STAMP}.sql.gz"
           echo "BACKUP_PATH=/tmp/mhw-predeploy-${STAMP}.sql.gz" >> "$GITHUB_ENV"
 
-      - name: Reconcile D1 schema (0012-0016 idempotent)
-        if: steps.cf.outputs.ready == 'true'
+      - name: Apply D1 migrations to production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npm run db:reconcile:remote
+        run: npx --yes wrangler@4.171.1 d1 migrations apply mixhurtwolka-db --remote --config wrangler.jsonc
 
       - name: Deploy Worker to Cloudflare production
-        if: steps.cf.outputs.ready == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx --yes wrangler@4.171.1 deploy --config wrangler.jsonc
 
       - name: Post-deploy HTTP smoke test
-        if: steps.cf.outputs.ready == 'true'
         run: |
           set -euo pipefail
           check_ct() {
