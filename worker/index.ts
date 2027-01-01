@@ -832,6 +832,8 @@ function hasPrivateAuthSignals(c: AppContext): boolean {
 const MESSENGER_URL = "https://m.me/61597170003642";
 const UNIFIED_FIRST_COMMENT_FOOTER = `🔗 Sklep internetowy: https://mixhurtwolka.shop\n📩 Messenger: ${MESSENGER_URL}`;
 const CATALOG_MEMO_TTL_MS = 10 * 60 * 1000;
+const PUBLIC_CATALOG_CACHE_CONTROL =
+  "public, max-age=600, s-maxage=600, stale-while-revalidate=300";
 const IMAGE_SEARCH_RATE_LIMIT = 12;
 const IMAGE_SEARCH_WINDOW_MS = 10 * 60 * 1000;
 const ORDER_RATE_LIMIT = 10;
@@ -868,7 +870,7 @@ function getClientIp(c: AppContext): string {
   );
 }
 
-function getEdgeCatalogPurgeUrls(): string[] {
+function getEdgeCatalogPurgeUrls(productCacheKeys: readonly string[] = []): string[] {
   const urls = [
     BOOTSTRAP_CACHE_URL,
     PRODUCTS_CACHE_URL,
@@ -877,60 +879,49 @@ function getEdgeCatalogPurgeUrls(): string[] {
     SITEMAP_DYNAMIC_CACHE_URL,
     SITEMAP_CORE_CACHE_URL,
   ];
+  for (const category of VALID_CATEGORIES) {
+    urls.push(`https://mixhurtwolka.shop/__cache/seo/c/${encodeURIComponent(category)}`);
+  }
   for (let page = 1; page <= SITEMAP_PURGE_MAX_PAGES; page++) {
     urls.push(sitemapProductsCacheUrl(page));
+  }
+  for (const key of productCacheKeys) {
+    const encodedKey = encodeURIComponent(key);
+    urls.push(
+      `https://mixhurtwolka.shop/__cache/seo/p/${encodedKey}`,
+      `https://mixhurtwolka.shop/__cache/api/product?key=${encodeURIComponent(key.toUpperCase())}`,
+    );
   }
   return urls;
 }
 
-function purgeBootstrapCache(c: AppContext): void {
+function purgeBootstrapCache(c: AppContext, productCacheKeys: readonly string[] = []): void {
   catalogMemo = null;
   const edgeCache =
     typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
   if (!edgeCache) return;
   try {
     c.executionCtx.waitUntil(
-      Promise.allSettled(getEdgeCatalogPurgeUrls().map((u) => edgeCache.delete(new Request(u)))),
+      Promise.allSettled(
+        getEdgeCatalogPurgeUrls(productCacheKeys).map((u) => edgeCache.delete(new Request(u))),
+      ),
     );
   } catch {
     // Ignore cache API errors in local/test environments
   }
 }
 
-async function purgeEdgeCatalogCaches(): Promise<void> {
+async function purgeEdgeCatalogCaches(productCacheKeys: readonly string[] = []): Promise<void> {
   catalogMemo = null;
   const edgeCache =
     typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
   if (!edgeCache) return;
   try {
     await Promise.allSettled(
-      getEdgeCatalogPurgeUrls().map((u) => edgeCache.delete(new Request(u))),
+      getEdgeCatalogPurgeUrls(productCacheKeys).map((u) => edgeCache.delete(new Request(u))),
     );
   } catch {
     // Ignore cache API errors in local/test environments
-  }
-}
-
-// Cờ memo capa module: ensureIsPublishedColumn chỉ chạy DDL/PRAGMA 1 lần duy nhất mỗi Worker isolate,
-// tránh đọc D1 lặp lại trên mọi request (giảm risiko tiêu quota D1 free tier).
-let isPublishedColumnEnsured = false;
-
-async function ensureIsPublishedColumn(db: D1Database): Promise<void> {
-  if (isPublishedColumnEnsured) return;
-  try {
-    const info = await db.prepare("PRAGMA table_info(products)").all<{ name: string }>();
-    const hasPublished = (info.results || []).some((c) => c.name === "is_published");
-    if (!hasPublished) {
-      await db.prepare("ALTER TABLE products ADD COLUMN is_published INTEGER NOT NULL DEFAULT 1").run();
-      // Backfill: existing products are published by default
-      await db.prepare("UPDATE products SET is_published = 1 WHERE is_published IS NULL OR is_published = 0").run();
-      // Rebuild index
-      await db.prepare("CREATE INDEX IF NOT EXISTS idx_products_is_published ON products(is_published)").run();
-      await db.prepare("CREATE INDEX IF NOT EXISTS idx_products_published_sort ON products(is_published, sort_order ASC, created_at DESC)").run();
-    }
-    isPublishedColumnEnsured = true;
-  } catch {
-    // Column may already exist or migration handled elsewhere; continue gracefully
   }
 }
 
@@ -1008,9 +999,6 @@ async function loadCatalogWithCache(
   }
 
   try {
-    // Ensure is_published column exists before querying (memoized 1 lần/isolate)
-    await ensureIsPublishedColumn(c.env.DB);
-
     const productSql = includeUnpublished
       ? `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
          FROM products
@@ -1019,7 +1007,8 @@ async function loadCatalogWithCache(
            CASE WHEN TRIM(COALESCE(image_url, '')) = '' THEN 1 ELSE 0 END ASC,
            created_at DESC,
            updated_at DESC,
-           sort_order ASC`
+           sort_order ASC
+         LIMIT 20000`
       : `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
          FROM products
          WHERE is_published = 1
@@ -1028,14 +1017,15 @@ async function loadCatalogWithCache(
            CASE WHEN TRIM(COALESCE(image_url, '')) = '' THEN 1 ELSE 0 END ASC,
            created_at DESC,
            updated_at DESC,
-           sort_order ASC`;
+           sort_order ASC
+         LIMIT 20000`;
 
     const [productsRes, settingsRow, hiddenRes] = await Promise.all([
       c.env.DB.prepare(productSql).all<ProductRow>(),
       getSettingsRow(c.env.DB),
       includeUnpublished
         ? Promise.resolve({ results: [] as Array<{ id: string; sku: string }> })
-        : c.env.DB.prepare("SELECT id, sku FROM products WHERE is_published = 0").all<{
+        : c.env.DB.prepare("SELECT id, sku FROM products WHERE is_published = 0 LIMIT 20000").all<{
             id: string;
             sku: string;
           }>(),
@@ -1054,7 +1044,7 @@ async function loadCatalogWithCache(
       catalogMemo = { products, rawImageByKey, hiddenIds, hiddenSkus, settings, fetchedAt: now };
     }
 
-    // Lưu vào Edge cache (public, TTL 30 phút s-maxage / 5 phút max-age) — KHÔNG cache khi D1 ném lỗi.
+    // Lưu vào Edge cache — KHÔNG cache khi D1 ném lỗi.
     // Chỉ lưu `products` + map ảnh gọn `rawImageByKey` (tránh nhân đôi `rawRows` làm tràn CPU khi parse JSON).
     if (!authenticated && edgeCache) {
       try {
@@ -1071,7 +1061,7 @@ async function loadCatalogWithCache(
             status: 200,
             headers: {
               "Content-Type": "application/json; charset=utf-8",
-              "Cache-Control": "public, max-age=300, s-maxage=1800",
+              "Cache-Control": PUBLIC_CATALOG_CACHE_CONTROL,
             },
           },
         );
@@ -1333,6 +1323,7 @@ app.use("/api/*", async (c, next) => {
     !c.req.path.startsWith("/api/ios/v1/") &&
     c.req.path !== "/api/bootstrap" &&
     c.req.path !== "/api/products" &&
+    c.req.path !== "/api/product" &&
     c.req.path !== "/api/bestsellers" &&
     c.req.path !== "/api/search"
   ) {
@@ -3782,7 +3773,7 @@ app.get("/api/bootstrap", async (c) => {
       const cached = await edgeCache.match(cacheKey);
       if (cached) {
         const headers = new Headers(cached.headers);
-        headers.set("Cache-Control", "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
+        headers.set("Cache-Control", PUBLIC_CATALOG_CACHE_CONTROL);
         headers.set("Vary", "Cookie, Authorization, X-API-Key");
         headers.set("X-Cache", "HIT");
         return new Response(cached.body, { status: cached.status, headers });
@@ -3810,7 +3801,7 @@ app.get("/api/bootstrap", async (c) => {
         status: 200,
         headers: {
           "Content-Type": "application/json; charset=utf-8",
-          "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+          "Cache-Control": PUBLIC_CATALOG_CACHE_CONTROL,
         },
       });
       c.executionCtx.waitUntil(edgeCache.put(cacheKey, toCache));
@@ -3826,7 +3817,7 @@ app.get("/api/bootstrap", async (c) => {
       "Cache-Control":
         bypassCache || authenticated || degraded
           ? "no-store"
-          : "public, max-age=60, s-maxage=60, stale-while-revalidate=300",
+          : PUBLIC_CATALOG_CACHE_CONTROL,
       Vary: "Cookie, Authorization, X-API-Key",
       "X-Cache": catalog.cacheState,
     },
@@ -3845,28 +3836,6 @@ app.get("/api/products", async (c) => {
   const offsetRaw = c.req.query("offset");
   const hasOffset = offsetRaw !== undefined && offsetRaw !== "";
   const offset = hasOffset ? Math.max(0, parseInt(offsetRaw || "0", 10) || 0) : (limit !== undefined ? (page - 1) * limit : 0);
-
-  const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-  const cacheKey =
-    !bypassCache && !q && edgeCache
-      ? new Request(
-          `https://mixhurtwolka.shop/__cache/api/products-v4?category=${encodeURIComponent(category || "Wszystkie")}&source=${encodeURIComponent(source || "all")}&offset=${offset}&limit=${limit ?? "all"}`,
-        )
-      : null;
-
-  if (edgeCache && cacheKey) {
-    try {
-      const cached = await edgeCache.match(cacheKey);
-      if (cached) {
-        const headers = new Headers(cached.headers);
-        headers.set("X-Cache", "HIT");
-        headers.set("Vary", "Cookie, Authorization, X-API-Key");
-        return new Response(cached.body, { status: cached.status, headers });
-      }
-    } catch {
-      // Ignore cache API errors in local/test environments
-    }
-  }
 
   const catalog =
     source === "d1"
@@ -3897,7 +3866,7 @@ app.get("/api/products", async (c) => {
   const cacheControl =
     bypassCache || catalog.cacheState === "DEGRADED"
       ? "no-store"
-      : "public, max-age=60, s-maxage=60, stale-while-revalidate=300";
+      : PUBLIC_CATALOG_CACHE_CONTROL;
   const payload = JSON.stringify({
     products,
     total,
@@ -3916,13 +3885,6 @@ app.get("/api/products", async (c) => {
       "X-Cache": bypassCache ? "BYPASS" : catalog.cacheState,
     },
   });
-  if (edgeCache && cacheKey && catalog.cacheState !== "DEGRADED") {
-    try {
-      c.executionCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
-    } catch {
-      // Ignore cache API errors in local/test environments
-    }
-  }
   return response;
 });
 
@@ -3941,7 +3903,6 @@ async function findPublicProductByIdOrSku(
   for (const candidate of candidates) {
     const norm = candidate.toUpperCase();
     try {
-      await ensureIsPublishedColumn(c.env.DB);
       const sql = includeUnpublished
         ? `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
              FROM products
@@ -4036,6 +3997,28 @@ app.get("/api/product", async (c) => {
     return c.json({ error: "Brak parametru produkt." }, 400);
   }
   const bypassCache = hasPrivateAuthSignals(c);
+  const edgeCache =
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  const cacheKey =
+    !bypassCache && edgeCache
+      ? new Request(
+          `https://mixhurtwolka.shop/__cache/api/product?key=${encodeURIComponent(rawQuery.toUpperCase())}`,
+        )
+      : null;
+  if (cacheKey && edgeCache) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        const headers = new Headers(cached.headers);
+        headers.set("Cache-Control", PUBLIC_CATALOG_CACHE_CONTROL);
+        headers.set("Vary", "Cookie, Authorization, X-API-Key");
+        headers.set("X-Cache", "HIT");
+        return new Response(cached.body, { status: cached.status, headers });
+      }
+    } catch {
+      // Ignore cache API errors in local/test environments
+    }
+  }
   const authenticated = bypassCache ? await isAuthenticatedAdmin(c) : false;
   const product = await findPublicProductByIdOrSku(c, rawQuery, {
     includeUnpublished: authenticated,
@@ -4043,53 +4026,19 @@ app.get("/api/product", async (c) => {
   if (!product) {
     return c.json({ error: "Nie znaleziono produktu." }, 404);
   }
-  return c.json(
+  const response = c.json(
     { product },
     200,
     {
       "Cache-Control":
         bypassCache || authenticated
           ? "no-store"
-          : "public, max-age=60, s-maxage=300, stale-while-revalidate=60",
+          : PUBLIC_CATALOG_CACHE_CONTROL,
       Vary: "Cookie, Authorization, X-API-Key",
+      "X-Cache": "MISS",
     },
   );
-});
-
-app.get("/api/bestsellers", async (c) => {
-  const limitRaw = parseInt(c.req.query("limit") || "12", 10);
-  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(48, limitRaw) : 12;
-
-  const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-  const cacheKey = new Request(`https://mixhurtwolka.shop/__cache/api/bestsellers?limit=${limit}`);
-  if (edgeCache) {
-    try {
-      const cached = await edgeCache.match(cacheKey);
-      if (cached) {
-        return new Response(cached.body, { status: cached.status, headers: cached.headers });
-      }
-    } catch {
-      // Ignore cache API errors in local/test environments
-    }
-  }
-
-  const catalog = await loadFullPublicCatalog(c);
-  const best = catalog.products
-    .filter((p) => p.badge === "BESTSELLER" || p.badge === "HIT SEZONU")
-    .slice(0, limit);
-  const cacheControl =
-    catalog.cacheState === "DEGRADED"
-      ? "no-store"
-      : "public, max-age=60, s-maxage=300, stale-while-revalidate=120";
-  const payload = JSON.stringify({ products: best, total: best.length });
-  const response = new Response(payload, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": cacheControl,
-    },
-  });
-  if (edgeCache && catalog.cacheState !== "DEGRADED") {
+  if (cacheKey && edgeCache && !authenticated) {
     try {
       c.executionCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
     } catch {
@@ -4099,26 +4048,34 @@ app.get("/api/bestsellers", async (c) => {
   return response;
 });
 
+app.get("/api/bestsellers", async (c) => {
+  const limitRaw = parseInt(c.req.query("limit") || "12", 10);
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(48, limitRaw) : 12;
+
+  const catalog = await loadFullPublicCatalog(c);
+  const best = catalog.products
+    .filter((p) => p.badge === "BESTSELLER" || p.badge === "HIT SEZONU")
+    .slice(0, limit);
+  const cacheControl =
+    catalog.cacheState === "DEGRADED"
+      ? "no-store"
+      : PUBLIC_CATALOG_CACHE_CONTROL;
+  const payload = JSON.stringify({ products: best, total: best.length });
+  const response = new Response(payload, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": cacheControl,
+    },
+  });
+  return response;
+});
+
 app.get("/api/search", async (c) => {
   const q = sanitizePublicCatalogText((c.req.query("q") || "").trim()).toLowerCase();
   const category = (c.req.query("category") || "").trim();
   const limitRaw = parseInt(c.req.query("limit") || "24", 10);
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(100, limitRaw) : 24;
-
-  const edgeCache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-  const cacheKey = new Request(
-    `https://mixhurtwolka.shop/__cache/api/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category || "Wszystkie")}&limit=${limit}`,
-  );
-  if (edgeCache) {
-    try {
-      const cached = await edgeCache.match(cacheKey);
-      if (cached) {
-        return new Response(cached.body, { status: cached.status, headers: cached.headers });
-      }
-    } catch {
-      // Ignore cache API errors in local/test environments
-    }
-  }
 
   const catalog = await loadFullPublicCatalog(c);
   let filtered = catalog.products;
@@ -4134,7 +4091,7 @@ app.get("/api/search", async (c) => {
         (p.variant || "").toLowerCase().includes(q),
     );
   }
-  const cacheControl = catalog.cacheState === "DEGRADED" ? "no-store" : "public, max-age=30, s-maxage=120";
+  const cacheControl = catalog.cacheState === "DEGRADED" ? "no-store" : PUBLIC_CATALOG_CACHE_CONTROL;
   const payload = JSON.stringify({ products: filtered.slice(0, limit), total: filtered.length });
   const response = new Response(payload, {
     status: 200,
@@ -4143,13 +4100,6 @@ app.get("/api/search", async (c) => {
       "Cache-Control": cacheControl,
     },
   });
-  if (edgeCache && catalog.cacheState !== "DEGRADED") {
-    try {
-      c.executionCtx.waitUntil(edgeCache.put(cacheKey, response.clone()));
-    } catch {
-      // Ignore cache API errors in local/test environments
-    }
-  }
   return response;
 });
 
@@ -5232,6 +5182,7 @@ app.post("/api/admin/products", async (c) => {
     throw err;
   }
 
+  purgeBootstrapCache(c, [id, d.sku]);
   const created = await c.env.DB.prepare(
     "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products WHERE id = ?",
   )
@@ -5266,6 +5217,9 @@ app.put("/api/admin/products/:id", async (c) => {
 
   const d = parsed.data;
   const now = Date.now();
+  const previous = await c.env.DB.prepare("SELECT sku FROM products WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{ sku: string }>();
 
   try {
     const res = await c.env.DB.prepare(
@@ -5301,6 +5255,7 @@ app.put("/api/admin/products/:id", async (c) => {
     throw err;
   }
 
+  purgeBootstrapCache(c, [id, d.sku, ...(previous?.sku ? [previous.sku] : [])]);
   const updated = await c.env.DB.prepare(
     "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products WHERE id = ?",
   )
@@ -5350,6 +5305,7 @@ app.patch("/api/admin/products/:id/price", async (c) => {
   )
     .bind(id)
     .first<ProductRow>();
+  purgeBootstrapCache(c, [id, updated?.sku ?? ""]);
 
   return c.json({ product: updated ? serializeProduct(updated) : null });
 });
@@ -5359,6 +5315,12 @@ app.delete("/api/admin/products/:id", async (c) => {
   if (denied) return denied;
 
   const id = c.req.param("id");
+  const product = await c.env.DB.prepare("SELECT sku FROM products WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{ sku: string }>();
+  if (!product) {
+    return c.json({ error: "Nie znaleziono produktu." }, 404);
+  }
   // Xóa các bản ghi khóa ngoại trước (product_interactions không có ON DELETE CASCADE trong migration 0004)
   try {
     await c.env.DB.prepare("DELETE FROM product_interactions WHERE product_id = ?").bind(id).run();
@@ -5374,7 +5336,7 @@ app.delete("/api/admin/products/:id", async (c) => {
   if ((res.meta.changes ?? 0) === 0) {
     return c.json({ error: "Nie znaleziono produktu." }, 404);
   }
-  purgeBootstrapCache(c);
+  purgeBootstrapCache(c, [id, product.sku]);
   return c.json({ ok: true, id });
 });
 
@@ -5414,15 +5376,14 @@ app.post("/api/admin/products/:id/publish", async (c) => {
   const isPublished = typeof body.is_published === "boolean" ? body.is_published : true;
   const bumpToTop = typeof body.bumpToTop === "boolean" && body.bumpToTop;
 
-  await ensureIsPublishedColumn(c.env.DB);
-
   const now = Date.now();
 
   // Bước 1: Tìm sản phẩm đã tồn tại theo id hoặc sku (khớp linh hoạt, trim + case-insensitive)
   let existing: ProductRow | null = null;
   try {
     const found = await c.env.DB.prepare(
-      `SELECT * FROM products WHERE id = ? OR UPPER(TRIM(sku)) = UPPER(TRIM(?)) LIMIT 1`
+      `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published
+       FROM products WHERE id = ? OR UPPER(TRIM(sku)) = UPPER(TRIM(?)) LIMIT 1`
     )
       .bind(id, id)
       .first<ProductRow>();
@@ -5447,7 +5408,7 @@ app.post("/api/admin/products/:id/publish", async (c) => {
       .run();
 
     // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
-    purgeBootstrapCache(c);
+    purgeBootstrapCache(c, [existing.id, existing.sku]);
     return c.json({
       ok: true,
       id: existing.id,
@@ -5495,7 +5456,7 @@ app.post("/api/admin/products/:id/publish", async (c) => {
   }
 
   // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
-  purgeBootstrapCache(c);
+  purgeBootstrapCache(c, [newId, sku]);
   return c.json({
     ok: true,
     id: newId,
@@ -5527,11 +5488,10 @@ app.post("/api/admin/products/bulk-publish", async (c) => {
     return c.json({ error: "Danh sách ID sản phẩm trống." }, 400);
   }
 
-  await ensureIsPublishedColumn(c.env.DB);
-
   const now = Date.now();
   let updated = 0;
   const notFound: string[] = [];
+  const productCacheKeys = new Set(ids);
 
   for (const id of ids) {
     // Tìm sản phẩm theo id hoặc sku trước khi cập nhật
@@ -5551,6 +5511,7 @@ app.post("/api/admin/products/bulk-publish", async (c) => {
       await c.env.DB.prepare("UPDATE products SET is_published = ?, updated_at = ? WHERE id = ?")
         .bind(isPublished ? 1 : 0, now, existingId)
         .run();
+      productCacheKeys.add(existingId);
       updated++;
     } else {
       notFound.push(id);
@@ -5558,7 +5519,7 @@ app.post("/api/admin/products/bulk-publish", async (c) => {
   }
 
   // Xóa cache ngay sau khi đăng để sản phẩm hiện tức thì trên web
-  purgeBootstrapCache(c);
+  purgeBootstrapCache(c, [...productCacheKeys]);
 
   return c.json({
     ok: true,
@@ -5615,8 +5576,12 @@ app.post("/api/admin/products/restore", async (c) => {
   );
 
   await c.env.DB.batch(statements);
+  purgeBootstrapCache(
+    c,
+    DEFAULT_SEED_PRODUCTS.flatMap((product) => [product.id, product.sku]),
+  );
   const res = await c.env.DB.prepare(
-    "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC",
+    "SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products ORDER BY sort_order ASC, created_at DESC LIMIT 20000",
   ).all<ProductRow>();
 
   return c.json({ products: (res.results ?? []).map(serializeProduct) });
@@ -7099,7 +7064,7 @@ app.post("/api/hothit/interaction", async (c) => {
     return c.json({ error: "product_id i action są wymagane." }, 400);
   }
 
-  const validActions = new Set(["view", "add_to_cart", "fb_post_prepare", "new_product_source"]);
+  const validActions = new Set(["add_to_cart", "fb_post_prepare", "new_product_source"]);
   if (!validActions.has(action)) {
     return c.json({ error: "Nieprawidłowy typ akcji." }, 400);
   }
@@ -7147,7 +7112,7 @@ app.post("/api/admin/hothit/interaction", async (c) => {
     return c.json({ error: "product_id i action są wymagane." }, 400);
   }
 
-  const validActions = new Set(["view", "add_to_cart", "fb_post_prepare", "new_product_source"]);
+  const validActions = new Set(["add_to_cart", "fb_post_prepare", "new_product_source"]);
   if (!validActions.has(action)) {
     return c.json({ error: "Nieprawidłowy typ akcji." }, 400);
   }
@@ -7283,7 +7248,7 @@ app.get("/api/admin/hot-hit/list", async (c) => {
   const limit = Math.min(parseInt(c.req.query("limit") || "100", 10), 500);
 
   try {
-    let sql = `SELECT * FROM hot_hit_cache WHERE 1=1`;
+    let sql = `SELECT sku, name_pl, category_group, category, source, pack_size, image_url, badge, stock, score, status, fetched_at FROM hot_hit_cache WHERE 1=1`;
     const params: any[] = [];
 
     if (group && group !== "Tất cả") {
@@ -7331,7 +7296,6 @@ app.post("/api/admin/hot-hit/approve-to-catalog", async (c) => {
   if (denied) return denied;
 
   const db = c.env.DB;
-  await ensureIsPublishedColumn(db);
   const now = Date.now();
   let body: { sku?: string; approveAll?: boolean };
   try {
@@ -7377,7 +7341,8 @@ app.post("/api/admin/hot-hit/approve-to-catalog", async (c) => {
   try {
     if (body.approveAll) {
       const rows = await db.prepare(
-        `SELECT * FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 50`
+        `SELECT sku, name_pl, category, source, pack_size, image_url, variant, badge, stock
+         FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 50`
       ).all<Record<string, unknown>>();
       const products = rows.results || [];
       let inserted = 0;
@@ -7392,7 +7357,9 @@ app.post("/api/admin/hot-hit/approve-to-catalog", async (c) => {
       return c.json({ error: "Thiếu sku." }, 400);
     }
 
-    const p = await db.prepare(`SELECT * FROM hot_hit_cache WHERE sku = ?`).bind(body.sku).first<Record<string, unknown>>();
+    const p = await db.prepare(
+      "SELECT sku, name_pl, category, source, pack_size, image_url, variant, badge, stock FROM hot_hit_cache WHERE sku = ? LIMIT 1",
+    ).bind(body.sku).first<Record<string, unknown>>();
     if (!p) return c.json({ error: "Không tìm thấy sản phẩm trong cache Hot Hit." }, 404);
 
     await insertHotHitProduct(p);
@@ -7599,7 +7566,9 @@ app.post("/api/admin/hot-hit/queue-bulk", async (c) => {
     let baseSlot = now;
     for (let i = 0; i < skus.length; i++) {
       const sku = skus[i];
-      const p = await db.prepare(`SELECT * FROM hot_hit_cache WHERE sku = ?`).bind(sku).first();
+      const p = await db.prepare(
+        "SELECT sku, name_pl, category_group, source, image_url FROM hot_hit_cache WHERE sku = ? LIMIT 1",
+      ).bind(sku).first();
       if (!p) continue;
 
       const hookIndex = i % 5;
@@ -8618,7 +8587,7 @@ async function scanAndSyncProducts(
   const now = Date.now();
 
   // SKU hiện có trong D1 products (single source of truth, không dùng local JSON)
-  const existing = await db.prepare("SELECT sku FROM products").all<{ sku: string }>();
+  const existing = await db.prepare("SELECT sku FROM products LIMIT 20000").all<{ sku: string }>();
   const existingSkus = new Set((existing.results || []).map((r) => r.sku));
 
   let scraped: Array<{
@@ -8697,7 +8666,9 @@ async function scanAndSyncProducts(
   );
 
   const hotRowsRes = await db
-    .prepare("SELECT * FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 200")
+    .prepare(
+      "SELECT sku, name_pl, category_group, category, source, pack_size, image_url, badge, score, status FROM hot_hit_cache WHERE status = 'Chưa đăng' ORDER BY score DESC LIMIT 200",
+    )
     .all<HotHitCacheRow>();
 
   const productCandidatesRes = await db
@@ -9039,7 +9010,11 @@ async function publishScheduledPosts(
 
   const proposals = await db
     .prepare(
-      `SELECT * FROM daily_proposals WHERE status = 'PROPOSED' ORDER BY trend_score DESC, created_at ASC LIMIT 5`
+      `SELECT id, sku, name_pl, category, pack_size, badge, trend_score, hook_type, hook_pl,
+              caption_pl, first_comment_pl, images_json, suggested_slot_cet, seo_score, status,
+              fb_post_id, created_at, updated_at
+       FROM daily_proposals WHERE status = 'PROPOSED'
+       ORDER BY trend_score DESC, created_at ASC LIMIT 5`
     )
     .all<DailyProposalRow>();
 
@@ -9284,7 +9259,6 @@ app.post("/api/admin/sync/approve", async (c) => {
     body = {};
   }
   const db = c.env.DB;
-  await ensureIsPublishedColumn(db);
   const now = Date.now();
 
   const insertSyncRow = async (row: SyncQueueRow) => {
@@ -9304,7 +9278,11 @@ app.post("/api/admin/sync/approve", async (c) => {
   };
 
   if (body.approveAll === true) {
-    const pending = await db.prepare("SELECT * FROM sync_queue WHERE status = 'pending'").all<SyncQueueRow>();
+    const pending = await db.prepare(
+      `SELECT id, sku, category, name_pl, pack_size, badge, stock, image_url, image_urls_json,
+              description, source, status, created_at, updated_at
+       FROM sync_queue WHERE status = 'pending' ORDER BY created_at ASC LIMIT 500`,
+    ).all<SyncQueueRow>();
     const rows = pending.results || [];
     for (const row of rows) {
       await insertSyncRow(row);
@@ -9317,7 +9295,11 @@ app.post("/api/admin/sync/approve", async (c) => {
   let approved = 0;
   for (const id of ids) {
     const row = await db
-      .prepare("SELECT * FROM sync_queue WHERE id = ? AND status = 'pending'")
+      .prepare(
+        `SELECT id, sku, category, name_pl, pack_size, badge, stock, image_url, image_urls_json,
+                description, source, status, created_at, updated_at
+         FROM sync_queue WHERE id = ? AND status = 'pending' LIMIT 1`,
+      )
       .bind(id)
       .first<SyncQueueRow>();
     if (!row) continue;
@@ -9474,7 +9456,12 @@ app.post("/api/admin/fb/auto-post", async (c) => {
   }
 
   const proposal = await db
-    .prepare("SELECT * FROM daily_proposals WHERE id = ? AND status = 'PROPOSED'")
+    .prepare(
+      `SELECT id, sku, name_pl, category, pack_size, badge, trend_score, hook_type, hook_pl,
+              caption_pl, first_comment_pl, images_json, suggested_slot_cet, seo_score, status,
+              fb_post_id, created_at, updated_at
+       FROM daily_proposals WHERE id = ? AND status = 'PROPOSED' LIMIT 1`,
+    )
     .bind(proposalId)
     .first<DailyProposalRow>();
   if (!proposal) {
@@ -10218,7 +10205,10 @@ app.post("/api/internal/sheets/products/batch", async (c) => {
   }
 
   if (hasWrite) {
-    purgeBootstrapCache(c);
+    purgeBootstrapCache(
+      c,
+      results.filter((result) => result.ok).flatMap((result) => [result.id, result.sku]),
+    );
   }
 
   return c.json({ ok: true, results, processed: results.length });
@@ -10624,7 +10614,9 @@ app.all("*", async (c) => {
     try {
       const cached = await edgeCache.match(seoCacheKey);
       if (cached) {
-        return new Response(cached.body, { status: cached.status, headers: cached.headers });
+        const headers = new Headers(cached.headers);
+        headers.set("Cache-Control", PUBLIC_CATALOG_CACHE_CONTROL);
+        return new Response(cached.body, { status: cached.status, headers });
       }
     } catch {
       // Ignore cache API errors in local/test environments
@@ -10638,17 +10630,25 @@ app.all("*", async (c) => {
   }
 
   const cacheAndReturnSeo = (htmlRes: Response, targetKey: Request | null): Response => {
-    if (edgeCache && targetKey && htmlRes.status === 200) {
+    const shouldCache = Boolean(edgeCache && targetKey && htmlRes.status === 200);
+    const headers = new Headers(htmlRes.headers);
+    headers.set(
+      "Cache-Control",
+      shouldCache ? PUBLIC_CATALOG_CACHE_CONTROL : bypassSeoCache ? "no-store" : PUBLIC_CATALOG_CACHE_CONTROL,
+    );
+    const response = new Response(htmlRes.body, {
+      status: htmlRes.status,
+      statusText: htmlRes.statusText,
+      headers,
+    });
+    if (shouldCache && edgeCache && targetKey) {
       try {
-        const cacheHeaders = new Headers(htmlRes.headers);
-        cacheHeaders.set("Cache-Control", "public, max-age=300, s-maxage=600");
-        const toCache = new Response(htmlRes.clone().body, { status: 200, headers: cacheHeaders });
-        c.executionCtx.waitUntil(edgeCache.put(targetKey, toCache));
+        c.executionCtx.waitUntil(edgeCache.put(targetKey, response.clone()));
       } catch {
         // Ignore cache API errors in local/test environments
       }
     }
-    return htmlRes;
+    return response;
   };
 
   try {

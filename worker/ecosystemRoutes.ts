@@ -462,7 +462,12 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
   router.get("/m1/orders", async (c) => {
     const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") || 50)));
     const rows = await c.env.DB.prepare(
-      "SELECT * FROM m1_whatsapp_orders ORDER BY created_at DESC LIMIT ?",
+      `SELECT id, wa_message_id, customer_phone, customer_name, language, parsed_items_json,
+              goods_value_pln, commission_pln, packing_fee_pln, total_quote_pln, weight_kg,
+              parcel_count, is_international, cmr_cap_pln, cargo_insurance_required,
+              cargo_insurance_pln, carrier, inpost_free_pickup, quote_reply_text, status,
+              batch_id, n8n_synced_at, created_at, updated_at
+       FROM m1_whatsapp_orders ORDER BY created_at DESC LIMIT ?`,
     )
       .bind(limit)
       .all<Record<string, unknown>>();
@@ -572,7 +577,10 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
   // --- M1: Mistral OCR 4.1 Receipt & Ledger Reconciliation ---
   router.get("/m1/ocr", async (c) => {
     const rows = await c.env.DB.prepare(
-      "SELECT * FROM m1_ocr_receipts ORDER BY created_at DESC LIMIT 50",
+      `SELECT id, source_order_id, supplier_code, image_key, ocr_model, confidence_avg,
+              extracted_total_pln, ledger_expected_pln, variance_pln, reconcile_status,
+              notes, created_at
+       FROM m1_ocr_receipts ORDER BY created_at DESC LIMIT 50`,
     ).all<Record<string, unknown>>();
     return c.json({ ok: true, receipts: rows.results || [] });
   });
@@ -645,7 +653,10 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
   // --- M1: Shipment Consolidation Batches (Furgonetka / Apaczka / InPost >=5 free pickup) ---
   router.get("/m1/batches", async (c) => {
     const rows = await c.env.DB.prepare(
-      "SELECT * FROM m1_shipment_batches ORDER BY created_at DESC LIMIT 30",
+      `SELECT id, carrier, parcel_count, free_pickup_eligible, total_weight_kg,
+              total_goods_pln, cargo_insurance_pln, order_ids_json, pickup_requested_at,
+              external_ref, status, created_at, updated_at
+       FROM m1_shipment_batches ORDER BY created_at DESC LIMIT 30`,
     ).all<Record<string, unknown>>();
     return c.json({ ok: true, batches: rows.results || [] });
   });
@@ -730,7 +741,13 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
   // --- M2: Overview & Category Mix (40% AGD / 35% Bags / 25% Toys) ---
   router.get("/m2/overview", async (c) => {
     const skus = await c.env.DB.prepare(
-      "SELECT * FROM m2_multipack_skus ORDER BY created_at DESC LIMIT 100",
+      `SELECT id, parent_product_id, parent_sku, tier, sku, name_pl, category_mix, units,
+              cost_per_unit_pln, sale_price_netto_pln, packaging_cost_pln, shipping_cost_pln,
+              platform_fee_pct, payment_reserve_pct, is_promo_2pct, net_profit_pln, margin_pct,
+              length_cm, width_cm, height_cm, weight_kg, paczkomat_c_ok,
+              inpost_penalty_risk_pln, compliance_status, channel_target, oms_target,
+              created_at, updated_at
+       FROM m2_multipack_skus ORDER BY created_at DESC LIMIT 100`,
     ).all<Record<string, unknown>>();
     const mixRows = await c.env.DB.prepare(
       `SELECT category_mix, COUNT(*) AS cnt,
@@ -1042,7 +1059,8 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
 
   router.get("/m2/compliance/events", async (c) => {
     const rows = await c.env.DB.prepare(
-      "SELECT * FROM compliance_audit_events ORDER BY created_at DESC LIMIT 60",
+      `SELECT id, layer, channel, sku, action, reasons_json, model_used, actor, created_at
+       FROM compliance_audit_events ORDER BY created_at DESC LIMIT 60`,
     ).all<Record<string, unknown>>();
     return c.json({ ok: true, events: rows.results || [] });
   });

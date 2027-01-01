@@ -24,7 +24,7 @@ describe("Hot Hit admin API", () => {
       return data.products.find((p) => p.product_id === "p1")?.posted_to_fb;
     };
 
-    await post("/api/hothit/interaction", { product_id: "p1", action: "view" });
+    await post("/api/hothit/interaction", { product_id: "p1", action: "add_to_cart" });
     expect((await post("/api/admin/hothit/update", {})).status).toBe(200);
     expect((await post("/api/admin/hothit/mark-posted", { product_id: "p1" })).status).toBe(200);
     expect(await posted()).toBe(1);
@@ -34,12 +34,21 @@ describe("Hot Hit admin API", () => {
 });
 
 describe("Hot Hit public interaction", () => {
+  it("does not persist product views", async () => {
+    const res = await SELF.fetch(url("/api/hothit/interaction"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_id: "p1", action: "view" }),
+    });
+    expect(res.status).toBe(400);
+  });
+
   it("is rate limited per client", async () => {
     const send = () =>
       SELF.fetch(url("/api/hothit/interaction"), {
         method: "POST",
         headers: { "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.9" },
-        body: JSON.stringify({ product_id: "p1", action: "view" }),
+        body: JSON.stringify({ product_id: "p1", action: "add_to_cart" }),
       });
     for (let i = 0; i < 60; i++) expect((await send()).status).toBe(200);
     expect((await send()).status).toBe(429);

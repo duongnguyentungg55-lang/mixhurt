@@ -34,14 +34,15 @@ describe("CPU Optimization CF Integration Checks", () => {
   it("serves public read APIs with expected JSON shapes and Edge Cache headers", async () => {
     const bestRes = await SELF.fetch("https://mixhurtwolka.shop/api/bestsellers?limit=6");
     expect(bestRes.status).toBe(200);
-    expect(bestRes.headers.get("Cache-Control")).toContain("s-maxage=300");
+    expect(bestRes.headers.get("Cache-Control")).toContain("s-maxage=600");
     const bestBody = (await bestRes.json()) as { products: unknown[]; total: number };
     expect(Array.isArray(bestBody.products)).toBe(true);
     expect(bestBody.total).toBe(bestBody.products.length);
 
     const searchRes = await SELF.fetch("https://mixhurtwolka.shop/api/search?q=kurtka&limit=5");
     expect(searchRes.status).toBe(200);
-    expect(searchRes.headers.get("Cache-Control")).toContain("s-maxage=120");
+    expect(searchRes.headers.get("Cache-Control")).toContain("s-maxage=600");
+    expect(searchRes.headers.get("Cache-Control")).toContain("stale-while-revalidate=300");
     const searchBody = (await searchRes.json()) as { products: unknown[]; total: number };
     expect(Array.isArray(searchBody.products)).toBe(true);
     expect(typeof searchBody.total).toBe("number");
@@ -138,7 +139,7 @@ describe("CPU Optimization CF Integration Checks", () => {
   it("bypasses edge cache on /api/products and /api/bootstrap for requests carrying admin cookie, Authorization, or X-API-Key, and supports ?offset=", async () => {
     const first = await SELF.fetch("https://mixhurtwolka.shop/api/products?limit=5&offset=0");
     expect(first.status).toBe(200);
-    expect(first.headers.get("Cache-Control")).toContain("s-maxage=60");
+    expect(first.headers.get("Cache-Control")).toContain("s-maxage=600");
     const body1 = (await first.json()) as { products: Array<{ id: string }>; offset: number };
     expect(body1.offset).toBe(0);
     expect(body1.products.length).toBeGreaterThan(0);

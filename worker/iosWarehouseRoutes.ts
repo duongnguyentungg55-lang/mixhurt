@@ -47,7 +47,7 @@ export interface IosWarehouseEnv extends IosApnsEnv {
 }
 
 export interface IosRouterOptions {
-  onCatalogMutated?: () => Promise<void> | void;
+  onCatalogMutated?: (productCacheKeys?: readonly string[]) => Promise<void> | void;
   fetchImpl?: typeof fetch;
 }
 
@@ -1211,7 +1211,7 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
             }
           }
           if (options.onCatalogMutated) {
-            await options.onCatalogMutated();
+            await options.onCatalogMutated([existing.mhw_sku]);
           }
           safeWaitUntil(c, flushPushOutbox(c.env, 15, { fetchImpl: options.fetchImpl }));
         } else {
@@ -1412,7 +1412,7 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
 
         await c.env.DB.batch(batch);
         if (options.onCatalogMutated) {
-          await options.onCatalogMutated();
+          await options.onCatalogMutated([product.id, product.sku]);
         }
 
         return {

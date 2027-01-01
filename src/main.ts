@@ -2253,14 +2253,13 @@ document.getElementById("fb-preview-queue")?.addEventListener("click", () => {
 
 
 
-function openQuickView(idOrSku: string, sourceTag = "quick_view"): boolean {
+function openQuickView(idOrSku: string): boolean {
   const p = findProductByIdOrSku(state.products, idOrSku, {
     includeUnpublished: state.isAdmin,
   });
   if (!p) return false;
   state.qvProductId = p.id;
   state.qvQty = 1;
-  void recordInteraction(p.id, "view", "shop", { source: sourceTag });
   const isSoldOut = p.stock === "Wyprzedany";
   const imgKey = p.sku || p.id;
   const imgSrc = safeImageSrc(p.imageUrl, imgKey);
@@ -5810,7 +5809,6 @@ async function init() {
   const urlGroup = params.get("grupa")?.trim() || "";
   const urlSearch = params.get("szukaj")?.trim() || "";
   const urlProduct = params.get("produkt")?.trim() || "";
-  const urlSource = params.get("src")?.trim() || "";
   const urlPage = params.get("page")?.trim() || "";
   const rawUrlPerPage = params.get("perPage")?.trim() || "";
   if (rawUrlPerPage === "all") {
@@ -5854,12 +5852,11 @@ async function init() {
   updateAdminUI();
 
   if (urlProduct) {
-    const sourceTag = urlSource || "deep_link";
-    let opened = openQuickView(urlProduct, sourceTag);
+    let opened = openQuickView(urlProduct);
     if (!opened) {
       const fetched = await fetchProductByDeepLink(urlProduct);
       if (fetched) {
-        opened = openQuickView(fetched.id, sourceTag);
+        opened = openQuickView(fetched.id);
       }
     }
     if (!opened) {

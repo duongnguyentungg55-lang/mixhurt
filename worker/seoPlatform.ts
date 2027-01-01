@@ -885,7 +885,7 @@ export async function collectLatestSeoUrls(db: D1Database, limit = 100): Promise
     const res = await db
       .prepare(
         `SELECT sku, name FROM products
-         WHERE COALESCE(is_published, 1) = 1 AND pack_price > 0
+         WHERE is_published = 1 AND pack_price > 0
          ORDER BY created_at DESC, updated_at DESC LIMIT ?`,
       )
       .bind(Math.min(500, Math.max(1, limit)))
@@ -917,7 +917,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
   };
   const htmlHeaders = {
     "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "public, max-age=300, s-maxage=1800, stale-while-revalidate=3600",
+    "Cache-Control": "public, max-age=600, s-maxage=600, stale-while-revalidate=300",
     "X-Content-Type-Options": "nosniff",
   };
 
@@ -936,11 +936,11 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
   const serveLlms = async (db: D1Database, full: boolean) => {
     const [catRes, topRes] = await Promise.all([
       db.prepare(
-        "SELECT category, COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1 GROUP BY category",
+        "SELECT category, COUNT(*) AS cnt FROM products WHERE is_published = 1 GROUP BY category",
       ).all<{ category: string; cnt: number }>(),
       db.prepare(
         `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
-         FROM products WHERE COALESCE(is_published,1)=1 AND pack_price > 0
+         FROM products WHERE is_published = 1 AND pack_price > 0
          ORDER BY created_at DESC, updated_at DESC LIMIT ?`,
       )
         .bind(full ? 120 : 40)
@@ -965,7 +965,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     let total = 0;
     try {
       const row = await c.env.DB.prepare(
-        "SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1",
+        "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1",
       ).first<{ cnt: number }>();
       total = Number(row?.cnt || 0);
     } catch {
@@ -988,7 +988,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     if (!Number.isFinite(page) || page < 1) return c.text("Not Found", 404);
 
     const countRow = await c.env.DB.prepare(
-      "SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1",
+      "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1",
     ).first<{ cnt: number }>();
     const total = Number(countRow?.cnt || 0);
     const maxPages = Math.max(1, Math.ceil(total / SITEMAP_PAGE_SIZE));
@@ -998,7 +998,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     const rows = await c.env.DB.prepare(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at, created_at
        FROM products
-       WHERE COALESCE(is_published,1)=1
+       WHERE is_published = 1
        ORDER BY created_at DESC, updated_at DESC
        LIMIT ? OFFSET ?`,
     )
@@ -1013,7 +1013,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     const rows = await c.env.DB.prepare(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
        FROM products
-       WHERE COALESCE(is_published,1)=1 AND pack_price > 0
+       WHERE is_published = 1 AND pack_price > 0
        ORDER BY created_at DESC, updated_at DESC
        LIMIT 2500`,
     ).all<SeoProductRow>();
@@ -1029,7 +1029,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     const offset = (page - 1) * perPage;
 
     let countRow = await c.env.DB.prepare(
-      "SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1 AND category = ?",
+      "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1 AND category = ?",
     )
       .bind(cat.d1Category)
       .first<{ cnt: number }>();
@@ -1038,7 +1038,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     if (total === 0 && cat.slug === "palety") {
       useKeywordFallback = true;
       countRow = await c.env.DB.prepare(
-        "SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')",
+        "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')",
       ).first<{ cnt: number }>();
       total = Number(countRow?.cnt || 0);
     }
@@ -1048,7 +1048,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       ? await c.env.DB.prepare(
           `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
            FROM products
-           WHERE COALESCE(is_published,1)=1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')
+           WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')
            ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
         )
           .bind(perPage, offset)
@@ -1056,7 +1056,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       : await c.env.DB.prepare(
           `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
            FROM products
-           WHERE COALESCE(is_published,1)=1 AND category = ?
+           WHERE is_published = 1 AND category = ?
            ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
         )
           .bind(cat.d1Category, perPage, offset)
@@ -1150,7 +1150,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     const row = await c.env.DB.prepare(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
        FROM products
-       WHERE COALESCE(is_published,1)=1 AND (UPPER(sku) = UPPER(?) OR id = ?)
+       WHERE is_published = 1 AND (UPPER(TRIM(sku)) = UPPER(TRIM(?)) OR id = ?)
        LIMIT 1`,
     )
       .bind(candidate, candidate)
@@ -1182,7 +1182,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     const relatedRes = await c.env.DB.prepare(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
        FROM products
-       WHERE COALESCE(is_published,1)=1 AND category = ? AND id != ?
+       WHERE is_published = 1 AND category = ? AND id != ?
        ORDER BY created_at DESC, updated_at DESC LIMIT 8`,
     )
       .bind(row.category, row.id)
@@ -1299,7 +1299,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
   for (const hub of CROSS_BORDER_HUBS) {
     app.get(hub.path, async (c) => {
       const catCountsRes = await c.env.DB.prepare(
-        "SELECT category, COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1 GROUP BY category",
+        "SELECT category, COUNT(*) AS cnt FROM products WHERE is_published = 1 GROUP BY category",
       ).all<{ category: string; cnt: number }>();
       const counts: Record<string, number> = {};
       for (const r of catCountsRes.results || []) counts[r.category] = Number(r.cnt || 0);
@@ -1401,10 +1401,14 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
   app.get("/api/seo/status", async (c) => {
     const key = await getActiveIndexNowKey(c.env);
     const [prodCountRow, catRes, stateRow, logsRes] = await Promise.all([
-      c.env.DB.prepare("SELECT COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1").first<{ cnt: number }>(),
-      c.env.DB.prepare("SELECT category, COUNT(*) AS cnt FROM products WHERE COALESCE(is_published,1)=1 GROUP BY category").all<{ category: string; cnt: number }>(),
-      c.env.DB.prepare("SELECT * FROM seo_indexnow_state WHERE id = 'default'").first<Record<string, unknown>>().catch(() => null),
-      c.env.DB.prepare("SELECT * FROM seo_indexnow_logs ORDER BY created_at DESC LIMIT 20").all<Record<string, unknown>>().catch(() => ({ results: [] })),
+      c.env.DB.prepare("SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1").first<{ cnt: number }>(),
+      c.env.DB.prepare("SELECT category, COUNT(*) AS cnt FROM products WHERE is_published = 1 GROUP BY category").all<{ category: string; cnt: number }>(),
+      c.env.DB.prepare(
+        "SELECT id, indexnow_key, last_ping_at, last_status, last_url_count, total_urls_pinged, updated_at FROM seo_indexnow_state WHERE id = 'default' LIMIT 1",
+      ).first<Record<string, unknown>>().catch(() => null),
+      c.env.DB.prepare(
+        "SELECT id, key_hint, url_count, endpoints_json, sample_urls_json, http_status, ok, trigger_source, error, created_at FROM seo_indexnow_logs ORDER BY created_at DESC LIMIT 20",
+      ).all<Record<string, unknown>>().catch(() => ({ results: [] })),
     ]);
 
     const publishedProducts = Number(prodCountRow?.cnt || 0);
@@ -1413,7 +1417,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
 
     // Quick sample check for Art. 305 PWP flagged SKUs
     const sampleRows = await c.env.DB.prepare(
-      "SELECT sku, name FROM products WHERE COALESCE(is_published,1)=1 LIMIT 2000",
+      "SELECT sku, name FROM products WHERE is_published = 1 LIMIT 2000",
     ).all<{ sku: string; name: string }>();
     const flaggedInSample = (sampleRows.results || []).filter((r) => !isSeoSafeText(`${r.name} ${r.sku}`)).length;
 

@@ -74,7 +74,7 @@ export function createSellasistFeedRouter<T extends { Bindings: EcosystemExpertE
     const rows = await c.env.DB.prepare(
       `SELECT sku, name, category, pack_price, stock, image_url
        FROM products
-       WHERE COALESCE(is_published, 1) = 1 AND pack_price > 0
+       WHERE is_published = 1 AND pack_price > 0
        ORDER BY updated_at DESC
        LIMIT 2000`,
     ).all<{
@@ -329,12 +329,16 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
     const zone = (c.req.query("zone") || "").trim().toUpperCase();
     const res = zone
       ? await c.env.DB.prepare(
-          "SELECT * FROM m1_whitelist_stalls WHERE zone_code = ? ORDER BY stall_code ASC",
+          `SELECT id, zone_code, zone_label, open_hours, stall_code, category_focus,
+                  vip_discount_pct, has_ce, has_gpsr, has_en71, notes, updated_at
+           FROM m1_whitelist_stalls WHERE zone_code = ? ORDER BY stall_code ASC LIMIT 100`,
         )
           .bind(zone)
           .all<Record<string, unknown>>()
       : await c.env.DB.prepare(
-          "SELECT * FROM m1_whitelist_stalls ORDER BY open_hours ASC, stall_code ASC",
+          `SELECT id, zone_code, zone_label, open_hours, stall_code, category_focus,
+                  vip_discount_pct, has_ce, has_gpsr, has_en71, notes, updated_at
+           FROM m1_whitelist_stalls ORDER BY open_hours ASC, stall_code ASC LIMIT 100`,
         ).all<Record<string, unknown>>();
     return c.json({ ok: true, count: (res.results || []).length, stalls: res.results || [] });
   });
@@ -342,7 +346,9 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
   // --- M1: Deposit & R2 QC Ledger ---
   router.get("/m1/deposits", async (c) => {
     const res = await c.env.DB.prepare(
-      "SELECT * FROM m1_deposit_ledger ORDER BY updated_at DESC LIMIT 100",
+      `SELECT id, order_id, customer_phone, expected_pln, deposited_pln, deposit_status,
+              qc_r2_key, ocr_variance_pln, notes, updated_at
+       FROM m1_deposit_ledger ORDER BY updated_at DESC LIMIT 100`,
     ).all<Record<string, unknown>>();
     return c.json({ ok: true, deposits: res.results || [] });
   });
@@ -428,7 +434,10 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
   // --- M2: 6 Reference Presets ---
   router.get("/m2/presets", async (c) => {
     const res = await c.env.DB.prepare(
-      "SELECT * FROM m2_reference_presets ORDER BY sort_order ASC",
+      `SELECT id, name_pl, name_vi, category_mix, units, unit_cost_pln, unit_sale_netto_pln,
+              length_cm, width_cm, height_cm, weight_kg, expected_return_pct, warning_tag,
+              sort_order
+       FROM m2_reference_presets ORDER BY sort_order ASC LIMIT 100`,
     ).all<Record<string, unknown>>();
     return c.json({ ok: true, presets: res.results || [] });
   });
@@ -593,7 +602,7 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
       const prodRes = await c.env.DB.prepare(
         `SELECT sku, name, category, pack_size, pack_price
          FROM products
-         WHERE COALESCE(is_published,1)=1 AND pack_price > 0
+         WHERE is_published = 1 AND pack_price > 0
            AND category IN ('AGD', 'Zabawki', 'Torebki i Plecaki', 'Akcesoria', 'Prezenty')
          ORDER BY updated_at DESC LIMIT 500`,
       ).all<{
