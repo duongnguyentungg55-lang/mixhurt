@@ -2,6 +2,7 @@ import "./styles.css";
 import { getTaxMode } from "./theme";
 import { getLang, t, translateBadge, translateCategory, translateGroup, translateStock } from "./i18n";
 import { findProductByIdOrSku } from "./productLookup";
+import { applyProductImageManifest } from "./productImage";
 
 type LogoPosition =
   | "bottom-right"
@@ -24,6 +25,7 @@ interface Product {
   badge: string;
   stock: string;
   imageUrl: string;
+  imageFallbackUrl?: string;
   desc: string;
   sortOrder?: number;
   createdAt?: number;
@@ -849,11 +851,7 @@ function formatPlNumber(n: number): string {
 }
 
 function applyStaticImageManifest(p: Product): Product {
-  const mapped = pimgManifestMap[p.id];
-  if (mapped && (!p.imageUrl || !p.imageUrl.trim() || p.imageUrl.startsWith("/api/media/"))) {
-    return { ...p, imageUrl: mapped };
-  }
-  return p;
+  return applyProductImageManifest(p, pimgManifestMap);
 }
 
 function isProductImageAvailable(p: Product): boolean {
@@ -1428,7 +1426,7 @@ function renderCatalog() {
             <div data-quick-view="${escapeHtml(p.id)}" class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center shrink-0">
               <img
                 src="${escapeHtml(imgSrc)}"
-                data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}"
+                data-raw-src="${escapeHtml(safeRawImageSrc(p.imageFallbackUrl || p.imageUrl, imgKey))}"
                 referrerpolicy="no-referrer"
                 alt="${escapeHtml(getDisplayProductName(p))}"
                 ${loadingAttrs}
@@ -1556,7 +1554,7 @@ function renderCatalog() {
             <td class="py-3 px-3">
               <div class="flex items-center gap-2.5 min-w-0">
                 <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line relative group/thumb flex items-center justify-center">
-                  <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+                  <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageFallbackUrl || p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
                     getDisplayProductName(p),
                   )}" data-hd-zoom="${escapeHtml(p.id)}" title="${escapeHtml(t("lb_zoom_in"))}" loading="lazy" decoding="async" class="js-prod-img hd-product-img w-full h-full object-contain cursor-zoom-in">
                   <span class="pointer-events-none absolute bottom-0.5 right-0.5 px-1 py-0.5 rounded bg-navy-900/75 text-white text-[9px] font-bold opacity-85 group-hover/thumb:opacity-100">🔍</span>
@@ -1650,7 +1648,7 @@ function renderBestseller() {
         return `
           <article data-quick-view="${escapeHtml(p.id)}" class="product-card h-full flex flex-col group cursor-pointer">
             <div class="relative aspect-square bg-white border-b border-line/60 overflow-hidden cursor-pointer flex items-center justify-center shrink-0">
-              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
+              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageFallbackUrl || p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" class="js-prod-img hd-product-img catalog-card-img w-full h-full object-contain cursor-zoom-in" ${loadingAttrs} data-fallback-label="${escapeHtml(getDisplayProductName(p))}" data-hd-zoom="${escapeHtml(p.id)}">
               <div class="absolute top-2.5 left-2.5">
                 <span class="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide shadow-xs ${getBadgeStyle(p.badge)}">${escapeHtml(translateBadge(p.badge))}</span>
               </div>
@@ -2263,7 +2261,7 @@ function openQuickView(idOrSku: string): boolean {
   const isSoldOut = p.stock === "Wyprzedany";
   const imgKey = p.sku || p.id;
   const imgSrc = safeImageSrc(p.imageUrl, imgKey);
-  const rawSrc = safeRawImageSrc(p.imageUrl, imgKey);
+  const rawSrc = safeRawImageSrc(p.imageFallbackUrl || p.imageUrl, imgKey);
   const content = document.getElementById("quickViewContent");
   if (!content) return false;
 
@@ -2613,7 +2611,7 @@ function openHdLightbox(productId: string) {
 
   const displayTitle = getDisplayProductName(p);
   const safeSlug = getDisplaySku(p).replace(/[^a-zA-Z0-9_-]+/g, "-");
-  renderHdLightboxImage(imgSrc, safeRawImageSrc(p.imageUrl, imgKey), displayTitle, `${safeSlug}-fullhd.webp`);
+  renderHdLightboxImage(imgSrc, safeRawImageSrc(p.imageFallbackUrl || p.imageUrl, imgKey), displayTitle, `${safeSlug}-fullhd.webp`);
   updateHdLightboxGalleryControls();
 
   // Preload adjacent product images for instant Full HD switching
@@ -2916,7 +2914,7 @@ function renderCartDrawer() {
       return `
         <div class="flex gap-3.5 p-3 rounded-2xl border border-line bg-white">
           <div class="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
-            <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
+            <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageFallbackUrl || p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(
               getDisplayProductName(p),
             )}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" decoding="async" class="js-cart-img hd-product-img w-full h-full object-contain cursor-zoom-in">
           </div>
@@ -3808,7 +3806,7 @@ function renderAdminProductList() {
         <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-2xl border border-line bg-white">
           <div class="flex items-center gap-3 min-w-0">
             <div class="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
-              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl))}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(p.sku)}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" decoding="async" class="js-adm-img hd-product-img w-full h-full object-contain cursor-zoom-in">
+              <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageFallbackUrl || p.imageUrl))}" alt="${escapeHtml(p.name)}" data-fallback-label="${escapeHtml(p.sku)}" data-hd-zoom="${escapeHtml(p.id)}" title="Kliknij, aby powiększyć w Full HD" decoding="async" class="js-adm-img hd-product-img w-full h-full object-contain cursor-zoom-in">
             </div>
             <div class="min-w-0">
               <p class="font-bold text-xs sm:text-sm text-navy-900 truncate">${escapeHtml(p.name)}</p>
@@ -5281,7 +5279,7 @@ function bindEvents() {
               return `
                 <button type="button" data-search-pick="${escapeHtml(p.id)}" class="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-surface transition text-left border-b border-line/60 last:border-b-0 cursor-pointer">
                   <div class="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white p-0.5 border border-line flex items-center justify-center">
-                    <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(getDisplayProductName(p))}" decoding="async" class="js-search-img hd-product-img w-full h-full object-contain">
+                    <img src="${escapeHtml(imgSrc)}" data-raw-src="${escapeHtml(safeRawImageSrc(p.imageFallbackUrl || p.imageUrl, imgKey))}" referrerpolicy="no-referrer" alt="${escapeHtml(getDisplayProductName(p))}" data-fallback-label="${escapeHtml(getDisplayProductName(p))}" decoding="async" class="js-search-img hd-product-img w-full h-full object-contain">
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="text-xs font-bold text-navy-900 truncate">${escapeHtml(getDisplayProductName(p))}</p>

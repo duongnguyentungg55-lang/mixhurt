@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findProductByIdOrSku } from "../src/productLookup";
+import { applyProductImageManifest } from "../src/productImage";
 
 const SAMPLE = [
   { id: "hw_13842771", sku: "HW-8488773", name: "Gniotek antystresowy", isPublished: 1 },
@@ -27,5 +28,26 @@ describe("findProductByIdOrSku", () => {
     expect(
       findProductByIdOrSku(SAMPLE, "MHW-HIDDEN-9", { includeUnpublished: true })?.id,
     ).toBe("p_hidden");
+  });
+});
+
+describe("product image manifest fallback", () => {
+  it("preserves the original media URL when using a static manifest image", () => {
+    const product = {
+      id: "product-1",
+      imageUrl: "/api/media/image-12345678",
+      name: "Product",
+    };
+
+    expect(applyProductImageManifest(product, { "product-1": "/pimg/product-1.webp" })).toEqual({
+      ...product,
+      imageUrl: "/pimg/product-1.webp",
+      imageFallbackUrl: "/api/media/image-12345678",
+    });
+  });
+
+  it("does not replace a valid product image with a manifest entry", () => {
+    const product = { id: "product-1", imageUrl: "/pimg/current.webp" };
+    expect(applyProductImageManifest(product, { "product-1": "/pimg/manifest.webp" })).toBe(product);
   });
 });
