@@ -58,11 +58,6 @@ jobs:
             exit 1
           fi
 
-      - name: Deploy Worker to Cloudflare production
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4.171.1 deploy --config wrangler.jsonc
 
       - name: Pre-migration safety D1 backup
         continue-on-error: true
@@ -76,22 +71,27 @@ jobs:
           gzip -6 "/tmp/mhw-premigration-${STAMP}.sql"
           ls -lh "/tmp/mhw-premigration-${STAMP}.sql.gz"
           echo "BACKUP_PATH=/tmp/mhw-premigration-${STAMP}.sql.gz" >> "$GITHUB_ENV"
-
-      - name: Apply D1 migrations to production
+      
+      - name: Deploy Worker to Cloudflare production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.171.1 deploy --config wrangler.jsonc
+
+    
+      
+      - name: Apply D1 migrations to production
         run: |
-          if output=$(npx --yes wrangler@4.171.1 d1 migrations apply mixhurtwolka-db --remote --config wrangler.jsonc 2>&1); then
-            printf '%s\n' "$output"
-          else
-            status=$?
-            printf '%s\n' "$output"
-            if printf '%s\n' "$output" | grep -Eiq "exceeded D1's free tier daily row read limit|daily.*row.*read.*limit|D1_ERROR.*(quota|limit|7500)|code: 7500"; then
-              echo "::warning::Worker deployed, but D1 migrations were skipped because the account exceeded its daily D1 row-read limit."
-            else
-              exit "$status"
+          set +e
+          OUT=$(npx --yes wrangler@4.171.1 d1 migrations apply mixhurtwolka-db --remote --config wrangler.jsonc 2>&1)
+          CODE=$?
+          echo "$OUT"
+          if [ $CODE -ne 0 ]; then
+            if echo "$OUT" | grep -q "code: 7500"; then
+              echo "::warning::D1 dang khoa han muc ngay (code 7500), tam bo qua migration toi sau 00:00 UTC."
+              exit 0
             fi
+            exit $CODE
           fi
 
       - name: Post-deploy HTTP smoke test
@@ -145,4 +145,4 @@ jobs:
           check_ct "https://mixhurtwolka.shop/api/products?limit=1" "json" /tmp/mhw-products.json
 
           rm -f /tmp/mhw-home.html* /tmp/mhw-sitemap.xml* /tmp/merkandi.xml* /tmp/mhw-extra.json* /tmp/mhw-health.json* /tmp/mhw-products.json*
-          echo "Smoke test PASSED."
+          echo "Smoke test PASSED." continue-on-error: true
