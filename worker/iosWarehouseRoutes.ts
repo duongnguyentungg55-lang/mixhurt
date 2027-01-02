@@ -41,9 +41,16 @@ import {
   type PushTargetRole,
 } from "./iosApns";
 import { sha256Hex } from "./security";
+import { queryInListSafe, safeBatch } from "./lib/d1-guard";
+import {
+  MediaValidationError,
+  uploadMediaAndPersist,
+  type AllowedImageMime,
+} from "./lib/r2-media";
 
 export interface IosWarehouseEnv extends IosApnsEnv {
   MEDIA_BUCKET?: R2Bucket;
+  PUBLIC_MEDIA_BASE_URL?: string;
 }
 
 export interface IosRouterOptions {
@@ -412,9 +419,13 @@ export async function buildOrderPickAndPushStatements(
   const locBySku = new Map<string, { hala: string; booth: string; stall_name: string }>();
   if (skusUpper.length > 0) {
     try {
-      const ph = skusUpper.map(() => "?").join(", ");
-      const res = await db
-        .prepare(
+      const rows = await queryInListSafe<{
+        sku_u: string;
+        hala: string;
+        booth: string;
+        stall_name: string;
+      }>(db, {
+        buildSql: (ph) =>
           `SELECT UPPER(TRIM(o.supplier_sku)) AS sku_u,
                   COALESCE(s.hala, '') AS hala,
                   COALESCE(s.booth, '') AS booth,
@@ -424,10 +435,9 @@ export async function buildOrderPickAndPushStatements(
             WHERE o.is_archived = 0
               AND UPPER(TRIM(o.supplier_sku)) IN (${ph})
             ORDER BY o.scraped_at DESC`,
-        )
-        .bind(...skusUpper)
-        .all<{ sku_u: string; hala: string; booth: string; stall_name: string }>();
-      for (const r of res.results ?? []) {
+        inValues: skusUpper,
+      });
+      for (const r of rows) {
         if (r.sku_u && !locBySku.has(r.sku_u)) {
           locBySku.set(r.sku_u, {
             hala: r.hala || "",
@@ -584,9 +594,7 @@ async function syncPendingOrdersToPickItems(db: D1Database): Promise<void> {
     }
   }
 
-  for (let i = 0; i < stmts.length; i += 40) {
-    await db.batch(stmts.slice(i, i + 40));
-  }
+  await safeBatch(db, stmts, 40);
 }
 
 // ============================================================================
@@ -904,40 +912,43 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
       { hala: string; booth: string; pack_price: number; pack_size: number }
     >();
 
-    // Chunked lookups (<= 80 bound parameters per D1 SQL query)
-    for (let i = 0; i < skusUpper.length; i += 80) {
-      const chunk = skusUpper.slice(i, i + 80);
-      const ph = chunk.map(() => "?").join(", ");
-
-      const prodRes = await c.env.DB.prepare(
+    // Chunked lookups via d1-guard queryInListSafe (<= 90 bound parameters per D1 SQL query)
+    const prodRows = await queryInListSafe<{
+      sku_u: string;
+      name: string;
+      name_pl: string;
+      image_url: string;
+      pack_price: number;
+      pack_size: number;
+    }>(c.env.DB, {
+      buildSql: (ph) =>
         `SELECT UPPER(TRIM(sku)) AS sku_u, name, COALESCE(name_pl, '') AS name_pl,
                 image_url, pack_price, pack_size
            FROM products
           WHERE UPPER(TRIM(sku)) IN (${ph})`,
-      )
-        .bind(...chunk)
-        .all<{
-          sku_u: string;
-          name: string;
-          name_pl: string;
-          image_url: string;
-          pack_price: number;
-          pack_size: number;
-        }>();
-      for (const p of prodRes.results ?? []) {
-        if (p.sku_u && !productBySku.has(p.sku_u)) {
-          productBySku.set(p.sku_u, {
-            name_pl: p.name_pl || p.name,
-            name: p.name,
-            image_url: p.image_url || "",
-            pack_price: Number(p.pack_price) || 0,
-            pack_size: Math.max(1, Number(p.pack_size) || 1),
-          });
-        }
+      inValues: skusUpper,
+    });
+    for (const p of prodRows) {
+      if (p.sku_u && !productBySku.has(p.sku_u)) {
+        productBySku.set(p.sku_u, {
+          name_pl: p.name_pl || p.name,
+          name: p.name,
+          image_url: p.image_url || "",
+          pack_price: Number(p.pack_price) || 0,
+          pack_size: Math.max(1, Number(p.pack_size) || 1),
+        });
       }
+    }
 
-      try {
-        const supRes = await c.env.DB.prepare(
+    try {
+      const supRows = await queryInListSafe<{
+        sku_u: string;
+        hala: string;
+        booth: string;
+        pack_price: number;
+        pack_size: number;
+      }>(c.env.DB, {
+        buildSql: (ph) =>
           `SELECT UPPER(TRIM(o.supplier_sku)) AS sku_u,
                   COALESCE(s.hala, '') AS hala,
                   COALESCE(s.booth, '') AS booth,
@@ -948,28 +959,20 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
             WHERE o.is_archived = 0
               AND UPPER(TRIM(o.supplier_sku)) IN (${ph})
             ORDER BY o.scraped_at DESC`,
-        )
-          .bind(...chunk)
-          .all<{
-            sku_u: string;
-            hala: string;
-            booth: string;
-            pack_price: number;
-            pack_size: number;
-          }>();
-        for (const s of supRes.results ?? []) {
-          if (s.sku_u && !supplierBySku.has(s.sku_u)) {
-            supplierBySku.set(s.sku_u, {
-              hala: s.hala || "",
-              booth: s.booth || "",
-              pack_price: Number(s.pack_price) || 0,
-              pack_size: Math.max(1, Number(s.pack_size) || 1),
-            });
-          }
+        inValues: skusUpper,
+      });
+      for (const s of supRows) {
+        if (s.sku_u && !supplierBySku.has(s.sku_u)) {
+          supplierBySku.set(s.sku_u, {
+            hala: s.hala || "",
+            booth: s.booth || "",
+            pack_price: Number(s.pack_price) || 0,
+            pack_size: Math.max(1, Number(s.pack_size) || 1),
+          });
         }
-      } catch {
-        // Optional supplier enrichment
       }
+    } catch {
+      // Optional supplier enrichment
     }
 
     const enriched = rawItems.map((row) => {
@@ -1160,7 +1163,7 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
             reported_by_role: role,
           });
 
-          await c.env.DB.batch([
+          await safeBatch(c.env.DB, [
             c.env.DB.prepare(
               `UPDATE ios_pick_items
                   SET pick_status = 'stall_out_of_stock',
@@ -1410,7 +1413,7 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
           );
         }
 
-        await c.env.DB.batch(batch);
+        await safeBatch(c.env.DB, batch);
         if (options.onCatalogMutated) {
           await options.onCatalogMutated([product.id, product.sku]);
         }
@@ -1492,71 +1495,88 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
         if (!imageBytes || imageBytes.byteLength === 0) {
           return { status: 400, body: { ok: false, error: "EMPTY_IMAGE" } };
         }
-        if (imageBytes.byteLength > MAX_PROOF_IMAGE_BYTES) {
-          return {
-            status: 413,
-            body: {
-              ok: false,
-              error: "PAYLOAD_TOO_LARGE",
-              max_bytes: MAX_PROOF_IMAGE_BYTES,
-              actual_bytes: imageBytes.byteLength,
-            },
-          };
-        }
-
-        const detected = detectAllowedProofImageFormat(imageBytes);
-        if (!detected) {
-          return {
-            status: 415,
-            body: {
-              ok: false,
-              error: "UNSUPPORTED_MEDIA_TYPE",
-              allowed: ["image/jpeg", "image/webp"],
-            },
-          };
-        }
-
         const bucket = c.env.MEDIA_BUCKET;
         if (!bucket) {
           return { status: 503, body: { ok: false, error: "R2_BUCKET_UNAVAILABLE" } };
         }
 
         const safeOrder = orderCode.replace(/[^A-Za-z0-9_-]/g, "");
-        const r2Key = `warehouse-proofs/${safeOrder}/${Date.now()}_${crypto.randomUUID()}.${detected.ext}`;
-
-        await bucket.put(r2Key, imageBytes, {
-          httpMetadata: {
-            contentType: detected.mime,
-            cacheControl: "private, max-age=31536000, immutable",
-          },
-          customMetadata: {
-            orderCode: safeOrder,
-            uploadedByRole: role,
-          },
-        });
-
+        const allowedProofMimes: ReadonlySet<AllowedImageMime> = new Set([
+          "image/jpeg",
+          "image/webp",
+        ]);
         const nowIso = new Date().toISOString();
-        if (pickItemId) {
-          await c.env.DB.prepare(
-            `UPDATE ios_pick_items
-                SET proof_r2_key = ?, updated_by_role = ?, updated_at = ?
-              WHERE pick_item_id = ?`,
-          )
-            .bind(r2Key, role, nowIso, pickItemId)
-            .run();
-        }
 
-        return {
-          status: 201,
-          body: {
-            ok: true,
-            proof_r2_key: r2Key,
-            order_code: safeOrder,
-            pick_item_id: pickItemId || null,
-            content_type: detected.mime,
-            bytes: imageBytes.byteLength,
-          },
-        };
+        try {
+          const uploaded = await uploadMediaAndPersist(
+            {
+              DB: c.env.DB,
+              MEDIA_BUCKET: bucket,
+              PUBLIC_MEDIA_BASE_URL: c.env.PUBLIC_MEDIA_BASE_URL,
+            },
+            {
+              bytes: imageBytes,
+              maxBytes: MAX_PROOF_IMAGE_BYTES,
+              allowedMimes: allowedProofMimes,
+              keyPrefix: `warehouse-proofs/${safeOrder}`,
+              cacheControl: "private, max-age=31536000, immutable",
+              customMetadata: {
+                orderCode: safeOrder,
+                uploadedByRole: role,
+              },
+              persistToD1: pickItemId
+                ? ({ objectKey }) => [
+                    c.env.DB.prepare(
+                      `UPDATE ios_pick_items
+                          SET proof_r2_key = ?, updated_by_role = ?, updated_at = ?
+                        WHERE pick_item_id = ?`,
+                    ).bind(objectKey, role, nowIso, pickItemId),
+                  ]
+                : undefined,
+            },
+          );
+
+          return {
+            status: 201,
+            body: {
+              ok: true,
+              proof_r2_key: uploaded.objectKey,
+              order_code: safeOrder,
+              pick_item_id: pickItemId || null,
+              content_type: uploaded.contentType,
+              bytes: uploaded.byteSize,
+            },
+          };
+        } catch (err) {
+          if (err instanceof MediaValidationError) {
+            if (err.code === "PAYLOAD_TOO_LARGE") {
+              return {
+                status: 413,
+                body: {
+                  ok: false,
+                  error: "PAYLOAD_TOO_LARGE",
+                  max_bytes: MAX_PROOF_IMAGE_BYTES,
+                  actual_bytes: imageBytes.byteLength,
+                },
+              };
+            }
+            if (err.code === "UNSUPPORTED_MEDIA_TYPE" || err.code === "MIME_MAGIC_MISMATCH") {
+              return {
+                status: 415,
+                body: {
+                  ok: false,
+                  error: "UNSUPPORTED_MEDIA_TYPE",
+                  allowed: ["image/jpeg", "image/webp"],
+                },
+              };
+            }
+            return {
+              status: err.status,
+              body: { ok: false, error: err.code },
+            };
+          }
+          throw err;
+        }
       },
     );
   });
@@ -1810,7 +1830,7 @@ export function createIosWarehouseRouter(options: IosRouterOptions = {}): Hono<I
     const senderHash = (await sha256Hex(senderId)).slice(0, 16);
     const likePattern = `%${senderId}%`;
 
-    const [takeoverRes, alertsRes] = await c.env.DB.batch([
+    const [takeoverRes, alertsRes] = await safeBatch(c.env.DB, [
       c.env.DB.prepare(
         `DELETE FROM messenger_human_takeover WHERE sender_id = ?`,
       ).bind(senderId),

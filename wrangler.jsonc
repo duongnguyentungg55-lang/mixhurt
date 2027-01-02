@@ -44,6 +44,7 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": [
       "/api/*",
+      "/media/*",
       "/command-center",
       "/command-center/*",
       "/command-center.html",
@@ -77,7 +78,8 @@
   "r2_buckets": [
     {
       "binding": "MEDIA_BUCKET",
-      "bucket_name": "mixhurt-images"
+      "bucket_name": "mixhurt-images",
+      "preview_bucket_name": "mixhurt-images-dev"
     }
   ],
   "ai": {
@@ -88,10 +90,11 @@
   },
   "triggers": {
     "crons": [
-          "30 5,6 * * *",
-          "30 17,18 * * *",
-          "0 * * * *"
-        ]
+      "0 3 * * *",
+      "30 5,6 * * *",
+      "30 17,18 * * *",
+      "0 * * * *"
+    ]
   },
   "vars": {
     "ADMIN_USERNAME": "admin",

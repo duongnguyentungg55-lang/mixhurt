@@ -237,8 +237,8 @@ describe("Mix Hurt Wolka Worker API", () => {
       }),
     });
     expect(mediaRes.status).toBe(201);
-    const media = (await mediaRes.json()) as { id: string; url: string; storage?: string };
-    expect(media.url).toMatch(/^\/api\/media\/r2_/);
+    const media = (await mediaRes.json()) as { id: string; objectKey?: string; url: string; storage?: string };
+    expect(media.url).toMatch(/^\/media\/products\/\d{4}\/\d{2}\/[a-f0-9-]+\.png$/);
     expect(media.storage).toBe("r2");
 
     const fetchRes = await SELF.fetch(`https://example.com${media.url}`);

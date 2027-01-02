@@ -1,6 +1,7 @@
 // WHY: Replaces the removed Telegram bot with a D1-backed alert outbox.
 // No secrets leave the Worker; /command-center renders rows with textContent only.
 import { Hono, type MiddlewareHandler } from 'hono';
+import { safeBatch } from './lib/d1-guard';
 
 export type AlertType =
   | 'SCRAPE_SUMMARY'
@@ -149,7 +150,12 @@ export function createAdminAlertsRouter<E extends { Bindings: { DB: D1Database }
 
   const ALERT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
-  async function transition(c: any, rawId: string, nextStatus: AlertStatus, action: string) {
+  async function transition(
+    c: { env: AlertsEnv; json: (body: unknown, status?: 200 | 400) => Response },
+    rawId: string,
+    nextStatus: AlertStatus,
+    action: string,
+  ) {
     const id = (rawId || '').trim();
     if (!ALERT_ID_RE.test(id)) {
       return c.json({ ok: false, error: 'INVALID_ALERT_ID' }, 400);
@@ -157,7 +163,7 @@ export function createAdminAlertsRouter<E extends { Bindings: { DB: D1Database }
     const now = Date.now();
     const auditId = `aud_${now}_${crypto.randomUUID().slice(0, 8)}`;
     const detailsJson = JSON.stringify({ target_type: 'admin_alerts', target_id: id, to: nextStatus, at: now });
-    const [updateRes] = await c.env.DB.batch([
+    const [updateRes] = await safeBatch(c.env.DB, [
       c.env.DB.prepare(
         `UPDATE admin_alerts
             SET status = ?, updated_at = ?, resolved_at = CASE WHEN ? = 'resolved' THEN ? ELSE resolved_at END
@@ -168,7 +174,7 @@ export function createAdminAlertsRouter<E extends { Bindings: { DB: D1Database }
          VALUES (?, ?, ?, 'admin', ?)`
       ).bind(auditId, action, detailsJson, Math.floor(now / 1000)),
     ]);
-    return c.json({ ok: true, id, status: nextStatus, changes: updateRes.meta.changes ?? 0 });
+    return c.json({ ok: true, id, status: nextStatus, changes: updateRes?.meta.changes ?? 0 });
   }
 
   app.post('/:id/ack', async (c) => {

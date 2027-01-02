@@ -108,7 +108,14 @@ export async function verifyPasswordHash(password: string, stored: string): Prom
 export function sanitizeImageUrl(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return "";
-  if (trimmed.startsWith("/api/media/") || trimmed.startsWith("/pimg/")) return trimmed;
+  if (trimmed.includes("..")) return "";
+  if (
+    trimmed.startsWith("/media/") ||
+    trimmed.startsWith("/api/media/") ||
+    trimmed.startsWith("/pimg/")
+  ) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {

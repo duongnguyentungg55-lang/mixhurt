@@ -85,8 +85,30 @@ import {
   pingIndexNow,
   registerSeoPlatformRoutes,
 } from "./seoPlatform";
+import {
+  D1ValidationError,
+  clampPageSize,
+  cleanupExpiredData,
+  decodeKeysetCursor,
+  encodeKeysetCursor,
+  getD1Session,
+  queryInListSafe,
+  safeBatch,
+  withD1Retry,
+} from "./lib/d1-guard";
+import {
+  DEFAULT_MAX_IMAGE_BYTES,
+  MediaValidationError,
+  deleteProductsAndMedia,
+  drainMediaCleanupQueue,
+  extractObjectKeyFromMediaUrl,
+  serveMediaFromBucket,
+  uploadMediaAndPersist,
+  uploadProductMedia,
+} from "./lib/r2-media";
 
 type AppEnv = Env & {
+  PUBLIC_MEDIA_BASE_URL?: string;
   INDEXNOW_KEY?: string;
   TIKTOK_PIXEL_ID?: string;
   GEMINI_API_KEY?: string;
@@ -578,10 +600,12 @@ function isInternalOrSafeStaticImageUrl(rawUrl: string): boolean {
   if (!trimmed) return true;
   if (
     (trimmed.startsWith("/pimg/") ||
+      trimmed.startsWith("/media/") ||
       trimmed.startsWith("/api/media/") ||
       trimmed.startsWith("/api/img/") ||
       trimmed.startsWith("/cdn-img/")) &&
     !trimmed.includes("%") &&
+    !trimmed.includes("..") &&
     ASCII_SAFE_URL_RE.test(trimmed) &&
     !FAST_BLOCKED_DOMAIN_TEST_RE.test(trimmed)
   ) {
@@ -589,12 +613,13 @@ function isInternalOrSafeStaticImageUrl(rawUrl: string): boolean {
   }
   if (hasBlockedSupplierDomain(trimmed)) return false;
   if (
+    trimmed.startsWith("/media/") ||
     trimmed.startsWith("/api/media/") ||
     trimmed.startsWith("/api/img/") ||
     trimmed.startsWith("/cdn-img/") ||
     trimmed.startsWith("/pimg/")
   ) {
-    return true;
+    return !trimmed.includes("..");
   }
   if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
   try {
@@ -1669,15 +1694,13 @@ app.post("/api/admin/scraper/ingest", async (c) => {
     }
 
     if (statements.length > 0) {
-      await c.env.DB.batch(statements);
+      await safeBatch(c.env.DB, statements);
     }
   }
 
-  // Refresh Hot Hit ranking cache in bounded chunks (<= 20 statements/batch)
+  // Refresh Hot Hit ranking cache in bounded chunks via d1-guard
   if (hotHitRefreshStmts.length > 0) {
-    for (let i = 0; i < hotHitRefreshStmts.length; i += 20) {
-      await c.env.DB.batch(hotHitRefreshStmts.slice(i, i + 20)).catch(() => undefined);
-    }
+    await safeBatch(c.env.DB, hotHitRefreshStmts, 20).catch(() => undefined);
   }
 
   // Record scraper run
@@ -1798,7 +1821,7 @@ async function ensureAutopilotSources(db: D1Database): Promise<void> {
       )
       .bind(`sup_${s.id}`, s.name, s.domain, now, now),
   );
-  if (statements.length > 0) await db.batch(statements);
+  if (statements.length > 0) await safeBatch(db, statements);
 }
 
 async function writeAdminAudit(
@@ -3271,30 +3294,45 @@ app.get("/api/admin/export/products", async (c) => {
     }
   } catch { /* optional tables */ }
 
-  // Read D1 products in bounded pages to avoid worker memory/param spikes
+  // Read D1 products in bounded keyset pages (zero OFFSET full-table scans)
   let d1Rows: Array<Record<string, unknown>> = [];
   try {
-    const pageSize = 1000;
-    for (let offset = 0; offset < 25_000; offset += pageSize) {
-      const res = await db
-        .prepare(
-          `SELECT p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.variant, p.badge, p.stock,
-                  p.image_url, p.description, p.sort_order, p.created_at, p.updated_at,
-                  COALESCE(p.is_published, 1) AS is_published,
-                  COALESCE(p.is_archived, 0) AS is_archived,
-                  COALESCE(p.is_daily_hot, 0) AS is_daily_hot,
-                  COALESCE(p.hot_score, 0) AS hot_score,
-                  p.name_pl, p.units_per_pack, p.min_floor_price, p.stock_status,
-                  p.bot_reply_mode, p.bot_keywords, p.bot_note, p.internal_note, p.cluster_key
-           FROM products p ${whereSql}
-           ORDER BY p.sort_order ASC, p.sku ASC
-           LIMIT ? OFFSET ?`
-        )
-        .bind(pageSize, offset)
-        .all<Record<string, unknown>>();
-      const batch = res.results ?? [];
+    const pageSize = 500;
+    let lastSortOrder: number | null = null;
+    let lastSku: string | null = null;
+    for (let pageIdx = 0; pageIdx < 50; pageIdx += 1) {
+      const hasCursor: boolean = lastSortOrder !== null && lastSku !== null;
+      const cursorSql: string = hasCursor
+        ? " AND (p.sort_order > ? OR (p.sort_order = ? AND p.sku > ?))"
+        : "";
+      const bindParams: Array<number | string> = hasCursor
+        ? [lastSortOrder!, lastSortOrder!, lastSku!, pageSize]
+        : [pageSize];
+      const res: D1Result<Record<string, unknown>> = await withD1Retry(
+        (): Promise<D1Result<Record<string, unknown>>> =>
+          db
+            .prepare(
+              `SELECT p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.variant, p.badge, p.stock,
+                      p.image_url, p.description, p.sort_order, p.created_at, p.updated_at,
+                      COALESCE(p.is_published, 1) AS is_published,
+                      COALESCE(p.is_archived, 0) AS is_archived,
+                      COALESCE(p.is_daily_hot, 0) AS is_daily_hot,
+                      COALESCE(p.hot_score, 0) AS hot_score,
+                      p.name_pl, p.units_per_pack, p.min_floor_price, p.stock_status,
+                      p.bot_reply_mode, p.bot_keywords, p.bot_note, p.internal_note, p.cluster_key
+               FROM products p ${whereSql}${cursorSql}
+               ORDER BY p.sort_order ASC, p.sku ASC
+               LIMIT ?`,
+            )
+            .bind(...bindParams)
+            .all<Record<string, unknown>>(),
+      );
+      const batch: Array<Record<string, unknown>> = res.results ?? [];
       d1Rows.push(...batch);
       if (batch.length < pageSize) break;
+      const tail: Record<string, unknown> = batch[batch.length - 1]!;
+      lastSortOrder = Number(tail.sort_order ?? 0);
+      lastSku = String(tail.sku ?? "");
     }
   } catch {
     // Fallback query if migration 0012/0013 columns are absent
@@ -3829,6 +3867,110 @@ app.get("/api/products", async (c) => {
   const category = (c.req.query("category") || "").trim();
   const q = (c.req.query("q") || "").trim().toLowerCase();
   const source = (c.req.query("source") || "").trim().toLowerCase();
+  const cursorRaw = c.req.query("cursor");
+  const compact = c.req.query("compact") === "1";
+
+  // Keyset (cursor-based) D1 pagination mode: zero OFFSET scans, clamped 1..100, FTS5 search
+  if (cursorRaw !== undefined || source === "d1_cursor") {
+    const pageLimit = clampPageSize(c.req.query("limit"));
+    const cursor = decodeKeysetCursor(cursorRaw);
+    const db = getD1Session(c.env.DB, "first-unconstrained");
+    const selectCols = compact
+      ? "p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.variant, p.badge, p.stock, p.image_url, '' AS description, p.sort_order, p.created_at, p.updated_at, p.is_published"
+      : "p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.variant, p.badge, p.stock, p.image_url, p.description, p.sort_order, p.created_at, p.updated_at, p.is_published";
+
+    const whereClauses = ["p.is_published = 1"];
+    const params: Array<string | number> = [];
+    let fromClause = "FROM products p";
+
+    if (category && category !== "Wszystkie") {
+      whereClauses.push("p.category = ?");
+      params.push(category);
+    }
+    if (q) {
+      const ftsTokens = q
+        .replace(/[^\p{L}\p{N}\s_-]+/gu, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 6)
+        .map((t) => `"${t}"*`);
+      if (ftsTokens.length > 0) {
+        fromClause = "FROM products p INNER JOIN products_fts f ON f.rowid = p.rowid";
+        whereClauses.push("products_fts MATCH ?");
+        params.push(ftsTokens.join(" AND "));
+      }
+    }
+    if (cursor) {
+      whereClauses.push("(p.created_at < ? OR (p.created_at = ? AND p.id < ?))");
+      params.push(cursor.createdAt, cursor.createdAt, cursor.id);
+    }
+    params.push(pageLimit + 1);
+
+    let res: D1Result<ProductRow>;
+    try {
+      res = await withD1Retry(() =>
+        db
+          .prepare(
+            `SELECT ${selectCols}
+             ${fromClause}
+             WHERE ${whereClauses.join(" AND ")}
+             ORDER BY p.created_at DESC, p.id DESC
+             LIMIT ?`,
+          )
+          .bind(...params)
+          .all<ProductRow>(),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (q && /no such table.*products_fts|fts5/i.test(msg)) {
+        const fbWhere = ["p.is_published = 1"];
+        const fbParams: Array<string | number> = [];
+        if (category && category !== "Wszystkie") {
+          fbWhere.push("p.category = ?");
+          fbParams.push(category);
+        }
+        fbWhere.push("(LOWER(p.name) LIKE ? OR LOWER(p.sku) LIKE ?)");
+        const likeKw = `%${q}%`;
+        fbParams.push(likeKw, likeKw);
+        if (cursor) {
+          fbWhere.push("(p.created_at < ? OR (p.created_at = ? AND p.id < ?))");
+          fbParams.push(cursor.createdAt, cursor.createdAt, cursor.id);
+        }
+        fbParams.push(pageLimit + 1);
+        res = await withD1Retry(() =>
+          db
+            .prepare(
+              `SELECT ${selectCols}
+               FROM products p
+               WHERE ${fbWhere.join(" AND ")}
+               ORDER BY p.created_at DESC, p.id DESC
+               LIMIT ?`,
+            )
+            .bind(...fbParams)
+            .all<ProductRow>(),
+        );
+      } else {
+        throw err;
+      }
+    }
+    const fetched = res.results ?? [];
+    const hasMore = fetched.length > pageLimit;
+    const pageRows = hasMore ? fetched.slice(0, pageLimit) : fetched;
+    const tail = pageRows[pageRows.length - 1];
+    const nextCursor =
+      hasMore && tail
+        ? encodeKeysetCursor({ createdAt: Number(tail.created_at), id: tail.id })
+        : null;
+
+    return c.json({
+      products: pageRows.map(serializePublicProduct),
+      limit: pageLimit,
+      hasMore,
+      nextCursor,
+    });
+  }
+
   const pageRaw = parseInt(c.req.query("page") || "1", 10);
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
   const limitRaw = c.req.query("limit");
@@ -4211,95 +4353,36 @@ app.post("/api/search/image", async (c) => {
 
 async function serveMediaAssetById(
   c: AppContext,
-  id: string,
-  cacheControl = "public, max-age=2592000, immutable",
+  rawKey: string,
+  cacheControl = "public, max-age=31536000, immutable",
 ): Promise<Response> {
-  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
-    return c.json({ error: "Nieprawidłowy identyfikator pliku." }, 400);
-  }
-
-  const cacheKey = new Request(`https://mixhurtwolka.shop/__cache/media/${id}`);
-  const edgeCache =
-    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-
-  if (edgeCache) {
-    try {
-      const cached = await edgeCache.match(cacheKey);
-      if (cached) {
-        const headers = new Headers(cached.headers);
-        headers.set("Cache-Control", cacheControl);
-        headers.set("Referrer-Policy", "no-referrer");
-        return new Response(cached.body, {
-          status: cached.status,
-          headers,
-        });
-      }
-    } catch {
-      // Ignore cache API errors in local/test environments
-    }
-  }
-
-  let contentType = "";
-  let bytes: Uint8Array | null = null;
-
-  const tryReadR2 = async (): Promise<boolean> => {
-    if (!c.env.MEDIA_BUCKET) return false;
-    const obj = await c.env.MEDIA_BUCKET.get(id);
-    const r2Type = obj?.httpMetadata?.contentType || "";
-    if (!obj || !ALLOWED_MEDIA_TYPES.has(r2Type)) return false;
-    contentType = r2Type;
-    bytes = new Uint8Array(await obj.arrayBuffer());
-    return true;
-  };
-
-  if (id.startsWith("r2_")) {
-    await tryReadR2();
-  }
-
-  if (!bytes) {
-    const row = await c.env.DB.prepare(
-      "SELECT id, content_type, data_base64, byte_size FROM media_assets WHERE id = ?",
-    )
-      .bind(id)
-      .first<MediaRow>();
-
-    if (row && ALLOWED_MEDIA_TYPES.has(row.content_type)) {
-      contentType = row.content_type;
-      bytes = base64ToBytes(row.data_base64);
-    } else if (!id.startsWith("r2_")) {
-      await tryReadR2();
-    }
-  }
-
-  if (!bytes || !contentType) {
-    return c.json({ error: "Nie znaleziono pliku." }, 404);
-  }
-
-  const headers: Record<string, string> = {
-    "Content-Type": contentType,
-    "Content-Length": String(bytes.byteLength),
-    "Cache-Control": cacheControl,
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'",
-  };
-
-  if (edgeCache) {
-    try {
-      c.executionCtx.waitUntil(
-        edgeCache.put(cacheKey, new Response(bytes, { status: 200, headers })),
+  return serveMediaFromBucket(c.env, rawKey, {
+    cacheControl,
+    request: c.req.raw,
+    legacyD1Fallback: async (key) => {
+      if (!/^[a-zA-Z0-9_-]{8,64}$/.test(key)) return null;
+      const row = await withD1Retry(() =>
+        c.env.DB.prepare(
+          "SELECT id, content_type, data_base64, byte_size FROM media_assets WHERE id = ?",
+        )
+          .bind(key)
+          .first<MediaRow>(),
       );
-    } catch {
-      // Ignore cache API errors in local/test environments
-    }
-  }
-
-  return new Response(bytes, { status: 200, headers });
+      if (!row || !ALLOWED_MEDIA_TYPES.has(row.content_type)) return null;
+      return { bytes: base64ToBytes(row.data_base64), contentType: row.content_type };
+    },
+  });
 }
 
-// Serve uploaded images / logos stored in D1 or R2 (Edge-cached immutably)
-app.get("/api/media/:id", async (c) => {
-  return serveMediaAssetById(c, c.req.param("id"));
+// Serve R2 MEDIA_BUCKET objects via zero-copy streaming (supports nested keys products/YYYY/MM/uuid.ext + ETag/304)
+app.get("/media/*", async (c) => {
+  const key = c.req.path.slice("/media/".length);
+  return serveMediaAssetById(c, key);
+});
+
+app.get("/api/media/*", async (c) => {
+  const key = c.req.path.slice("/api/media/".length);
+  return serveMediaAssetById(c, key);
 });
 
 // Privacy-shielded image proxy: streams external/R2/local product images without exposing supplier origin headers
@@ -4365,9 +4448,9 @@ async function handleProductImageProxy(c: AppContext): Promise<Response> {
     return c.json({ error: "Nie znaleziono zdjęcia produktu." }, 404);
   }
 
-  if (targetUrl.startsWith("/api/media/")) {
-    const mediaId = targetUrl.slice("/api/media/".length).split("?")[0];
-    return serveMediaAssetById(c, mediaId, "public, max-age=604800");
+  const r2ObjectKey = extractObjectKeyFromMediaUrl(targetUrl, c.env.PUBLIC_MEDIA_BASE_URL);
+  if (r2ObjectKey) {
+    return serveMediaAssetById(c, r2ObjectKey, "public, max-age=604800");
   }
 
   if (targetUrl.startsWith("/pimg/") && c.env.ASSETS) {
@@ -4502,26 +4585,25 @@ app.post("/api/orders", async (c) => {
   };
 
   const productIds = Array.from(itemMap.keys());
-  const placeholders = productIds.map(() => "?").join(", ");
-  let productsRes: D1Result<ProductRow>;
+  let productRows: ProductRow[];
   try {
-    productsRes = await c.env.DB.prepare(
-      `SELECT id, sku, category, name, pack_size, pack_price, min_floor_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products WHERE id IN (${placeholders})`,
-    )
-      .bind(...productIds)
-      .all<ProductRow>();
+    productRows = await queryInListSafe<ProductRow>(c.env.DB, {
+      buildSql: (ph) =>
+        `SELECT id, sku, category, name, pack_size, pack_price, min_floor_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published FROM products WHERE id IN (${ph})`,
+      inValues: productIds,
+    });
   } catch (err) {
     if (!isMissingSchemaError(err)) throw err;
-    productsRes = await c.env.DB.prepare(
-      `SELECT id, sku, category, name, pack_size, pack_price, min_floor_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products WHERE id IN (${placeholders})`,
-    )
-      .bind(...productIds)
-      .all<ProductRow>();
+    productRows = await queryInListSafe<ProductRow>(c.env.DB, {
+      buildSql: (ph) =>
+        `SELECT id, sku, category, name, pack_size, pack_price, min_floor_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at FROM products WHERE id IN (${ph})`,
+      inValues: productIds,
+    });
   }
 
   const productById = new Map<string, ProductRow>();
   const hiddenPrimaryIds = new Set<string>();
-  for (const row of productsRes.results ?? []) {
+  for (const row of productRows) {
     if (Number(row.is_published) === 0) {
       hiddenPrimaryIds.add(row.id);
       continue;
@@ -4542,37 +4624,34 @@ app.post("/api/orders", async (c) => {
     if (candidates.length > 0) {
       const hiddenIds = new Set<string>();
       const hiddenSkus = new Set<string>();
-      const HIDDEN_CHECK_BATCH_SIZE = 40;
-      for (let i = 0; i < candidates.length; i += HIDDEN_CHECK_BATCH_SIZE) {
-        const batch = candidates.slice(i, i + HIDDEN_CHECK_BATCH_SIZE);
-        const candIds = batch.map((p) => p.id);
-        const candSkus = Array.from(
-          new Set(batch.map((p) => String(p.sku || "").trim().toUpperCase()).filter(Boolean)),
-        );
-        const idPlaceholders = candIds.map(() => "?").join(", ");
-        const clauses = [`id IN (${idPlaceholders})`];
-        const params: string[] = [...candIds];
-        if (candSkus.length > 0) {
-          const skuPlaceholders = candSkus.map(() => "?").join(", ");
-          clauses.push(`UPPER(TRIM(sku)) IN (${skuPlaceholders})`);
-          params.push(...candSkus);
+      const candIds = candidates.map((p) => p.id);
+      const candSkus = Array.from(
+        new Set(candidates.map((p) => String(p.sku || "").trim().toUpperCase()).filter(Boolean)),
+      );
+      try {
+        const hiddenById = await queryInListSafe<{ id: string; sku: string | null }>(c.env.DB, {
+          buildSql: (ph) => `SELECT id, sku FROM products WHERE is_published = 0 AND id IN (${ph})`,
+          inValues: candIds,
+        });
+        for (const r of hiddenById) {
+          if (r.id) hiddenIds.add(r.id);
+          const s = String(r.sku || "").trim().toUpperCase();
+          if (s) hiddenSkus.add(s);
         }
-        try {
-          const hiddenRes = await c.env.DB.prepare(
-            `SELECT id, sku FROM products WHERE is_published = 0 AND (${clauses.join(" OR ")})`,
-          )
-            .bind(...params)
-            .all<{ id: string; sku: string | null }>();
-          for (const r of hiddenRes.results ?? []) {
+        if (candSkus.length > 0) {
+          const hiddenBySku = await queryInListSafe<{ id: string; sku: string | null }>(c.env.DB, {
+            buildSql: (ph) =>
+              `SELECT id, sku FROM products WHERE is_published = 0 AND UPPER(TRIM(sku)) IN (${ph})`,
+            inValues: candSkus,
+          });
+          for (const r of hiddenBySku) {
             if (r.id) hiddenIds.add(r.id);
             const s = String(r.sku || "").trim().toUpperCase();
             if (s) hiddenSkus.add(s);
           }
-        } catch (err) {
-          if (isMissingSchemaError(err)) {
-            // is_published column or products table may not exist on unmigrated local DB
-            break;
-          }
+        }
+      } catch (err) {
+        if (!isMissingSchemaError(err)) {
           throw err;
         }
       }
@@ -4735,13 +4814,13 @@ app.post("/api/orders", async (c) => {
   const firstPickChunk = pickStmts.slice(0, 38);
   const restPickStmts = pickStmts.slice(38);
 
-  await c.env.DB.batch([
+  await safeBatch(c.env.DB, [
     orderInsertStmt,
     ...firstPickChunk,
     ...(pushStmt ? [pushStmt] : []),
   ]);
-  for (let i = 0; i < restPickStmts.length; i += 40) {
-    await c.env.DB.batch(restPickStmts.slice(i, i + 40));
+  if (restPickStmts.length > 0) {
+    await safeBatch(c.env.DB, restPickStmts, 40);
   }
 
   // Non-blocking APNs delivery (no-op if APNS_* secrets are not yet configured)
@@ -4933,7 +5012,7 @@ app.post("/api/admin/login", async (c) => {
   if (d1Available) {
     try {
       const tokenHash = await sha256Hex(rawToken);
-      await c.env.DB.batch([
+      await safeBatch(c.env.DB, [
         c.env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_key = ?").bind(ipKey),
         c.env.DB.prepare(
           "INSERT INTO admin_sessions (token_hash, expires_at, created_at) VALUES (?, ?, ?)",
@@ -4942,7 +5021,9 @@ app.post("/api/admin/login", async (c) => {
       storedInD1 = true;
 
       c.executionCtx.waitUntil(
-        c.env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?")
+        c.env.DB.prepare(
+          "DELETE FROM admin_sessions WHERE rowid IN (SELECT rowid FROM admin_sessions WHERE expires_at <= ? LIMIT 500)",
+        )
           .bind(now)
           .run()
           .catch(() => undefined),
@@ -4979,42 +5060,70 @@ app.post("/api/admin/logout", async (c) => {
   return c.json({ authenticated: false });
 });
 
-// Admin orders management
+// Admin orders management (keyset cursor pagination via idx_orders_created_id_desc / idx_orders_status_created_id_desc)
 app.get("/api/admin/orders", async (c) => {
   const denied = await requireAdmin(c);
   if (denied) return denied;
 
-  const limitQuery = parseInt(c.req.query("limit") || "1000", 10);
-  const limit = Number.isFinite(limitQuery) ? Math.max(1, Math.min(5000, limitQuery)) : 1000;
-  
+  const cursorRaw = c.req.query("cursor");
+  const cursor = decodeKeysetCursor(cursorRaw);
+  const statusFilter = (c.req.query("status") || "").trim();
+  const limit =
+    cursorRaw !== undefined
+      ? clampPageSize(c.req.query("limit"), 24, 100)
+      : clampPageSize(c.req.query("limit"), 100, 100);
+
   const daysQuery = parseInt(c.req.query("days") || "0", 10);
-  const cutoffTime = Number.isFinite(daysQuery) && daysQuery > 0 
-    ? Date.now() - daysQuery * 24 * 60 * 60 * 1000 
+  const cutoffTime = Number.isFinite(daysQuery) && daysQuery > 0
+    ? Date.now() - daysQuery * 24 * 60 * 60 * 1000
     : 0;
 
   let resRows: OrderRow[] = [];
+  let hasMore = false;
+  let nextCursor: string | null = null;
   let degraded = false;
   try {
-    let stmt;
-    if (cutoffTime > 0) {
-      stmt = c.env.DB.prepare(
-        `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
-                delivery_method, notes, promo_code, total_cartons, total_pieces,
-                subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
-                created_at, updated_at
-         FROM orders WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?`
-      ).bind(cutoffTime, limit);
-    } else {
-      stmt = c.env.DB.prepare(
-        `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
-                delivery_method, notes, promo_code, total_cartons, total_pieces,
-                subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
-                created_at, updated_at
-         FROM orders ORDER BY created_at DESC LIMIT ?`
-      ).bind(limit);
+    const whereClauses: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (statusFilter) {
+      whereClauses.push("status = ?");
+      params.push(statusFilter);
     }
-    const res = await stmt.all<OrderRow>();
-    resRows = res.results ?? [];
+    if (cutoffTime > 0) {
+      whereClauses.push("created_at >= ?");
+      params.push(cutoffTime);
+    }
+    if (cursor) {
+      whereClauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
+      params.push(cursor.createdAt, cursor.createdAt, cursor.id);
+    }
+
+    const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+    params.push(limit + 1);
+
+    const db = getD1Session(c.env.DB, "first-unconstrained");
+    const res = await withD1Retry(() =>
+      db
+        .prepare(
+          `SELECT id, order_code, channel, status, customer_name, customer_phone, customer_city,
+                  delivery_method, notes, promo_code, total_cartons, total_pieces,
+                  subtotal_pln, volume_discount_pln, promo_discount_pln, total_pln, items_json,
+                  created_at, updated_at
+           FROM orders ${whereSql}
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?`,
+        )
+        .bind(...params)
+        .all<OrderRow>(),
+    );
+    const fetched = res.results ?? [];
+    hasMore = fetched.length > limit;
+    resRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const tail = resRows[resRows.length - 1];
+    if (hasMore && tail) {
+      nextCursor = encodeKeysetCursor({ createdAt: Number(tail.created_at), id: tail.id });
+    }
   } catch {
     degraded = true;
   }
@@ -5049,7 +5158,13 @@ app.get("/api/admin/orders", async (c) => {
     };
   });
 
-  return c.json({ orders, ...(degraded ? { degraded: true } : {}) });
+  return c.json({
+    orders,
+    limit,
+    hasMore,
+    nextCursor,
+    ...(degraded ? { degraded: true } : {}),
+  });
 });
 
 app.patch("/api/admin/orders/:id", async (c) => {
@@ -5321,23 +5436,169 @@ app.delete("/api/admin/products/:id", async (c) => {
   if (!product) {
     return c.json({ error: "Nie znaleziono produktu." }, 404);
   }
-  // Xóa các bản ghi khóa ngoại trước (product_interactions không có ON DELETE CASCADE trong migration 0004)
-  try {
-    await c.env.DB.prepare("DELETE FROM product_interactions WHERE product_id = ?").bind(id).run();
-  } catch {
-    // Bảng có thể chưa tồn tại trên DB cũ
-  }
-  try {
-    await c.env.DB.prepare("DELETE FROM product_images WHERE product_id = ?").bind(id).run();
-  } catch {
-    // Bảng có thể chưa tồn tại trên DB cũ
-  }
-  const res = await c.env.DB.prepare("DELETE FROM products WHERE id = ?").bind(id).run();
-  if ((res.meta.changes ?? 0) === 0) {
+  const syncResult = await deleteProductsAndMedia(c.env, [id]);
+  if (syncResult.deletedProducts === 0) {
     return c.json({ error: "Nie znaleziono produktu." }, 404);
   }
   purgeBootstrapCache(c, [id, product.sku]);
-  return c.json({ ok: true, id });
+  return c.json({
+    ok: true,
+    id,
+    deletedR2Keys: syncResult.deletedKeys,
+    queuedR2Keys: syncResult.queuedKeys,
+  });
+});
+
+// Synchronized bulk deletion of products across D1 + R2 MEDIA_BUCKET
+app.post("/api/admin/products/bulk-delete", async (c) => {
+  const denied = await requireAdmin(c);
+  if (denied) return denied;
+
+  let body: { ids?: unknown };
+  try {
+    body = (await c.req.json()) as { ids?: unknown };
+  } catch {
+    return c.json({ error: "Nieprawidłowy JSON." }, 400);
+  }
+
+  const rawIds = Array.isArray(body.ids) ? body.ids : [];
+  const ids = Array.from(
+    new Set(
+      rawIds
+        .filter((x): x is string => typeof x === "string")
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ).slice(0, 500);
+
+  if (ids.length === 0) {
+    return c.json({ error: "Wymagana lista identyfikatorów produktów (ids)." }, 400);
+  }
+
+  const skuRows = await queryInListSafe<{ id: string; sku: string }>(c.env.DB, {
+    buildSql: (ph) => `SELECT id, sku FROM products WHERE id IN (${ph})`,
+    inValues: ids,
+  });
+  const syncResult = await deleteProductsAndMedia(c.env, ids);
+  purgeBootstrapCache(
+    c,
+    skuRows.flatMap((r) => [r.id, r.sku]),
+  );
+
+  return c.json({
+    ok: true,
+    deletedProducts: syncResult.deletedProducts,
+    deletedR2Keys: syncResult.deletedKeys,
+    queuedR2Keys: syncResult.queuedKeys,
+  });
+});
+
+// Synchronized product image upload: R2 MEDIA_BUCKET first -> D1 product_images (+ optional thumbnail_key) -> compensating R2 delete on error
+app.post("/api/admin/products/:id/media", async (c) => {
+  if (!(await isAuthorizedScraperOrAdmin(c))) {
+    return c.json({ error: "Brak autoryzacji." }, 401);
+  }
+  const productId = (c.req.param("id") || "").trim();
+  if (!productId) {
+    return c.json({ error: "Brak identyfikatora produktu." }, 400);
+  }
+  const existing = await c.env.DB.prepare("SELECT id, sku FROM products WHERE id = ? LIMIT 1")
+    .bind(productId)
+    .first<{ id: string; sku: string }>();
+  if (!existing) {
+    return c.json({ error: "Nie znaleziono produktu." }, 404);
+  }
+
+  const reqCt = (c.req.header("Content-Type") || "").toLowerCase();
+  let bytes: Uint8Array | null = null;
+  let declaredMime: string | null = null;
+  let setAsThumbnail = false;
+  let imageType: "overview" | "detail" | "packaging" = "detail";
+  let sortOrder = 0;
+
+  if (reqCt.includes("multipart/form-data")) {
+    let form: FormData;
+    try {
+      form = await c.req.formData();
+    } catch {
+      return c.json({ error: "Nieprawidłowy formularz multipart." }, 400);
+    }
+    const file = form.get("file");
+    if (!file || typeof file === "string") {
+      return c.json({ error: "Wymagane pole pliku (file)." }, 400);
+    }
+    const blob = file as Blob;
+    declaredMime = blob.type || null;
+    bytes = new Uint8Array(await blob.arrayBuffer());
+    setAsThumbnail = String(form.get("setAsThumbnail") || "").toLowerCase() === "true" || form.get("setAsThumbnail") === "1";
+    const rawType = String(form.get("imageType") || "detail").trim();
+    if (rawType === "overview" || rawType === "packaging" || rawType === "detail") imageType = rawType;
+    sortOrder = Math.max(0, Number.parseInt(String(form.get("sortOrder") || "0"), 10) || 0);
+  } else {
+    let body: {
+      dataUrl?: unknown;
+      setAsThumbnail?: unknown;
+      imageType?: unknown;
+      sortOrder?: unknown;
+    };
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      return c.json({ error: "Nieprawidłowy JSON." }, 400);
+    }
+    const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl.trim() : "";
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+    if (!match) {
+      return c.json({ error: "Obsługiwane formaty zdjęć to WebP, JPEG, PNG lub AVIF." }, 400);
+    }
+    declaredMime = match[1]!.toLowerCase();
+    try {
+      bytes = base64ToBytes(match[2]!);
+    } catch {
+      return c.json({ error: "Nieprawidłowy ciąg base64." }, 400);
+    }
+    setAsThumbnail = Boolean(body.setAsThumbnail);
+    if (body.imageType === "overview" || body.imageType === "packaging" || body.imageType === "detail") {
+      imageType = body.imageType;
+    }
+    sortOrder = Math.max(0, Number(body.sortOrder) || 0);
+  }
+
+  try {
+    const result = await uploadProductMedia(c.env, {
+      productId,
+      bytes,
+      declaredMime,
+      imageType,
+      sortOrder,
+      setAsThumbnail,
+      maxBytes: DEFAULT_MAX_IMAGE_BYTES,
+      routePrefix: "/media",
+    });
+    if (setAsThumbnail) {
+      purgeBootstrapCache(c, [existing.id, existing.sku]);
+    }
+    return c.json(
+      {
+        id: result.objectKey,
+        imageId: result.imageId,
+        objectKey: result.objectKey,
+        url: result.url,
+        contentType: result.contentType,
+        byteSize: result.byteSize,
+        storage: result.storage,
+      },
+      201,
+    );
+  } catch (err) {
+    if (err instanceof MediaValidationError) {
+      return c.json({ error: err.message, code: err.code }, err.status === 413 ? 413 : err.status === 415 ? 415 : 400);
+    }
+    if (err instanceof D1ValidationError) {
+      return c.json({ error: err.message, code: err.code }, 400);
+    }
+    throw err;
+  }
 });
 
 // POST /api/admin/products/:id/publish — publish/unpublish single product (1 chạm)
@@ -5575,7 +5836,7 @@ app.post("/api/admin/products/restore", async (c) => {
     ),
   );
 
-  await c.env.DB.batch(statements);
+  await safeBatch(c.env.DB, statements);
   purgeBootstrapCache(
     c,
     DEFAULT_SEED_PRODUCTS.flatMap((product) => [product.id, product.sku]),
@@ -5587,56 +5848,130 @@ app.post("/api/admin/products/restore", async (c) => {
   return c.json({ products: (res.results ?? []).map(serializeProduct) });
 });
 
-// Admin & Scraper image/logo upload stored in R2 MEDIA_BUCKET (D1 fallback)
+// Admin & Scraper image/logo upload — strictly stored in R2 MEDIA_BUCKET (zero Base64 in D1)
 app.post("/api/admin/media", async (c) => {
   if (!(await isAuthorizedScraperOrAdmin(c))) {
     return c.json({ error: "Brak autoryzacji (wymagana sesja admina lub poprawny klucz API)." }, 401);
   }
 
-  let body: { dataUrl?: unknown };
+  const reqCt = (c.req.header("Content-Type") || "").toLowerCase();
+  let bytes: Uint8Array | null = null;
+  let declaredMime: string | null = null;
+  let productId = "";
+  let setAsThumbnail = false;
+  let imageType: "overview" | "detail" | "packaging" = "detail";
+  let sortOrder = 0;
+
+  if (reqCt.includes("multipart/form-data")) {
+    let form: FormData;
+    try {
+      form = await c.req.formData();
+    } catch {
+      return c.json({ error: "Nieprawidłowy formularz multipart." }, 400);
+    }
+    const file = form.get("file");
+    if (!file || typeof file === "string") {
+      return c.json({ error: "Wymagane pole pliku (file)." }, 400);
+    }
+    const blob = file as Blob;
+    declaredMime = blob.type || null;
+    bytes = new Uint8Array(await blob.arrayBuffer());
+    productId = String(form.get("productId") || "").trim();
+    setAsThumbnail =
+      String(form.get("setAsThumbnail") || "").toLowerCase() === "true" ||
+      form.get("setAsThumbnail") === "1";
+    const rawType = String(form.get("imageType") || "detail").trim();
+    if (rawType === "overview" || rawType === "packaging" || rawType === "detail") {
+      imageType = rawType;
+    }
+    sortOrder = Math.max(0, Number.parseInt(String(form.get("sortOrder") || "0"), 10) || 0);
+  } else {
+    let body: {
+      dataUrl?: unknown;
+      productId?: unknown;
+      setAsThumbnail?: unknown;
+      imageType?: unknown;
+      sortOrder?: unknown;
+    };
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      return c.json({ error: "Nieprawidłowy JSON." }, 400);
+    }
+
+    const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl.trim() : "";
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+    if (!match) {
+      return c.json({ error: "Obsługiwane formaty zdjęć to WebP, JPEG, PNG lub AVIF." }, 400);
+    }
+    declaredMime = match[1]!.toLowerCase();
+    try {
+      bytes = base64ToBytes(match[2]!);
+    } catch {
+      return c.json({ error: "Nieprawidłowy ciąg base64." }, 400);
+    }
+    productId = typeof body.productId === "string" ? body.productId.trim() : "";
+    setAsThumbnail = Boolean(body.setAsThumbnail);
+    if (body.imageType === "overview" || body.imageType === "packaging" || body.imageType === "detail") {
+      imageType = body.imageType;
+    }
+    sortOrder = Math.max(0, Number(body.sortOrder) || 0);
+  }
+
   try {
-    body = (await c.req.json()) as { dataUrl?: unknown };
-  } catch {
-    return c.json({ error: "Nieprawidłowy JSON." }, 400);
-  }
+    if (productId) {
+      const uploaded = await uploadProductMedia(c.env, {
+        productId,
+        bytes,
+        declaredMime,
+        imageType,
+        sortOrder,
+        setAsThumbnail,
+        maxBytes: DEFAULT_MAX_IMAGE_BYTES,
+        routePrefix: "/media",
+      });
+      return c.json(
+        {
+          id: uploaded.objectKey,
+          imageId: uploaded.imageId,
+          objectKey: uploaded.objectKey,
+          url: uploaded.url,
+          contentType: uploaded.contentType,
+          byteSize: uploaded.byteSize,
+          storage: uploaded.storage,
+        },
+        201,
+      );
+    }
 
-  const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl.trim() : "";
-  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-  if (!match) {
-    return c.json({ error: "Obsługiwane formaty zdjęć to JPEG, PNG lub WebP." }, 400);
-  }
-
-  const contentType = match[1];
-  const base64Data = match[2];
-  const approxBytes = Math.floor((base64Data.length * 3) / 4);
-  if (approxBytes === 0 || approxBytes > MAX_MEDIA_BYTES) {
-    return c.json(
-      { error: `Maksymalny rozmiar obrazu to ${Math.round(MAX_MEDIA_BYTES / 1024)} KB.` },
-      400,
-    );
-  }
-
-  if (c.env.MEDIA_BUCKET) {
-    const id = `r2_${generateSecureToken(12)}`;
-    const bytes = base64ToBytes(base64Data);
-    await c.env.MEDIA_BUCKET.put(id, bytes, {
-      httpMetadata: { contentType },
-      customMetadata: {
-        byteSize: String(bytes.byteLength),
-        createdAt: String(Date.now()),
-      },
+    const uploaded = await uploadMediaAndPersist(c.env, {
+      bytes,
+      declaredMime,
+      maxBytes: DEFAULT_MAX_IMAGE_BYTES,
+      routePrefix: "/media",
     });
-    return c.json({ id, url: `/api/media/${id}`, storage: "r2" }, 201);
+    return c.json(
+      {
+        id: uploaded.objectKey,
+        objectKey: uploaded.objectKey,
+        url: uploaded.url,
+        contentType: uploaded.contentType,
+        byteSize: uploaded.byteSize,
+        storage: uploaded.storage,
+      },
+      201,
+    );
+  } catch (err) {
+    if (err instanceof MediaValidationError) {
+      const status =
+        err.status === 503 ? 503 : err.status === 413 ? 413 : err.status === 415 ? 415 : 400;
+      return c.json({ error: err.message, code: err.code }, status);
+    }
+    if (err instanceof D1ValidationError) {
+      return c.json({ error: err.message, code: err.code }, 400);
+    }
+    throw err;
   }
-
-  const id = `m_${generateSecureToken(12)}`;
-  await c.env.DB.prepare(
-    "INSERT INTO media_assets (id, content_type, data_base64, byte_size, created_at) VALUES (?, ?, ?, ?, ?)",
-  )
-    .bind(id, contentType, base64Data, approxBytes, Date.now())
-    .run();
-
-  return c.json({ id, url: `/api/media/${id}`, storage: "d1" }, 201);
 });
 
 // Admin settings & password update
@@ -7655,7 +7990,8 @@ app.post("/api/admin/hothit/update", async (c) => {
       `SELECT product_id, action, COUNT(*) as cnt, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) as cnt_24h, MAX(created_at) as last_ts
        FROM product_interactions
        WHERE created_at >= ?
-       GROUP BY product_id, action`,
+       GROUP BY product_id, action
+       LIMIT 10000`,
     )
       .bind(cutoff24h, cutoff7d)
       .all<{ product_id: string; action: string; cnt: number; cnt_24h: number; last_ts: number }>();
@@ -7681,53 +8017,32 @@ app.post("/api/admin/hothit/update", async (c) => {
       .map(([productId, s]) => ({ productId, ...s }))
       .sort((a, b) => b.score7d - a.score7d || b.score24h - a.score24h || b.lastTs - a.lastTs);
 
-    // Upsert daily records
-    for (let i = 0; i < ranked.length; i++) {
-      const item = ranked[i];
-      // Preserve existing posted_to_fb flag
-      const existing = await c.env.DB.prepare(
-        `SELECT posted_to_fb FROM product_hot_hit_daily WHERE product_id = ? AND date_key = ?`,
-      )
-        .bind(item.productId, dateKey)
-        .first<{ posted_to_fb: number }>();
-
-      const posted = existing ? Number(existing.posted_to_fb) : 0;
-
-      await c.env.DB.prepare(
+    // Upsert daily records in bounded safeBatch chunks (preserves existing posted_to_fb flag atomically)
+    const rankedStmts = ranked.map((item, i) =>
+      c.env.DB.prepare(
         `INSERT INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, score_24h, score_7d, rank_position, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, 0, ?, ?, ?, ?)
          ON CONFLICT(product_id, date_key) DO UPDATE SET
-           posted_to_fb = excluded.posted_to_fb,
            score_24h = excluded.score_24h,
            score_7d = excluded.score_7d,
            rank_position = excluded.rank_position,
            updated_at = excluded.updated_at`,
-      )
-        .bind(item.productId, dateKey, posted, item.score24h, item.score7d, i + 1, now)
-        .run();
-    }
+      ).bind(item.productId, dateKey, item.score24h, item.score7d, i + 1, now),
+    );
+    await safeBatch(c.env.DB, rankedStmts);
 
     // Also insert zero-score rows for products that have badge BESTSELLER/HIT SEZONU but no interactions today
     const badgeRows = await c.env.DB.prepare(
-      `SELECT id FROM products WHERE badge IN ('BESTSELLER', 'HIT SEZONU')`,
+      `SELECT id FROM products WHERE badge IN ('BESTSELLER', 'HIT SEZONU') LIMIT 2000`,
     ).all<{ id: string }>();
 
-    for (const r of badgeRows.results || []) {
-      const already = await c.env.DB.prepare(
-        `SELECT 1 AS ok FROM product_hot_hit_daily WHERE product_id = ? AND date_key = ?`,
-      )
-        .bind(r.id, dateKey)
-        .first<{ ok: number }>();
-
-      if (!already) {
-        await c.env.DB.prepare(
-          `INSERT INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, score_24h, score_7d, rank_position, updated_at)
-           VALUES (?, ?, 0, 0, 0, 0, ?)`,
-        )
-          .bind(r.id, dateKey, now)
-          .run();
-      }
-    }
+    const badgeStmts = (badgeRows.results || []).map((r) =>
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO product_hot_hit_daily (product_id, date_key, posted_to_fb, score_24h, score_7d, rank_position, updated_at)
+         VALUES (?, ?, 0, 0, 0, 0, ?)`,
+      ).bind(r.id, dateKey, now),
+    );
+    await safeBatch(c.env.DB, badgeStmts);
 
     return c.json({
       ok: true,
@@ -7749,7 +8064,8 @@ app.get("/api/admin/hothit/sources", async (c) => {
     const rows = await c.env.DB.prepare(
       `SELECT id, title, url, source_type, notes, created_at, updated_at
        FROM hothit_source_links
-       ORDER BY created_at DESC`,
+       ORDER BY created_at DESC
+       LIMIT 500`,
     ).all<{ id: string; title: string; url: string; source_type: string; notes: string; created_at: number; updated_at: number }>();
 
     return c.json({ sources: rows.results || [] });
@@ -7950,57 +8266,27 @@ export async function runMaintenance(env: AppEnv, settings: ToolSettingsConfig):
 
   await cleanupOldAlerts(db, settings.alerts.alerts_retention_days);
 
-  const cutoff30dMs = now - 30 * 24 * 60 * 60 * 1000;
-    const auditCutoffSec = Math.floor((now - settings.alerts.audit_retention_days * 86400 * 1000) / 1000);
-  const jobs: Array<{ table: string; where: string; params: unknown[] }> = [
-    {
-      table: 'hot_hit_cache',
-      where: `fetched_at < datetime('now','-14 days') AND status != 'Đã đăng'`,
-      params: [],
-    },
-    { table: 'admin_audit_log', where: 'created_at < ?', params: [auditCutoffSec] },
-    {
-      table: 'sync_queue',
-      where: `status IN ('POSTED','FAILED','REJECTED','DONE','ERROR') AND updated_at < ?`,
-      params: [cutoff30dMs],
-    },
-    {
-      table: 'daily_proposals',
-      where: `status IN ('POSTED','FAILED','REJECTED','DONE','ERROR') AND updated_at < ?`,
-      params: [cutoff30dMs],
-    },
-    {
-      table: 'fb_post_queue',
-      where: `status IN ('POSTED','FAILED','REJECTED','DONE','ERROR') AND updated_at < ?`,
-      params: [cutoff30dMs],
-    },
-    {
-      table: 'fb_delayed_comments',
-      where: `status IN ('POSTED','FAILED','DONE','ERROR') AND created_at < ?`,
-      params: [cutoff30dMs],
-    },
-    { table: 'cron_runs', where: 'started_at < ?', params: [cutoff30dMs] },
-  ];
+  const cleanupReport = await cleanupExpiredData(db, {
+    nowMs: now,
+    auditRetentionDays: settings.alerts.audit_retention_days,
+  });
+  if (cleanupReport.totalDeleted > 0) {
+    console.log(
+      JSON.stringify({
+        event: "d1_maintenance_cleanup",
+        totalDeleted: cleanupReport.totalDeleted,
+        byTable: cleanupReport.byTable,
+      }),
+    );
+  }
 
-  for (const job of jobs) {
-    try {
-      let total = 0;
-      for (let pass = 0; pass < 3; pass += 1) {
-        const res = await db
-          .prepare(
-            `DELETE FROM ${job.table}
-              WHERE rowid IN (SELECT rowid FROM ${job.table} WHERE ${job.where} LIMIT 500)`,
-          )
-          .bind(...job.params)
-          .run();
-        const changes = res.meta?.changes ?? 0;
-        total += changes;
-        if (changes < 500) break;
-      }
-      if (total > 0) console.log(`[Maintenance] ${job.table}: removed ${total}`);
-    } catch (err) {
-      console.warn(`[Maintenance] ${job.table} cleanup failed:`, err instanceof Error ? err.message : String(err));
+  try {
+    const r2Drain = await drainMediaCleanupQueue(env, { nowMs: now });
+    if (r2Drain.deletedFromR2 > 0 || r2Drain.rescheduled > 0) {
+      console.log(JSON.stringify({ event: "r2_orphan_drain", ...r2Drain }));
     }
+  } catch (err) {
+    console.warn('[Maintenance] R2 media cleanup skipped:', err instanceof Error ? err.message : String(err));
   }
 
   try {
@@ -8235,6 +8521,22 @@ export async function scheduled(controller: ScheduledController, env: AppEnv, ct
 
   ctx.waitUntil((async () => {
     const settings = await loadToolSettings(env.DB);
+
+    if (cron === "0 3 * * *") {
+      try {
+        await withCronLock(env.DB, 'maintenance', `maintenance:${warsaw.dateKey}`, async () =>
+          runMaintenance(env, settings),
+        );
+      } catch (err) {
+        await emitCronFailure(env, 'maintenance', err, 'critical');
+      }
+      try {
+        await drainMediaCleanupQueue(env, { nowMs: now.getTime() });
+      } catch (err) {
+        await emitCronFailure(env, 'media_cleanup_queue', err, 'warn');
+      }
+      return;
+    }
 
     if (cron === "0 * * * *") {
       // Stagger heavy Free Tier cron jobs by Warsaw hour so 06:00 scan runs alone (<10ms CPU).
@@ -8651,10 +8953,10 @@ async function scanAndSyncProducts(
   const cutoff = now - dedupDays * 24 * 60 * 60 * 1000;
 
   const proposalSkusRes = await db
-    .prepare("SELECT sku FROM daily_proposals WHERE status IN ('PROPOSED', 'APPROVED', 'PUBLISHED')")
+    .prepare("SELECT sku FROM daily_proposals WHERE status IN ('PROPOSED', 'APPROVED', 'PUBLISHED') LIMIT 5000")
     .all<{ sku: string }>();
   const postedSkusRes = await db
-    .prepare("SELECT sku FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ?")
+    .prepare("SELECT sku FROM post_history WHERE status = 'PUBLISHED' AND created_at >= ? LIMIT 5000")
     .bind(cutoff)
     .all<{ sku: string }>();
   const existingProposalSkus = Array.from(
@@ -8736,11 +9038,8 @@ async function scanAndSyncProducts(
         draft.updated_at,
       );
 
-    for (let index = 0; index < drafts.length; index += 20) {
-      const chunk = drafts.slice(index, index + 20);
-      const results = await db.batch(chunk.map(insertStatement));
-      for (const result of results) proposalsInserted += Number(result.meta?.changes ?? 0);
-    }
+    const results = await safeBatch(db, drafts.map(insertStatement), 20);
+    for (const result of results) proposalsInserted += Number(result.meta?.changes ?? 0);
   }
 
   console.log(
@@ -9130,9 +9429,24 @@ function hms(ts: number): string {
 }
 
 // ---- Auto-post FB album (2 bước chuẩn thuật toán) ----
-async function readMediaAssetDataUrl(env: AppEnv, id: string): Promise<string | null> {
+async function readMediaAssetDataUrl(env: AppEnv, idOrUrl: string): Promise<string | null> {
+  const key = extractObjectKeyFromMediaUrl(idOrUrl, env.PUBLIC_MEDIA_BASE_URL) ?? idOrUrl.trim();
+  if (key && env.MEDIA_BUCKET) {
+    try {
+      const obj = await env.MEDIA_BUCKET.get(key);
+      const mime = obj?.httpMetadata?.contentType || "";
+      if (obj && ALLOWED_MEDIA_TYPES.has(mime)) {
+        const ab = await obj.arrayBuffer();
+        if (ab.byteLength > 0) {
+          return `data:${mime};base64,${bytesToBase64(new Uint8Array(ab))}`;
+        }
+      }
+    } catch {
+      // fall through to legacy read-only D1 fallback
+    }
+  }
   const row = await env.DB.prepare("SELECT content_type, data_base64 FROM media_assets WHERE id = ?")
-    .bind(id)
+    .bind(key)
     .first<MediaRow>();
   if (!row || !ALLOWED_MEDIA_TYPES.has(row.content_type) || !row.data_base64) return null;
   return `data:${row.content_type};base64,${row.data_base64}`;
@@ -9956,25 +10270,64 @@ app.get("/api/internal/sheets/products", async (c) => {
   const denied = await internalAuth(c);
   if (denied) return denied;
 
-  const db = c.env.DB;
-  const offset = Math.max(0, parseInt(c.req.query("offset") || "0", 10));
-  const limit = Math.min(1000, Math.max(1, parseInt(c.req.query("limit") || "500", 10)));
+  const db = getD1Session(c.env.DB, "first-unconstrained");
+  const cursorSku = (c.req.query("cursor") || "").trim();
+  const offset = Math.max(0, parseInt(c.req.query("offset") || "0", 10) || 0);
+  const limit = Math.min(500, Math.max(1, parseInt(c.req.query("limit") || "100", 10) || 100));
   const published = c.req.query("published") || "all";
 
   let whereSql = "WHERE 1=1";
   if (published === "1") whereSql += " AND is_published = 1";
   else if (published === "0") whereSql += " AND is_published = 0";
 
-  const countRes = await db.prepare(`SELECT COUNT(*) as n FROM products ${whereSql}`).first<{ n: number }>();
+  const countRes = await withD1Retry(() =>
+    db.prepare(`SELECT COUNT(*) as n FROM products ${whereSql}`).first<{ n: number }>(),
+  );
   const total = countRes?.n ?? 0;
 
-  const rows = await db.prepare(
-    `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published, name_pl, units_per_pack, min_floor_price, stock_status, bot_reply_mode, bot_keywords, bot_note, internal_note FROM products ${whereSql} ORDER BY sku LIMIT ? OFFSET ?`
-  )
-    .bind(limit, offset)
-    .all<ProductRow>();
+  let afterSku = cursorSku;
+  if (!afterSku && offset > 0) {
+    // Covering-index seek via unique SKU index instead of scanning full product rows with OFFSET
+    const anchor = await withD1Retry(() =>
+      db
+        .prepare(`SELECT sku FROM products ${whereSql} ORDER BY sku ASC LIMIT 1 OFFSET ?`)
+        .bind(offset - 1)
+        .first<{ sku: string }>(),
+    );
+    if (!anchor) {
+      return c.json({ ok: true, total, offset, limit, hasMore: false, nextCursor: null, items: [] });
+    }
+    afterSku = anchor.sku;
+  }
 
-  const items = (rows.results ?? []).map((r) => ({
+  const rows = await withD1Retry(() =>
+    afterSku
+      ? db
+          .prepare(
+            `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published, name_pl, units_per_pack, min_floor_price, stock_status, bot_reply_mode, bot_keywords, bot_note, internal_note
+               FROM products ${whereSql} AND sku > ?
+              ORDER BY sku ASC
+              LIMIT ?`,
+          )
+          .bind(afterSku, limit + 1)
+          .all<ProductRow>()
+      : db
+          .prepare(
+            `SELECT id, sku, category, name, pack_size, pack_price, variant, badge, stock, image_url, description, sort_order, created_at, updated_at, is_published, name_pl, units_per_pack, min_floor_price, stock_status, bot_reply_mode, bot_keywords, bot_note, internal_note
+               FROM products ${whereSql}
+              ORDER BY sku ASC
+              LIMIT ?`,
+          )
+          .bind(limit + 1)
+          .all<ProductRow>(),
+  );
+
+  const fetched = rows.results ?? [];
+  const hasMore = fetched.length > limit;
+  const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+  const nextCursor = hasMore ? pageRows[pageRows.length - 1]?.sku ?? null : null;
+
+  const items = pageRows.map((r) => ({
     id: r.id,
     sku: r.sku,
     sku_upper: normalizeSku(r.sku),
@@ -10019,7 +10372,8 @@ app.get("/api/internal/sheets/products", async (c) => {
     total,
     offset,
     limit,
-    hasMore: offset + limit < total,
+    hasMore,
+    nextCursor,
     items,
   });
 });
@@ -10184,7 +10538,7 @@ app.post("/api/internal/sheets/products/batch", async (c) => {
             results.push({ sku, id: id || "", action, ok: false, error: "Khong tim thay trong D1" });
             break;
           }
-          await db.prepare("DELETE FROM products WHERE id = ?").bind(existingId).run();
+          await deleteProductsAndMedia(c.env, [existingId]);
           hasWrite = true;
           results.push({ sku, id: existingId, action, ok: true });
           break;

@@ -9,6 +9,7 @@
 
 import { Hono, type MiddlewareHandler } from "hono";
 import { round2 } from "./ecosystem2027";
+import { clampPageSize, decodeKeysetCursor, encodeKeysetCursor } from "./lib/d1-guard";
 
 export const SITE_URL = "https://mixhurtwolka.shop";
 export const VAT_RATE = 1.23;
@@ -994,18 +995,46 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     const maxPages = Math.max(1, Math.ceil(total / SITEMAP_PAGE_SIZE));
     if (page > maxPages) return c.text("Not Found", 404);
 
-    const offset = (page - 1) * SITEMAP_PAGE_SIZE;
-    const rows = await c.env.DB.prepare(
-      `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at, created_at
-       FROM products
-       WHERE is_published = 1
-       ORDER BY created_at DESC, updated_at DESC
-       LIMIT ? OFFSET ?`,
-    )
-      .bind(SITEMAP_PAGE_SIZE, offset)
-      .all<SeoProductRow>();
+    // Keyset cursor seek via covering index idx_products_pub_created_id_desc (omits heavy `description` column)
+    let sitemapRows: SeoProductRow[] = [];
+    if (page === 1) {
+      const rows = await c.env.DB.prepare(
+        `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, updated_at, created_at
+         FROM products
+         WHERE is_published = 1
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`,
+      )
+        .bind(SITEMAP_PAGE_SIZE)
+        .all<SeoProductRow>();
+      sitemapRows = rows.results || [];
+    } else {
+      const anchorOffset = (page - 1) * SITEMAP_PAGE_SIZE - 1;
+      const anchor = await c.env.DB.prepare(
+        `SELECT created_at, id
+         FROM products
+         WHERE is_published = 1
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1 OFFSET ?`,
+      )
+        .bind(anchorOffset)
+        .first<{ created_at: number; id: string }>();
+      if (anchor) {
+        const rows = await c.env.DB.prepare(
+          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, updated_at, created_at
+           FROM products
+           WHERE is_published = 1
+             AND (created_at < ? OR (created_at = ? AND id < ?))
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?`,
+        )
+          .bind(anchor.created_at, anchor.created_at, anchor.id, SITEMAP_PAGE_SIZE)
+          .all<SeoProductRow>();
+        sitemapRows = rows.results || [];
+      }
+    }
 
-    return new Response(buildProductsSitemapXml(rows.results || []), { status: 200, headers: xmlHeaders });
+    return new Response(buildProductsSitemapXml(sitemapRows), { status: 200, headers: xmlHeaders });
   });
 
   // --- Google Merchant Free Listings RSS 2.0 Feed (100% original brutto PLN) ---
@@ -1014,7 +1043,7 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
        FROM products
        WHERE is_published = 1 AND pack_price > 0
-       ORDER BY created_at DESC, updated_at DESC
+       ORDER BY created_at DESC, id DESC
        LIMIT 2500`,
     ).all<SeoProductRow>();
     return new Response(buildGoogleMerchantFeedXml(rows.results || []), { status: 200, headers: xmlHeaders });
@@ -1025,7 +1054,8 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     const cat = findCategoryBySlug(c.req.param("slug"));
     if (!cat) return c.text("Kategoria nie znaleziona", 404);
     const page = Math.max(1, Number.parseInt(c.req.query("strona") || "1", 10) || 1);
-    const perPage = 24;
+    const perPage = clampPageSize(c.req.query("limit"), 24, 48);
+    const cursor = decodeKeysetCursor(c.req.query("cursor"));
     const offset = (page - 1) * perPage;
 
     let countRow = await c.env.DB.prepare(
@@ -1037,36 +1067,127 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
     let total = Number(countRow?.cnt || 0);
     if (total === 0 && cat.slug === "palety") {
       useKeywordFallback = true;
-      countRow = await c.env.DB.prepare(
-        "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')",
-      ).first<{ cnt: number }>();
+      try {
+        countRow = await c.env.DB.prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM products p
+           INNER JOIN products_fts f ON f.rowid = p.rowid
+           WHERE p.is_published = 1 AND products_fts MATCH 'palet* OR karton*'`,
+        ).first<{ cnt: number }>();
+      } catch {
+        countRow = await c.env.DB.prepare(
+          "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')",
+        ).first<{ cnt: number }>();
+      }
       total = Number(countRow?.cnt || 0);
     }
 
     const totalPages = Math.max(1, Math.ceil(total / perPage));
-    const listRes = useKeywordFallback
-      ? await c.env.DB.prepare(
-          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
+    let fetchedItems: SeoProductRow[] = [];
+
+    if (useKeywordFallback) {
+      try {
+        const ftsRes = cursor
+          ? await c.env.DB.prepare(
+              `SELECT p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.stock, p.image_url, p.updated_at, p.created_at
+               FROM products p
+               INNER JOIN products_fts f ON f.rowid = p.rowid
+               WHERE p.is_published = 1
+                 AND products_fts MATCH 'palet* OR karton*'
+                 AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))
+               ORDER BY p.created_at DESC, p.id DESC
+               LIMIT ?`,
+            )
+              .bind(cursor.createdAt, cursor.createdAt, cursor.id, perPage)
+              .all<SeoProductRow>()
+          : await c.env.DB.prepare(
+              `SELECT p.id, p.sku, p.category, p.name, p.pack_size, p.pack_price, p.stock, p.image_url, p.updated_at, p.created_at
+               FROM products p
+               INNER JOIN products_fts f ON f.rowid = p.rowid
+               WHERE p.is_published = 1
+                 AND products_fts MATCH 'palet* OR karton*'
+               ORDER BY p.created_at DESC, p.id DESC
+               LIMIT ?`,
+            )
+              .bind(perPage)
+              .all<SeoProductRow>();
+        fetchedItems = ftsRes.results || [];
+      } catch {
+        const fallbackRes = await c.env.DB.prepare(
+          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, updated_at, created_at
            FROM products
            WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')
-           ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?`,
         )
-          .bind(perPage, offset)
-          .all<SeoProductRow>()
-      : await c.env.DB.prepare(
-          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
-           FROM products
-           WHERE is_published = 1 AND category = ?
-           ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
-        )
-          .bind(cat.d1Category, perPage, offset)
+          .bind(perPage)
           .all<SeoProductRow>();
+        fetchedItems = fallbackRes.results || [];
+      }
+    } else if (cursor) {
+      const res = await c.env.DB.prepare(
+        `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, updated_at, created_at
+         FROM products
+         WHERE is_published = 1
+           AND category = ?
+           AND (created_at < ? OR (created_at = ? AND id < ?))
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`,
+      )
+        .bind(cat.d1Category, cursor.createdAt, cursor.createdAt, cursor.id, perPage)
+        .all<SeoProductRow>();
+      fetchedItems = res.results || [];
+    } else if (page === 1) {
+      const res = await c.env.DB.prepare(
+        `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, updated_at, created_at
+         FROM products
+         WHERE is_published = 1 AND category = ?
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`,
+      )
+        .bind(cat.d1Category, perPage)
+        .all<SeoProductRow>();
+      fetchedItems = res.results || [];
+    } else {
+      // Covering index seek on idx_products_pub_cat_created_id_desc before fetching full columns
+      const anchor = await c.env.DB.prepare(
+        `SELECT created_at, id
+         FROM products
+         WHERE is_published = 1 AND category = ?
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1 OFFSET ?`,
+      )
+        .bind(cat.d1Category, offset - 1)
+        .first<{ created_at: number; id: string }>();
+      if (anchor) {
+        const res = await c.env.DB.prepare(
+          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, updated_at, created_at
+           FROM products
+           WHERE is_published = 1
+             AND category = ?
+             AND (created_at < ? OR (created_at = ? AND id < ?))
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?`,
+        )
+          .bind(cat.d1Category, anchor.created_at, anchor.created_at, anchor.id, perPage)
+          .all<SeoProductRow>();
+        fetchedItems = res.results || [];
+      }
+    }
 
-    const safeItems = (listRes.results || []).filter((r) => isSeoSafeText(`${r.name} ${r.sku}`));
+    const lastRow = fetchedItems[fetchedItems.length - 1];
+    const nextCursor =
+      lastRow && typeof lastRow.created_at === "number"
+        ? encodeKeysetCursor({ createdAt: lastRow.created_at, id: lastRow.id })
+        : null;
+    const safeItems = fetchedItems.filter((r) => isSeoSafeText(`${r.name} ${r.sku}`));
     const canonicalUrl =
       page > 1 ? `${SITE_URL}/hurtownia/${cat.slug}?strona=${page}` : `${SITE_URL}/hurtownia/${cat.slug}`;
     const prevLink = page > 1 ? `  <link rel="prev" href="${SITE_URL}/hurtownia/${cat.slug}${page === 2 ? "" : `?strona=${page - 1}`}" />\n` : "";
-    const nextLink = page < totalPages ? `  <link rel="next" href="${SITE_URL}/hurtownia/${cat.slug}?strona=${page + 1}" />\n` : "";
+    const nextLink =
+      page < totalPages
+        ? `  <link rel="next" href="${SITE_URL}/hurtownia/${cat.slug}?strona=${page + 1}${nextCursor ? `&amp;cursor=${encodeURIComponent(nextCursor)}` : ""}" />\n`
+        : "";
 
     const jsonLd = [
       {

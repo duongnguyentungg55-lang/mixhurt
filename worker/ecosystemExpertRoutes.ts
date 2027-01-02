@@ -393,7 +393,7 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
   router.get("/m1/flywheel", async (c) => {
     const sinceMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
     const rows = await c.env.DB.prepare(
-      "SELECT customer_phone, parsed_items_json, raw_text, goods_value_pln FROM m1_whatsapp_orders WHERE created_at >= ?",
+      "SELECT customer_phone, parsed_items_json, raw_text, goods_value_pln FROM m1_whatsapp_orders WHERE created_at >= ? ORDER BY created_at DESC LIMIT 2000",
     )
       .bind(sinceMs)
       .all<{ customer_phone: string; parsed_items_json: string; raw_text: string; goods_value_pln: number }>();

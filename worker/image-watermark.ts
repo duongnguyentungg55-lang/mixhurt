@@ -1,4 +1,8 @@
-import { generateSecureToken } from "./security";
+import {
+  DEFAULT_MAX_IMAGE_BYTES,
+  extractObjectKeyFromMediaUrl,
+  uploadMediaAndPersist,
+} from "./lib/r2-media";
 
 export type LogoPosition =
   | "bottom-right"
@@ -201,22 +205,23 @@ function sniffImageMime(bytes: Uint8Array): string | null {
   return null;
 }
 
-export async function saveMediaBytesToDb(
-  db: D1Database,
+export async function saveMediaBytesToR2(
+  env: Pick<Env, "DB" | "MEDIA_BUCKET"> & { PUBLIC_MEDIA_BASE_URL?: string },
   bytes: Uint8Array,
   contentType: string,
 ): Promise<string | null> {
-  if (!ALLOWED_MIME.has(contentType)) return null;
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_STORED_MEDIA_BYTES) return null;
-  const id = `m_${generateSecureToken(12)}`;
-  const dataBase64 = bytesToBase64(bytes);
-  await db
-    .prepare(
-      "INSERT INTO media_assets (id, content_type, data_base64, byte_size, created_at) VALUES (?, ?, ?, ?, ?)",
-    )
-    .bind(id, contentType, dataBase64, bytes.byteLength, Date.now())
-    .run();
-  return `/api/media/${id}`;
+  if (!env.MEDIA_BUCKET) return null;
+  try {
+    const uploaded = await uploadMediaAndPersist(env, {
+      bytes,
+      declaredMime: contentType,
+      maxBytes: DEFAULT_MAX_IMAGE_BYTES,
+      routePrefix: "/media",
+    });
+    return uploaded.url;
+  } catch {
+    return null;
+  }
 }
 
 function bytesToStream(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array> {
@@ -224,10 +229,24 @@ function bytesToStream(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Arra
 }
 
 async function resolveBrandLogoBytes(
-  env: Env,
+  env: Env & { PUBLIC_MEDIA_BASE_URL?: string },
   customLogoUrl: string,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
   const trimmed = (customLogoUrl || "").trim();
+  const r2Key = extractObjectKeyFromMediaUrl(trimmed, env.PUBLIC_MEDIA_BASE_URL);
+  if (r2Key && env.MEDIA_BUCKET) {
+    try {
+      const obj = await env.MEDIA_BUCKET.get(r2Key);
+      const r2Type = obj?.httpMetadata?.contentType || "";
+      if (obj && ALLOWED_MIME.has(r2Type)) {
+        const ab = await obj.arrayBuffer();
+        if (ab.byteLength > 0) return new Uint8Array(ab);
+      }
+    } catch {
+      // fall through to legacy D1 read-only fallback or default watermark
+    }
+  }
+
   if (trimmed.startsWith("/api/media/")) {
     const id = trimmed.slice("/api/media/".length);
     if (/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
@@ -379,8 +398,8 @@ export async function processAndWatermarkImage(opts: {
   }
 
   let storedUrl = "";
-  if (workingBytes.byteLength <= MAX_STORED_MEDIA_BYTES) {
-    storedUrl = (await saveMediaBytesToDb(env.DB, workingBytes, workingType)) || "";
+  if (workingBytes.byteLength <= DEFAULT_MAX_IMAGE_BYTES) {
+    storedUrl = (await saveMediaBytesToR2(env, workingBytes, workingType)) || "";
   }
 
   // Always prepare a compact AI data URL (baseBytes if <= 1.2MB so AI reads original unwatermarked image!)

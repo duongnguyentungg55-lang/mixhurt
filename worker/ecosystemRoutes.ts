@@ -7,6 +7,7 @@
 
 import { Hono, type MiddlewareHandler } from "hono";
 import { bytesToBase64 } from "./image-watermark";
+import { safeBatch } from "./lib/d1-guard";
 import { constantTimeEquals } from "./security";
 import { resolveVaultIntoRecord } from "./vault";
 import {
@@ -891,7 +892,7 @@ export function createEcosystemAdminRouter<T extends { Bindings: EcosystemEnv }>
         now,
       ),
     );
-    await c.env.DB.batch(stmts);
+    await safeBatch(c.env.DB, stmts);
     return c.json({ ok: true, parentSku: body.parentSku.trim().toUpperCase(), omsTarget, tiers });
   });
 

@@ -140,7 +140,7 @@ export async function getVaultStatusList(
   envRecord: Record<string, unknown>,
 ): Promise<VaultStatusEntry[]> {
   const rows = await db
-    .prepare("SELECT key_name, hint, updated_at FROM ecosystem_vault_secrets")
+    .prepare("SELECT key_name, hint, updated_at FROM ecosystem_vault_secrets LIMIT 100")
     .all<{ key_name: string; hint: string; updated_at: number }>()
     .catch(() => ({ results: [] as Array<{ key_name: string; hint: string; updated_at: number }> }));
   const map = new Map((rows.results || []).map((r) => [r.key_name, r]));
@@ -201,7 +201,7 @@ export async function resolveVaultIntoRecord(
   if (needDb.length > 0 && masterKey?.trim()) {
     try {
       const rows = await db
-        .prepare("SELECT key_name, ciphertext_b64, iv_b64 FROM ecosystem_vault_secrets")
+        .prepare("SELECT key_name, ciphertext_b64, iv_b64 FROM ecosystem_vault_secrets LIMIT 100")
         .all<{ key_name: string; ciphertext_b64: string; iv_b64: string }>();
       for (const row of rows.results || []) {
         if (!isAllowedVaultKey(row.key_name) || out[row.key_name]) continue;

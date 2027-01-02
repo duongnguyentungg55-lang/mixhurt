@@ -7,6 +7,7 @@
  */
 
 import { BLOCKED_SUPPLIER_DOMAINS, normalizeForDomainScan } from "./ingestDomainGuard";
+import { safeBatch } from "./lib/d1-guard";
 
 export type IosRole = "picker" | "admin";
 export type PushTargetRole = "picker" | "admin" | "all";
@@ -869,10 +870,8 @@ export async function flushPushOutbox(
     }
   }
 
-  // Execute updates in bounded D1 batches
-  for (let i = 0; i < batchStatements.length; i += 40) {
-    await env.DB.batch(batchStatements.slice(i, i + 40));
-  }
+  // Execute updates in bounded, retried D1 batches via d1-guard
+  await safeBatch(env.DB, batchStatements, 40);
 
   return {
     ok: true,
