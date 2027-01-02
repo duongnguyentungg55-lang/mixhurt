@@ -97,21 +97,18 @@ async function r2Put(key, buffer, contentType) {
   }
 }
 
-async function r2VerifyHead(key, expectedBytes) {
+async function r2VerifyObject(key, expectedBytes) {
   const url = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/r2/buckets/${BUCKET_NAME}/objects/${encodeURIComponent(key)}`;
   const res = await fetch(url, {
-    method: "HEAD",
+    method: "GET",
     headers: { Authorization: `Bearer ${API_TOKEN}` },
   });
   if (!res.ok) {
-    throw new Error(`R2 HEAD verify failed for ${key} (HTTP ${res.status})`);
+    throw new Error(`R2 GET verify failed for ${key} (HTTP ${res.status})`);
   }
-  const lenHeader = res.headers.get("content-length");
-  if (lenHeader !== null) {
-    const actualBytes = Number.parseInt(lenHeader, 10);
-    if (actualBytes !== expectedBytes) {
-      throw new Error(`R2 size mismatch for ${key}: expected ${expectedBytes}, got ${actualBytes}`);
-    }
+  const actualBuf = await res.arrayBuffer();
+  if (actualBuf.byteLength !== expectedBytes) {
+    throw new Error(`R2 size mismatch for ${key}: expected ${expectedBytes}, got ${actualBuf.byteLength}`);
   }
 }
 
@@ -193,7 +190,7 @@ async function runMigration() {
           continue;
         }
         await r2Put(id, buffer, contentType);
-        await r2VerifyHead(id, buffer.byteLength);
+        await r2VerifyObject(id, buffer.byteLength);
         verifiedIds.push(id);
         runMigrated++;
         runBytes += buffer.byteLength;
