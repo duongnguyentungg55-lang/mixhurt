@@ -917,8 +917,137 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
   };
   const htmlHeaders = {
     "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "public, max-age=600, s-maxage=600, stale-while-revalidate=300",
+    "Cache-Control": "public, max-age=600, s-maxage=3600, stale-while-revalidate=3600",
     "X-Content-Type-Options": "nosniff",
+  };
+
+  // --- D1 quota protection & multi-layer caching (eliminates bot-driven row-read spikes) ---
+  const ISO_CACHE_TTL_MS = 10 * 60 * 1000;
+  const MAX_RELATED_CACHE_ENTRIES = 64;
+  let categoryCountsCache: { expiresAt: number; counts: Record<string, number> } | null = null;
+  let publishedCountCache: { expiresAt: number; total: number } | null = null;
+  const relatedByCategoryCache = new Map<string, { expiresAt: number; rows: SeoProductRow[] }>();
+
+  const isD1QuotaError = (err: unknown): boolean => {
+    const msg = err instanceof Error ? err.message : String(err ?? "");
+    return /exceeded D1'?s free tier daily row read limit|daily.*row.*read.*limit|D1_ERROR.*(quota|limit|7500)|code:\s*7500/i.test(
+      msg,
+    );
+  };
+
+  const quotaResponse = (): Response =>
+    new Response("Service temporarily unavailable (database daily read quota exceeded).", {
+      status: 503,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Retry-After": "3600",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+
+  const getEdgeCache = (): Cache | undefined =>
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+
+  const withSeoEdgeCache = async (
+    c: { req: { url: string; method: string }; executionCtx?: { waitUntil?: (p: Promise<unknown>) => void } },
+    build: () => Promise<Response>,
+  ): Promise<Response> => {
+    const cache = c.req.method === "GET" ? getEdgeCache() : undefined;
+    const cacheKey = cache ? new Request(c.req.url, { method: "GET" }) : undefined;
+
+    if (cache && cacheKey) {
+      try {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          const headers = new Headers(hit.headers);
+          headers.set("X-Edge-Cache", "HIT");
+          return new Response(hit.body, { status: hit.status, headers });
+        }
+      } catch {
+        // Proceed without edge cache on match errors
+      }
+    }
+
+    let res: Response;
+    try {
+      res = await build();
+    } catch (err) {
+      if (isD1QuotaError(err)) return quotaResponse();
+      throw err;
+    }
+
+    const headers = new Headers(res.headers);
+    if (res.status === 200 && cache && cacheKey) {
+      headers.set("X-Edge-Cache", "MISS");
+      const toStore = new Response(res.clone().body, { status: res.status, headers });
+      const putPromise = cache.put(cacheKey, toStore).catch(() => {});
+      try {
+        c.executionCtx?.waitUntil?.(putPromise);
+      } catch {
+        // Hono's `c.executionCtx` getter throws when no ExecutionContext is attached (e.g. app.request in tests).
+      }
+      return new Response(res.body, { status: res.status, headers });
+    }
+    return res;
+  };
+
+  const getCachedCategoryCounts = async (db: D1Database): Promise<Record<string, number>> => {
+    const now = Date.now();
+    if (categoryCountsCache && categoryCountsCache.expiresAt > now) {
+      return categoryCountsCache.counts;
+    }
+    const catRes = await db
+      .prepare("SELECT category, COUNT(*) AS cnt FROM products WHERE is_published = 1 GROUP BY category")
+      .all<{ category: string; cnt: number }>();
+    const counts: Record<string, number> = {};
+    for (const r of catRes.results || []) counts[r.category] = Number(r.cnt || 0);
+    categoryCountsCache = { expiresAt: now + ISO_CACHE_TTL_MS, counts };
+    return counts;
+  };
+
+  const getCachedPublishedCount = async (db: D1Database): Promise<number> => {
+    const now = Date.now();
+    if (publishedCountCache && publishedCountCache.expiresAt > now) {
+      return publishedCountCache.total;
+    }
+    const row = await db
+      .prepare("SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1")
+      .first<{ cnt: number }>();
+    const total = Number(row?.cnt || 0);
+    publishedCountCache = { expiresAt: now + ISO_CACHE_TTL_MS, total };
+    return total;
+  };
+
+  const getCachedRelatedProducts = async (
+    db: D1Database,
+    category: string,
+    excludeId: string,
+  ): Promise<SeoProductRow[]> => {
+    const now = Date.now();
+    const cached = relatedByCategoryCache.get(category);
+    let pool: SeoProductRow[];
+    if (cached && cached.expiresAt > now) {
+      pool = cached.rows;
+    } else {
+      // Fetch 9 rows once per category per 10m (no `id != ?` filter) so SQLite stops scanning thousands of rows per product view.
+      const res = await db
+        .prepare(
+          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
+           FROM products
+           WHERE is_published = 1 AND category = ?
+           ORDER BY created_at DESC, updated_at DESC LIMIT 9`,
+        )
+        .bind(category)
+        .all<SeoProductRow>();
+      pool = (res.results || []).filter((r) => isSeoSafeText(`${r.name} ${r.sku}`));
+      if (relatedByCategoryCache.size >= MAX_RELATED_CACHE_ENTRIES) {
+        const oldestKey = relatedByCategoryCache.keys().next().value;
+        if (oldestKey !== undefined) relatedByCategoryCache.delete(oldestKey);
+      }
+      relatedByCategoryCache.set(category, { expiresAt: now + ISO_CACHE_TTL_MS, rows: pool });
+    }
+    return pool.filter((r) => r.id !== excludeId).slice(0, 8);
   };
 
   // --- robots.txt ---
@@ -934,10 +1063,8 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
 
   // --- llms.txt & llms-full.txt (AI Search / GEO) ---
   const serveLlms = async (db: D1Database, full: boolean) => {
-    const [catRes, topRes] = await Promise.all([
-      db.prepare(
-        "SELECT category, COUNT(*) AS cnt FROM products WHERE is_published = 1 GROUP BY category",
-      ).all<{ category: string; cnt: number }>(),
+    const [counts, topRes] = await Promise.all([
+      getCachedCategoryCounts(db),
       db.prepare(
         `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
          FROM products WHERE is_published = 1 AND pack_price > 0
@@ -946,8 +1073,6 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
         .bind(full ? 120 : 40)
         .all<SeoProductRow>(),
     ]);
-    const counts: Record<string, number> = {};
-    for (const r of catRes.results || []) counts[r.category] = Number(r.cnt || 0);
     return new Response(buildLlmsTxt(counts, topRes.results || [], full), {
       status: 200,
       headers: {
@@ -957,22 +1082,22 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       },
     });
   };
-  app.get("/llms.txt", (c) => serveLlms(c.env.DB, false));
-  app.get("/llms-full.txt", (c) => serveLlms(c.env.DB, true));
+  app.get("/llms.txt", (c) => withSeoEdgeCache(c, () => serveLlms(c.env.DB, false)));
+  app.get("/llms-full.txt", (c) => withSeoEdgeCache(c, () => serveLlms(c.env.DB, true)));
 
   // --- Dynamic Sitemap Index (replaces legacy index in /sitemap.xml) ---
-  app.get("/sitemap.xml", async (c) => {
-    let total = 0;
-    try {
-      const row = await c.env.DB.prepare(
-        "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1",
-      ).first<{ cnt: number }>();
-      total = Number(row?.cnt || 0);
-    } catch {
-      total = 0;
-    }
-    return new Response(buildSitemapIndexXml(total), { status: 200, headers: xmlHeaders });
-  });
+  app.get("/sitemap.xml", (c) =>
+    withSeoEdgeCache(c, async () => {
+      let total = 0;
+      try {
+        total = await getCachedPublishedCount(c.env.DB);
+      } catch (err) {
+        if (isD1QuotaError(err)) return quotaResponse();
+        total = 0;
+      }
+      return new Response(buildSitemapIndexXml(total), { status: 200, headers: xmlHeaders });
+    }),
+  );
 
   app.get("/sitemaps/static-hubs.xml", () =>
     new Response(buildStaticHubsSitemapXml(), { status: 200, headers: xmlHeaders }),
@@ -980,89 +1105,87 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
   app.get("/sitemaps/categories.xml", () =>
     new Response(buildCategoriesSitemapXml(), { status: 200, headers: xmlHeaders }),
   );
-  app.get("/sitemaps/:part{products-\\d+\\.xml}", async (c) => {
-    const part = c.req.param("part") || "";
-    const m = /^products-(\d+)\.xml$/.exec(part);
-    if (!m) return c.text("Not Found", 404);
-    const page = Number.parseInt(m[1], 10);
-    if (!Number.isFinite(page) || page < 1) return c.text("Not Found", 404);
+  app.get("/sitemaps/:part{products-\\d+\\.xml}", (c) =>
+    withSeoEdgeCache(c, async () => {
+      const part = c.req.param("part") || "";
+      const m = /^products-(\d+)\.xml$/.exec(part);
+      if (!m) return c.text("Not Found", 404);
+      const page = Number.parseInt(m[1], 10);
+      if (!Number.isFinite(page) || page < 1) return c.text("Not Found", 404);
 
-    const countRow = await c.env.DB.prepare(
-      "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1",
-    ).first<{ cnt: number }>();
-    const total = Number(countRow?.cnt || 0);
-    const maxPages = Math.max(1, Math.ceil(total / SITEMAP_PAGE_SIZE));
-    if (page > maxPages) return c.text("Not Found", 404);
+      const total = await getCachedPublishedCount(c.env.DB);
+      const maxPages = Math.max(1, Math.ceil(total / SITEMAP_PAGE_SIZE));
+      if (page > maxPages) return c.text("Not Found", 404);
 
-    const offset = (page - 1) * SITEMAP_PAGE_SIZE;
-    const rows = await c.env.DB.prepare(
-      `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at, created_at
-       FROM products
-       WHERE is_published = 1
-       ORDER BY created_at DESC, updated_at DESC
-       LIMIT ? OFFSET ?`,
-    )
-      .bind(SITEMAP_PAGE_SIZE, offset)
-      .all<SeoProductRow>();
+      const offset = (page - 1) * SITEMAP_PAGE_SIZE;
+      const rows = await c.env.DB.prepare(
+        `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at, created_at
+         FROM products
+         WHERE is_published = 1
+         ORDER BY created_at DESC, updated_at DESC
+         LIMIT ? OFFSET ?`,
+      )
+        .bind(SITEMAP_PAGE_SIZE, offset)
+        .all<SeoProductRow>();
 
-    return new Response(buildProductsSitemapXml(rows.results || []), { status: 200, headers: xmlHeaders });
-  });
+      return new Response(buildProductsSitemapXml(rows.results || []), { status: 200, headers: xmlHeaders });
+    }),
+  );
 
   // --- Google Merchant Free Listings RSS 2.0 Feed (100% original brutto PLN) ---
-  app.get("/feeds/google-merchant.xml", async (c) => {
-    const rows = await c.env.DB.prepare(
-      `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
-       FROM products
-       WHERE is_published = 1 AND pack_price > 0
-       ORDER BY created_at DESC, updated_at DESC
-       LIMIT 2500`,
-    ).all<SeoProductRow>();
-    return new Response(buildGoogleMerchantFeedXml(rows.results || []), { status: 200, headers: xmlHeaders });
-  });
+  app.get("/feeds/google-merchant.xml", (c) =>
+    withSeoEdgeCache(c, async () => {
+      const rows = await c.env.DB.prepare(
+        `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
+         FROM products
+         WHERE is_published = 1 AND pack_price > 0
+         ORDER BY created_at DESC, updated_at DESC
+         LIMIT 2500`,
+      ).all<SeoProductRow>();
+      return new Response(buildGoogleMerchantFeedXml(rows.results || []), { status: 200, headers: xmlHeaders });
+    }),
+  );
 
   // --- 14 Edge-SSR Category Pages: /hurtownia/:slug ---
-  app.get("/hurtownia/:slug", async (c) => {
-    const cat = findCategoryBySlug(c.req.param("slug"));
-    if (!cat) return c.text("Kategoria nie znaleziona", 404);
-    const page = Math.max(1, Number.parseInt(c.req.query("strona") || "1", 10) || 1);
-    const perPage = 24;
-    const offset = (page - 1) * perPage;
+  app.get("/hurtownia/:slug", (c) =>
+    withSeoEdgeCache(c, async () => {
+      const cat = findCategoryBySlug(c.req.param("slug"));
+      if (!cat) return c.text("Kategoria nie znaleziona", 404);
+      const page = Math.max(1, Number.parseInt(c.req.query("strona") || "1", 10) || 1);
+      const perPage = 24;
+      const offset = (page - 1) * perPage;
 
-    let countRow = await c.env.DB.prepare(
-      "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1 AND category = ?",
-    )
-      .bind(cat.d1Category)
-      .first<{ cnt: number }>();
-    let useKeywordFallback = false;
-    let total = Number(countRow?.cnt || 0);
-    if (total === 0 && cat.slug === "palety") {
-      useKeywordFallback = true;
-      countRow = await c.env.DB.prepare(
-        "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')",
-      ).first<{ cnt: number }>();
-      total = Number(countRow?.cnt || 0);
-    }
+      const cachedCounts = await getCachedCategoryCounts(c.env.DB);
+      let useKeywordFallback = false;
+      let total = Number(cachedCounts[cat.d1Category] || 0);
+      if (total === 0 && cat.slug === "palety") {
+        useKeywordFallback = true;
+        const countRow = await c.env.DB.prepare(
+          "SELECT COUNT(*) AS cnt FROM products WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')",
+        ).first<{ cnt: number }>();
+        total = Number(countRow?.cnt || 0);
+      }
 
-    const totalPages = Math.max(1, Math.ceil(total / perPage));
-    const listRes = useKeywordFallback
-      ? await c.env.DB.prepare(
-          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
-           FROM products
-           WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')
-           ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
-        )
-          .bind(perPage, offset)
-          .all<SeoProductRow>()
-      : await c.env.DB.prepare(
-          `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
-           FROM products
-           WHERE is_published = 1 AND category = ?
-           ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
-        )
-          .bind(cat.d1Category, perPage, offset)
-          .all<SeoProductRow>();
+      const totalPages = Math.max(1, Math.ceil(total / perPage));
+      const listRes = useKeywordFallback
+        ? await c.env.DB.prepare(
+            `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
+             FROM products
+             WHERE is_published = 1 AND (LOWER(name) LIKE '%palet%' OR LOWER(name) LIKE '%karton%')
+             ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
+          )
+            .bind(perPage, offset)
+            .all<SeoProductRow>()
+        : await c.env.DB.prepare(
+            `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description, updated_at
+             FROM products
+             WHERE is_published = 1 AND category = ?
+             ORDER BY created_at DESC, updated_at DESC LIMIT ? OFFSET ?`,
+          )
+            .bind(cat.d1Category, perPage, offset)
+            .all<SeoProductRow>();
 
-    const safeItems = (listRes.results || []).filter((r) => isSeoSafeText(`${r.name} ${r.sku}`));
+      const safeItems = (listRes.results || []).filter((r) => isSeoSafeText(`${r.name} ${r.sku}`));
     const canonicalUrl =
       page > 1 ? `${SITE_URL}/hurtownia/${cat.slug}?strona=${page}` : `${SITE_URL}/hurtownia/${cat.slug}`;
     const prevLink = page > 1 ? `  <link rel="prev" href="${SITE_URL}/hurtownia/${cat.slug}${page === 2 ? "" : `?strona=${page - 1}`}" />\n` : "";
@@ -1141,10 +1264,12 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       }),
       { status: 200, headers: htmlHeaders },
     );
-  });
+    }),
+  );
 
   // --- Edge-SSR Product Pages: /produkt/:slugSku (100% original netto + brutto +23% VAT) ---
-  app.get("/produkt/:slugSku", async (c) => {
+  app.get("/produkt/:slugSku", (c) =>
+    withSeoEdgeCache(c, async () => {
     const param = c.req.param("slugSku") || "";
     const candidate = extractSkuCandidateFromParam(param);
     const row = await c.env.DB.prepare(
@@ -1175,19 +1300,12 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       )
         .bind(row.sku)
         .first<Record<string, unknown>>();
-    } catch {
+    } catch (err) {
+      if (isD1QuotaError(err)) throw err;
       gpsrRow = null;
     }
 
-    const relatedRes = await c.env.DB.prepare(
-      `SELECT id, sku, category, name, pack_size, pack_price, stock, image_url, description
-       FROM products
-       WHERE is_published = 1 AND category = ? AND id != ?
-       ORDER BY created_at DESC, updated_at DESC LIMIT 8`,
-    )
-      .bind(row.category, row.id)
-      .all<SeoProductRow>();
-    const related = (relatedRes.results || []).filter((r) => isSeoSafeText(`${r.name} ${r.sku}`));
+    const related = await getCachedRelatedProducts(c.env.DB, row.category, row.id);
 
     const desc =
       (row.description || "").trim() ||
@@ -1293,16 +1411,14 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
       }),
       { status: 200, headers: htmlHeaders },
     );
-  });
+    }),
+  );
 
   // --- 5 Cross-Border Hreflang Hub Pages ---
   for (const hub of CROSS_BORDER_HUBS) {
-    app.get(hub.path, async (c) => {
-      const catCountsRes = await c.env.DB.prepare(
-        "SELECT category, COUNT(*) AS cnt FROM products WHERE is_published = 1 GROUP BY category",
-      ).all<{ category: string; cnt: number }>();
-      const counts: Record<string, number> = {};
-      for (const r of catCountsRes.results || []) counts[r.category] = Number(r.cnt || 0);
+    app.get(hub.path, (c) =>
+      withSeoEdgeCache(c, async () => {
+      const counts = await getCachedCategoryCounts(c.env.DB);
 
       const jsonLd = [
         {
@@ -1380,7 +1496,8 @@ export function registerSeoPlatformRoutes<T extends { Bindings: SeoEnv }>(
         }),
         { status: 200, headers: htmlHeaders },
       );
-    });
+      }),
+    );
   }
 
   // --- IndexNow API & Status ---
