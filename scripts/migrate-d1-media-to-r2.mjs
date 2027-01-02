@@ -46,6 +46,7 @@ function parseArg(name, fallback) {
 }
 
 const DRY_RUN = process.argv.includes("--dry-run");
+const WITH_SUMMARY = process.argv.includes("--with-summary") || DRY_RUN;
 const BATCH_SIZE = Math.max(1, Math.min(50, parseArg("batch-size", 10)));
 const MAX_ITEMS = parseArg("max-items", 0); // 0 = unlimited
 const DELAY_MS = parseArg("delay-ms", 50);
@@ -134,17 +135,18 @@ async function runMigration() {
     `[Migration] D1 (${DATABASE_ID}) -> R2 (${BUCKET_NAME}) | dryRun=${DRY_RUN} batchSize=${BATCH_SIZE} maxItems=${MAX_ITEMS || "all"}`,
   );
 
-  const summaryRows = await d1Query(
-    "SELECT COUNT(*) AS cnt, COALESCE(SUM(LENGTH(data_base64)), 0) AS total_b64_chars FROM media_assets WHERE data_base64 IS NOT NULL AND data_base64 != ''",
-  );
-  const remainingCount = Number(summaryRows[0]?.cnt || 0);
-  const totalB64Chars = Number(summaryRows[0]?.total_b64_chars || 0);
-  const approxMb = ((totalB64Chars * 3) / 4 / 1024 / 1024).toFixed(2);
-  console.log(`[Migration] Pending rows in D1 media_assets: ${remainingCount} (~${approxMb} MB binary)`);
-
-  if (DRY_RUN || remainingCount === 0) {
-    console.log(DRY_RUN ? "[Migration] Dry-run complete; no writes performed." : "[Migration] Nothing to migrate.");
-    return;
+  if (WITH_SUMMARY) {
+    const summaryRows = await d1Query(
+      "SELECT COUNT(*) AS cnt, COALESCE(SUM(LENGTH(data_base64)), 0) AS total_b64_chars FROM media_assets WHERE data_base64 IS NOT NULL AND data_base64 != ''",
+    );
+    const remainingCount = Number(summaryRows[0]?.cnt || 0);
+    const totalB64Chars = Number(summaryRows[0]?.total_b64_chars || 0);
+    const approxMb = ((totalB64Chars * 3) / 4 / 1024 / 1024).toFixed(2);
+    console.log(`[Migration] Pending rows in D1 media_assets: ${remainingCount} (~${approxMb} MB binary)`);
+    if (DRY_RUN || remainingCount === 0) {
+      console.log(DRY_RUN ? "[Migration] Dry-run complete; no writes performed." : "[Migration] Nothing to migrate.");
+      return;
+    }
   }
 
   const cp = loadCheckpoint();

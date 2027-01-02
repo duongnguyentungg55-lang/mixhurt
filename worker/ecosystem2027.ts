@@ -27,10 +27,12 @@ export const DEFAULT_MISTRAL_OCR_MODEL = "mistral-ocr-4-1";
 const BANNED_MODEL_PATTERNS = [
   /gpt-4o-mini/i,
   /gpt-4o\b/i,
+  /gpt-4\.1\b/i,
   /google-generativeai/i,
   /^gemini-2\.5-/i,
   /^gemini-2\.0-/i,
   /^gemini-1\.5-/i,
+  /^gemini-3\.8-flash/i,
   /^gemini-4-argon/i,
 ] as const;
 

@@ -62,6 +62,7 @@ const DEPRECATED_MODEL_PREFIXES = [
 
 const DEPRECATED_EXACT_MODELS = new Set([
   'gemini-3.6-flash',
+  'gemini-3.8-flash',
   'gemini-3-flash-preview',
 ]);
 

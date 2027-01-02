@@ -2208,13 +2208,16 @@
               autoPilot: { ...state.autoPilot, ...(parsed.autoPilot || {}) }
             };
           }
-          // Migrate old deprecated models if stored
-          if (state.config.geminiModel === 'gemini-2.5-flash') {
-            state.config.geminiModel = 'gemini-3-flash-preview';
-          } else if (state.config.geminiModel === 'gemini-3-pro-preview' || state.config.geminiModel === 'gemini-3-flash-preview') {
+          // Migrate old deprecated / banned models if stored (AGENTS.md 2027 standard)
+          const storedModel = String(state.config.geminiModel || '').trim();
+          if (
+            !storedModel ||
+            /^gemini-(?:2\.5|2\.0|1\.5)-/i.test(storedModel) ||
+            /^gemini-4-argon/i.test(storedModel) ||
+            /^gemini-(?:3-pro-preview|3-flash-preview|3\.6-flash|3\.8-flash)$/i.test(storedModel) ||
+            /^gpt-4(?:o|\.1)/i.test(storedModel)
+          ) {
             state.config.geminiModel = 'gemini-4-hydrogen';
-          } else if (state.config.geminiModel === 'gemini-2.5-pro') {
-            state.config.geminiModel = 'gemini-3.8-flash';
           }
           Logger.push('INFO', 'Store', 'Załadowano stan aplikacji z pamięci lokalnej.');
         } catch (err) {

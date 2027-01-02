@@ -480,6 +480,12 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
   });
 
   // --- M2: Multi-channel Export (Keep original netto price by default; optional admin discount override) ---
+  const safeCsvCell = (v: unknown): string => {
+    const raw = String(v ?? "");
+    const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${neutralized.replace(/"/g, '""')}"`;
+  };
+
   router.get("/m2/export/allegro-selmo", async (c) => {
     const format = (c.req.query("format") || "json").toLowerCase();
     const rawOverride =
@@ -521,7 +527,17 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
     if (format === "csv") {
       const header = "sku,name_pl,category,units,price_netto_pln,allegro_biznes_qty6_discount_pct,allegro_biznes_qty6_price_netto,selmo_live_fee_pct,paczkomat_c_ok";
       const lines = data.map((d) =>
-        [d.sku, `"${String(d.namePl).replace(/"/g, '""')}"`, d.category, d.units, d.priceNettoPln.toFixed(2), d.allegroBiznesQty6DiscountPct, d.allegroBiznesQty6PriceNetto.toFixed(2), d.selmoLiveFeePct, d.paczkomatCOk].join(","),
+        [
+          safeCsvCell(d.sku),
+          safeCsvCell(d.namePl),
+          safeCsvCell(d.category),
+          d.units,
+          d.priceNettoPln.toFixed(2),
+          d.allegroBiznesQty6DiscountPct,
+          d.allegroBiznesQty6PriceNetto.toFixed(2),
+          d.selmoLiveFeePct,
+          d.paczkomatCOk,
+        ].join(","),
       );
       return new Response(`\uFEFF${[header, ...lines].join("\n")}\n`, {
         status: 200,
@@ -546,7 +562,7 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
   // --- M2: TikTok Shop Polska CSV Export (Channel A safe, 100% original netto/brutto, Art. 305 filtered) ---
   router.get("/m2/export/tiktok-csv", async (c) => {
     const source = (c.req.query("source") || "auto").toLowerCase();
-    const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csvCell = safeCsvCell;
     const rows: Array<{
       sku: string;
       namePl: string;
@@ -711,6 +727,9 @@ export function createEcosystemExpertAdminRouter<T extends { Bindings: Ecosystem
       );
       if (ai.ok && ai.text.trim()) {
         scriptPl = sanitizeChannelAText(ai.text);
+        if (mode === "short_video" && !/#AIGC\b/i.test(scriptPl)) {
+          scriptPl = `${scriptPl} #AIGC`.trim();
+        }
         modelUsed = ai.model;
       }
     }

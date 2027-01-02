@@ -12,6 +12,7 @@ describe('worker/gemini.ts', () => {
     expect(isDeprecatedModel('gemini-2.0-flash')).toBe(true);
     expect(isDeprecatedModel('gemini-1.5-flash')).toBe(true);
     expect(isDeprecatedModel('gemini-3.6-flash')).toBe(true);
+    expect(isDeprecatedModel('gemini-3.8-flash')).toBe(true);
     expect(isDeprecatedModel('gemini-3-flash-preview')).toBe(true);
     expect(isDeprecatedModel('gemini-4-argon')).toBe(true);
     expect(isDeprecatedModel('gemini-4-hydrogen')).toBe(false);

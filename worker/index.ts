@@ -2538,7 +2538,9 @@ function sanitizeTimeStr(value: unknown, fallback: string): string {
 function sanitizeModelId(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
   const s = value.trim();
-  return /^[a-zA-Z0-9._-]{3,64}$/.test(s) && !/^gemini-(2\.5|2\.0|1\.5)-|^gemini-4-argon$/i.test(s) ? s : fallback;
+  const isBanned =
+    /^gemini-(2\.5|2\.0|1\.5)-|^gemini-3\.8-flash|^gemini-4-argon$|^gpt-4(?:o|\.1)\b/i.test(s);
+  return /^[a-zA-Z0-9._-]{3,64}$/.test(s) && !isBanned ? s : fallback;
 }
 
 export function normalizeToolSettings(raw: unknown): ToolSettingsConfig {

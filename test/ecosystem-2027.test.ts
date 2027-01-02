@@ -28,10 +28,14 @@ describe("Mix Hurt Wolka AI Ecosystem 2026-2027", () => {
 
     it("blocks deprecated/banned models and Base.com/Baselinker fee traps", () => {
       expect(isBannedModel("gpt-4o-mini")).toBe(true);
+      expect(isBannedModel("gpt-4.1")).toBe(true);
       expect(isBannedModel("gemini-2.5-flash")).toBe(true);
       expect(isBannedModel("gemini-2.0-flash")).toBe(true);
+      expect(isBannedModel("gemini-3.8-flash")).toBe(true);
+      expect(isBannedModel("gemini-4-argon")).toBe(true);
       expect(isBannedModel("google-generativeai")).toBe(true);
       expect(() => assertAllowedModel("gpt-4o-mini")).toThrow(/MODEL_BANNED/);
+      expect(() => assertAllowedModel("gemini-3.8-flash")).toThrow(/MODEL_BANNED/);
 
       expect(isBannedOmsUrl("https://api.base.com/webhook")).toBe(true);
       expect(isBannedOmsUrl("https://panel.baselinker.com/connector")).toBe(true);
