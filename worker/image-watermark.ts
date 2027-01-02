@@ -205,9 +205,23 @@ export async function saveMediaBytesToDb(
   db: D1Database,
   bytes: Uint8Array,
   contentType: string,
+  mediaBucket?: R2Bucket,
 ): Promise<string | null> {
   if (!ALLOWED_MIME.has(contentType)) return null;
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_STORED_MEDIA_BYTES) return null;
+
+  if (mediaBucket) {
+    const id = `r2_${generateSecureToken(12)}`;
+    await mediaBucket.put(id, bytes, {
+      httpMetadata: { contentType },
+      customMetadata: {
+        byteSize: String(bytes.byteLength),
+        createdAt: String(Date.now()),
+      },
+    });
+    return `/api/media/${id}`;
+  }
+
   const id = `m_${generateSecureToken(12)}`;
   const dataBase64 = bytesToBase64(bytes);
   await db
@@ -231,12 +245,24 @@ async function resolveBrandLogoBytes(
   if (trimmed.startsWith("/api/media/")) {
     const id = trimmed.slice("/api/media/".length);
     if (/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
+      if (env.MEDIA_BUCKET) {
+        try {
+          const obj = await env.MEDIA_BUCKET.get(id);
+          const r2Type = obj?.httpMetadata?.contentType || "";
+          if (obj && ALLOWED_MIME.has(r2Type)) {
+            const ab = await obj.arrayBuffer();
+            if (ab.byteLength > 0) return new Uint8Array(ab);
+          }
+        } catch {
+          // fall through to D1 fallback
+        }
+      }
       const row = await env.DB.prepare(
         "SELECT content_type, data_base64 FROM media_assets WHERE id = ?",
       )
         .bind(id)
         .first<{ content_type: string; data_base64: string }>();
-      if (row && ALLOWED_MIME.has(row.content_type)) {
+      if (row && ALLOWED_MIME.has(row.content_type) && row.data_base64) {
         try {
           return base64ToBytes(row.data_base64);
         } catch {
@@ -380,7 +406,8 @@ export async function processAndWatermarkImage(opts: {
 
   let storedUrl = "";
   if (workingBytes.byteLength <= MAX_STORED_MEDIA_BYTES) {
-    storedUrl = (await saveMediaBytesToDb(env.DB, workingBytes, workingType)) || "";
+    storedUrl =
+      (await saveMediaBytesToDb(env.DB, workingBytes, workingType, env.MEDIA_BUCKET)) || "";
   }
 
   // Always prepare a compact AI data URL (baseBytes if <= 1.2MB so AI reads original unwatermarked image!)

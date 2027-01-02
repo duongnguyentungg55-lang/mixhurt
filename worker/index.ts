@@ -4252,9 +4252,7 @@ async function serveMediaAssetById(
     return true;
   };
 
-  if (id.startsWith("r2_")) {
-    await tryReadR2();
-  }
+  await tryReadR2();
 
   if (!bytes) {
     const row = await c.env.DB.prepare(
@@ -4263,11 +4261,9 @@ async function serveMediaAssetById(
       .bind(id)
       .first<MediaRow>();
 
-    if (row && ALLOWED_MEDIA_TYPES.has(row.content_type)) {
+    if (row && ALLOWED_MEDIA_TYPES.has(row.content_type) && row.data_base64) {
       contentType = row.content_type;
       bytes = base64ToBytes(row.data_base64);
-    } else if (!id.startsWith("r2_")) {
-      await tryReadR2();
     }
   }
 
@@ -9131,6 +9127,20 @@ function hms(ts: number): string {
 
 // ---- Auto-post FB album (2 bước chuẩn thuật toán) ----
 async function readMediaAssetDataUrl(env: AppEnv, id: string): Promise<string | null> {
+  if (env.MEDIA_BUCKET) {
+    try {
+      const obj = await env.MEDIA_BUCKET.get(id);
+      const r2Type = obj?.httpMetadata?.contentType || "";
+      if (obj && ALLOWED_MEDIA_TYPES.has(r2Type)) {
+        const bytes = new Uint8Array(await obj.arrayBuffer());
+        if (bytes.byteLength > 0) {
+          return `data:${r2Type};base64,${bytesToBase64(bytes)}`;
+        }
+      }
+    } catch {
+      // Fall through to D1 fallback
+    }
+  }
   const row = await env.DB.prepare("SELECT content_type, data_base64 FROM media_assets WHERE id = ?")
     .bind(id)
     .first<MediaRow>();
