@@ -101,4 +101,128 @@ describe("Mix Hurt Wolka SEO & AI Search (GEO) Platform", () => {
     expect(buildRobotsTxt()).toContain("Sitemap: https://mixhurtwolka.shop/sitemap.xml");
     expect(vi.isMockFunction(vi.fn())).toBe(true);
   });
+
+  it("caches related products per category without `id != ?` and returns 503 on D1 code 7500", async () => {
+    const { Hono } = await import("hono");
+    const { registerSeoPlatformRoutes } = await import("../worker/seoPlatform");
+
+    const queries: string[] = [];
+    const mockDb = {
+      prepare(sql: string) {
+        queries.push(sql);
+        return {
+          bind(..._args: unknown[]) {
+            return {
+              async first() {
+                if (sql.includes("product_compliance_gpsr")) return null;
+                return {
+                  id: String(_args[0]).includes("SKU-2") ? "p2" : "p1",
+                  sku: String(_args[0]).includes("SKU-2") ? "SKU-2" : "SKU-1",
+                  category: "AGD",
+                  name: "Czajnik LED",
+                  pack_size: 6,
+                  pack_price: 21.1,
+                  stock: "Dostępny",
+                  image_url: "/api/media/r2_ok",
+                  description: "Cena hurtowa: 21.10 zł.",
+                  updated_at: 1767120000000,
+                };
+              },
+              async all() {
+                return {
+                  results: [
+                    {
+                      id: "p1",
+                      sku: "SKU-1",
+                      category: "AGD",
+                      name: "Czajnik LED",
+                      pack_size: 6,
+                      pack_price: 21.1,
+                      stock: "Dostępny",
+                      image_url: "/api/media/r2_1",
+                      description: "",
+                      updated_at: 1767120000000,
+                    },
+                    {
+                      id: "p2",
+                      sku: "SKU-2",
+                      category: "AGD",
+                      name: "Toster Classic",
+                      pack_size: 4,
+                      pack_price: 35.0,
+                      stock: "Dostępny",
+                      image_url: "/api/media/r2_2",
+                      description: "",
+                      updated_at: 1767120000000,
+                    },
+                  ],
+                };
+              },
+            };
+          },
+          async first() {
+            return { cnt: 100 };
+          },
+          async all() {
+            return { results: [] };
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const app = new Hono<{ Bindings: import("../worker/seoPlatform").SeoEnv }>();
+    registerSeoPlatformRoutes(
+      app,
+      async (_c, next) => next(),
+      async (_c, next) => next(),
+    );
+
+    const mockEnv = { DB: mockDb } as unknown as import("../worker/seoPlatform").SeoEnv;
+    const r1 = await app.request("https://mixhurtwolka.shop/produkt/czajnik-led-SKU-1", {}, mockEnv);
+    expect(r1.status).toBe(200);
+    const html1 = await r1.text();
+    expect(html1).toContain("Toster Classic");
+    expect(r1.headers.get("Cache-Control")).toContain("s-maxage=3600");
+
+    const r2 = await app.request("https://mixhurtwolka.shop/produkt/toster-classic-SKU-2", {}, mockEnv);
+    expect(r2.status).toBe(200);
+    const html2 = await r2.text();
+    expect(html2).toContain("Czajnik LED");
+
+    const relatedQueries = queries.filter((q) => q.includes("ORDER BY created_at DESC, updated_at DESC LIMIT 9"));
+    expect(relatedQueries.length).toBe(1);
+    expect(queries.some((q) => q.includes("id != ?"))).toBe(false);
+
+    const quotaDb = {
+      prepare() {
+        return {
+          bind() {
+            return {
+              async first() {
+                throw new Error(
+                  "D1_ERROR: Your account has exceeded D1's free tier daily row read limit. [code: 7500]",
+                );
+              },
+              async all() {
+                throw new Error(
+                  "D1_ERROR: Your account has exceeded D1's free tier daily row read limit. [code: 7500]",
+                );
+              },
+            };
+          },
+          async first() {
+            throw new Error("D1_ERROR: code: 7500");
+          },
+          async all() {
+            throw new Error("D1_ERROR: code: 7500");
+          },
+        };
+      },
+    } as unknown as D1Database;
+
+    const quotaEnv = { DB: quotaDb } as unknown as import("../worker/seoPlatform").SeoEnv;
+    const rQuota = await app.request("https://mixhurtwolka.shop/produkt/test-SKU-9", {}, quotaEnv);
+    expect(rQuota.status).toBe(503);
+    expect(rQuota.headers.get("Cache-Control")).toBe("no-store");
+  });
 });
